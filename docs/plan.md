@@ -42,7 +42,7 @@ packages, shell completions, and written records of design decisions.
 
 | Decision | When |
 |---|---|
-| Pure Bash. No Node, Python or build step | 2026-12-27 |
+| Pure Bash. No Node or Python. Small files in `src/`, combined into one file for releases | 2026-12-27, 2026-12-30 |
 | Works on Bash 3.2, so macOS's own `/bin/bash` is enough | README |
 | Runs on Linux, macOS, and Windows through Git Bash. No WSL | README |
 | Its own repo, separate from the configs | 2026-10-23 |
@@ -50,7 +50,7 @@ packages, shell completions, and written records of design decisions.
 | Setup is interactive: you choose what each machine gets | 2026-10-28 |
 | Hooks are the extension system, and can be in any language | 2026-10-28 |
 | `theme-set` stays in the dotfiles repo's `bin/`, and dotyard has its own copy built in | 2026-10-28, 2026-12-30 |
-| The first version is a straight port of `dotfiles.sh`: same behaviour, one script file | 2026-12-30 |
+| The first version is a straight port of `dotfiles.sh`: same behaviour, as small files in `src/`, combined into one file for releases | 2026-12-30 |
 | Version numbers start over instead of going on to v3.0.0 | 2026-12-30 |
 | Pavel does the system design, Claude writes the code | 2026-12-30 |
 | Runs also show up in `journalctl`, so a server can send them to Graylog | 2026-12-30 |
