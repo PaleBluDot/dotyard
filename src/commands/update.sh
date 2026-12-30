@@ -74,12 +74,27 @@ show_conflict_with_own_changes() {
   log error "correct the lines between <<<<<<< and >>>>>>> in them, then run: git -C \"$DOTYARD_REPO\" add <file>, git -C \"$DOTYARD_REPO\" stash drop, and dotyard update"
 }
 
+# Says whether a git rebase in the dotfiles repo isn't finished, such as after a
+# conflict in an earlier update.
+rebase_is_in_progress() {
+  local git_folder
+  git_folder="$(git -C "$DOTYARD_REPO" rev-parse --absolute-git-dir)" || return 1
+  # git has two ways to rebase. The second one shares its folder with git am, which
+  # doesn't make the file rebasing.
+  [[ -d $git_folder/rebase-merge || -f $git_folder/rebase-apply/rebasing ]]
+}
+
 # Gets the newest commits of the dotfiles repo and shows them. A dry run also
 # fetches, because that changes no files, but it doesn't pull.
 # Exit code: 1 when it failed.
 pull_dotfiles_repo() {
   # The branch to pull from, such as origin/main. @{u} is git's name for it.
   local remote_branch fetch_output new_commits commit_line commit_count stash_before
+  # During a rebase git is on no branch, so the next check would blame the upstream.
+  if rebase_is_in_progress; then
+    log error "a git rebase is in progress in your repo, so nothing was pulled. Correct the files that git -C \"$DOTYARD_REPO\" status names and git add them, then run: git -C \"$DOTYARD_REPO\" rebase --continue. Or undo it with: git -C \"$DOTYARD_REPO\" rebase --abort"
+    return 1
+  fi
   if ! remote_branch="$(git -C "$DOTYARD_REPO" rev-parse --abbrev-ref '@{u}' 2>/dev/null)"; then
     log error "the current branch has no upstream to pull from, or that branch is gone; set one with: git -C \"$DOTYARD_REPO\" branch --set-upstream-to origin/<branch>"
     return 1

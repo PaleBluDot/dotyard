@@ -1,9 +1,9 @@
 # What happens when dotyard stops, for any reason.
 #
 # One trap remembers the last command that failed. Another one runs at the end:
-# it says where the run failed when nobody else did, cleans up after an install
-# of dotyard or a dotyard init that was stopped, and saves which tools are installed
-# now.
+# it puts back what a stopped run had moved aside, says where the run failed when
+# nobody else did, cleans up after an install of dotyard or a dotyard init that was
+# stopped, and saves which tools are installed now.
 
 # The last command that failed, and where. Empty when nothing failed.
 FAILED_COMMAND=""
@@ -42,6 +42,9 @@ log_run_end() {
   # The normal value. Ctrl-C during a "while IFS= read" gets here with the empty IFS
   # of that read, and the code below would then not split lines into words.
   local IFS=$' \t\n'
+  # For Ctrl-C at the moment when run_cmd starts or ends a command. Otherwise it is
+  # done already, and this does nothing.
+  undo_unfinished_replacement || true
   # Ctrl-C at a moment when run_cmd didn't run a command. It has said it otherwise.
   # Bash exits with 130 then, but gives this trap a 0. A run that isn't stopped never
   # ends with 0 while there is work in progress.
