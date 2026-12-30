@@ -55,6 +55,7 @@ assert_refused() {
   assert_refused "at most one tool" doctor git fd
   assert_refused "add needs a tool name" add
   assert_refused "remove needs a tool name" remove
+  assert_refused "archive needs a tool name" archive
   assert_refused "link --required needs the tools" link --required
   assert_refused "wipe takes no tool names" wipe git
   assert_refused "usage: dotyard list" list

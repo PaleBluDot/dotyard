@@ -52,6 +52,33 @@ Example:
 EOF
 }
 
+# Shows the help for dotyard archive.
+show_help_for_archive() {
+  cat <<'EOF'
+dotyard archive <tool...> [-d] [-v] [--force]
+
+Put away tools you no longer use. For each tool, after asking once:
+  1. Removes its links, and puts backups back, as dotyard unlink does.
+  2. Takes it off [[required]] and [[tools]] in dotyard.conf.
+  3. Moves config/<tool> to archive/<tool> in your dotfiles repo.
+
+Deletes no config, and never replaces something in archive/. The package and
+the clones stay on this machine. Nothing is committed.
+
+An archived tool is no longer a tool for any dotyard command. To bring it
+back, move its folder from archive/ to config/ and run dotyard link <tool>.
+On your other machines, run dotyard unlink <tool> before they get the change:
+after it, dotyard doesn't know the tool there, and its links are broken.
+
+  -d  show what would happen, change nothing
+  -v  show every step
+  --force  don't ask, and also archive a required tool
+
+Example:
+  dotyard archive foot
+EOF
+}
+
 # Shows the help for dotyard link.
 show_help_for_link() {
   cat <<'EOF'
@@ -265,6 +292,10 @@ dotyard status [tool] [-v]
   dotyard status nvim   one tool: package, command, where it's installed,
                            version, its hook, and each link (source,
                            symlink, problem)
+
+Without a tool it ends with the folders in ~/.config that dotyard doesn't
+manage: how many, and the first ten names. -v shows all names. Folders that
+hold only caches or logs are left out.
 
 Changes nothing, not even dotyard.conf: a tool installed or removed outside
 dotyard shows up there after the next link, unlink or doctor.

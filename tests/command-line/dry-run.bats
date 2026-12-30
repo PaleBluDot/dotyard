@@ -63,6 +63,13 @@ assert_dry_run_changes_nothing() {
   assert_exit_code 0
 }
 
+@test "archive" {
+  dotyard link git fd
+  assert_dry_run_changes_nothing archive git fd
+  assert_exit_code 0
+  assert_contains "$output" "dry run"
+}
+
 @test "wipe" {
   dotyard link git fd
   assert_dry_run_changes_nothing wipe

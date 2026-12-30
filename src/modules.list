@@ -23,6 +23,7 @@ config/read-conf-file.sh
 config/load-settings.sh
 config/load-manifest.sh
 config/find-hooks.sh
+config/archived-tools.sh
 config/manifest-questions.sh
 config/tool-manifest-fields.sh
 config/machine-config.sh
@@ -100,9 +101,11 @@ commands/unlink-picked-tools.sh
 commands/find-installed-package.sh
 commands/add.sh
 commands/remove.sh
+commands/archive.sh
 commands/update.sh
 commands/self-update.sh
 commands/status.sh
+commands/status-unmanaged-folders.sh
 commands/list.sh
 commands/doctor.sh
 commands/doctor-prerequisites.sh

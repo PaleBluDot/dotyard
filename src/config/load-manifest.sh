@@ -161,6 +161,7 @@ load_manifest() {
     keep_manifest_record "$kind" "$tool" "$first_field" "$second_field" "$third_field"
   done <<<"$records"
   load_hook_names
+  leave_out_archived_tools
 }
 
 # Forgets everything about the tools and reads it again. For update, when the
