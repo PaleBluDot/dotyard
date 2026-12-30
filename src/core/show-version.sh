@@ -11,7 +11,7 @@ print_dotyard_version() {
   # Only ask git in a real clone of dotyard. Any other folder could be inside a
   # different repo, and git would then describe that one.
   if [[ $DOTYARD_VERSION == 0.0.0-dev && -f $DOTYARD_FOLDER/src/modules.list && -e $DOTYARD_FOLDER/.git ]]; then
-    described_commit="$(git -C "$DOTYARD_FOLDER" describe --tags --match 'v[0-9]*' 2>/dev/null)" || described_commit=""
+    described_commit="$(safe_git -C "$DOTYARD_FOLDER" describe --tags --match 'v[0-9]*' 2>/dev/null)" || described_commit=""
   fi
   # The tags start with a v, the version doesn't.
   described_commit="${described_commit#v}"

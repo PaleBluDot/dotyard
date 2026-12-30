@@ -12,7 +12,7 @@ COMMIT_BEFORE_PULL=""
 # Prints the newest release tag that a commit has. Nothing when there is none.
 #   $1: the commit
 print_release_tag() {
-  git -C "$DOTYARD_REPO" describe --tags --abbrev=0 --match 'v*' "$1" 2>/dev/null || true
+  safe_git -C "$DOTYARD_REPO" describe --tags --abbrev=0 --match 'v*' "$1" 2>/dev/null || true
 }
 
 # Prints what changed between two commits, for users: the titles of commits that
@@ -20,7 +20,7 @@ print_release_tag() {
 #   $1: the old commit
 #   $2: the new commit
 print_changelog() {
-  git -C "$DOTYARD_REPO" log --no-merges --format=%s "$1..$2" 2>/dev/null | awk '
+  safe_git -C "$DOTYARD_REPO" log --no-merges --format=%s "$1..$2" 2>/dev/null | awk '
     # Titles such as: feat(shell): add an alias (#12)
     /^(feat|fix|perf)(\([^)]*\))?!?: / {
       type = $0
@@ -58,7 +58,7 @@ print_new_release() {
 
 # Prints the commit of the newest git stash. Nothing when there is none.
 print_newest_stash() {
-  git -C "$DOTYARD_REPO" rev-parse --quiet --verify refs/stash || true
+  safe_git -C "$DOTYARD_REPO" rev-parse --quiet --verify refs/stash || true
 }
 
 # Says that the changes that weren't committed don't fit the new commits, in which files,
@@ -68,8 +68,9 @@ print_newest_stash() {
 show_conflict_with_own_changes() {
   local files_with_conflicts
   log error "repo: pulled $1 commit(s) from $2, but your uncommitted changes don't fit them. They are safe in git stash. Files with a conflict:"
-  # U: a file that git couldn't put together.
-  files_with_conflicts="$(git -C "$DOTYARD_REPO" diff --name-only --diff-filter=U)" || files_with_conflicts=""
+  # Files that git couldn't put together, each on up to three lines with the name after
+  # a tab. Not with git diff: that can run a filter from the git config.
+  files_with_conflicts="$(safe_git -C "$DOTYARD_REPO" ls-files --unmerged | cut -f 2- | sort -u)" || files_with_conflicts=""
   show_file_names "${files_with_conflicts:-none that git can name; see git status}"
   log error "correct the lines between <<<<<<< and >>>>>>> in them, then run: git -C \"$DOTYARD_REPO\" add <file>, git -C \"$DOTYARD_REPO\" stash drop, and dotyard update"
 }
@@ -78,7 +79,7 @@ show_conflict_with_own_changes() {
 # conflict in an earlier update.
 rebase_is_in_progress() {
   local git_folder
-  git_folder="$(git -C "$DOTYARD_REPO" rev-parse --absolute-git-dir)" || return 1
+  git_folder="$(safe_git -C "$DOTYARD_REPO" rev-parse --absolute-git-dir)" || return 1
   # git has two ways to rebase. The second one shares its folder with git am, which
   # doesn't make the file rebasing.
   [[ -d $git_folder/rebase-merge || -f $git_folder/rebase-apply/rebasing ]]
@@ -95,13 +96,13 @@ pull_dotfiles_repo() {
     log error "a git rebase is in progress in your repo, so nothing was pulled. Correct the files that git -C \"$DOTYARD_REPO\" status names and git add them, then run: git -C \"$DOTYARD_REPO\" rebase --continue. Or undo it with: git -C \"$DOTYARD_REPO\" rebase --abort"
     return 1
   fi
-  if ! remote_branch="$(git -C "$DOTYARD_REPO" rev-parse --abbrev-ref '@{u}' 2>/dev/null)"; then
+  if ! remote_branch="$(safe_git -C "$DOTYARD_REPO" rev-parse --abbrev-ref '@{u}' 2>/dev/null)"; then
     log error "the current branch has no upstream to pull from, or that branch is gone; set one with: git -C \"$DOTYARD_REPO\" branch --set-upstream-to origin/<branch>"
     return 1
   fi
 
   log info "fetching $remote_branch"
-  if ! fetch_output="$(git -C "$DOTYARD_REPO" fetch 2>&1)"; then
+  if ! fetch_output="$(safe_git -C "$DOTYARD_REPO" fetch 2>&1)"; then
     log error "git fetch failed"
     # Not in the message above: that also goes to the system's journal, and git's
     # own words can have private names and addresses. A login or a token in an
@@ -118,13 +119,13 @@ pull_dotfiles_repo() {
   # git keeps an old copy of a branch that was deleted on the server, so the check above
   # doesn't see that. git writes what it fetched in FETCH_HEAD, and marks every branch
   # but the upstream with not-for-merge.
-  if ! grep -qv not-for-merge "$(git -C "$DOTYARD_REPO" rev-parse --absolute-git-dir)/FETCH_HEAD"; then
+  if ! grep -qv not-for-merge "$(safe_git -C "$DOTYARD_REPO" rev-parse --absolute-git-dir)/FETCH_HEAD"; then
     log error "$remote_branch is gone from the server, so there is nothing to pull from; choose another branch with: git -C \"$DOTYARD_REPO\" branch --set-upstream-to origin/<branch>"
     return 1
   fi
 
   # The commits that are on the remote branch and not here.
-  if ! new_commits="$(git -C "$DOTYARD_REPO" log --oneline 'HEAD..@{u}')"; then
+  if ! new_commits="$(safe_git -C "$DOTYARD_REPO" log --oneline 'HEAD..@{u}')"; then
     log error "git couldn't compare your repo with $remote_branch, so nothing was pulled. Check: git -C \"$DOTYARD_REPO\" status"
     return 1
   fi
@@ -132,7 +133,7 @@ pull_dotfiles_repo() {
     log unchanged "repo: up to date with $remote_branch"
     return 0
   fi
-  COMMIT_BEFORE_PULL="$(git -C "$DOTYARD_REPO" rev-parse HEAD 2>/dev/null)" || COMMIT_BEFORE_PULL=""
+  COMMIT_BEFORE_PULL="$(safe_git -C "$DOTYARD_REPO" rev-parse HEAD 2>/dev/null)" || COMMIT_BEFORE_PULL=""
   print_result "Incoming from $remote_branch:"
   while IFS= read -r commit_line; do
     print_result "  $commit_line"
@@ -151,7 +152,7 @@ pull_dotfiles_repo() {
   # print an address with a login in it. --autostash puts changes that aren't committed
   # aside, and back after it. --fork-point, which pull uses too, doesn't bring back
   # commits that were taken off the remote branch.
-  if ! run_cmd git -C "$DOTYARD_REPO" rebase --autostash --fork-point '@{u}'; then
+  if ! run_cmd safe_git -C "$DOTYARD_REPO" rebase --autostash --fork-point '@{u}'; then
     log error "git couldn't put your repo on top of $remote_branch. Check: git -C \"$DOTYARD_REPO\" status. If a rebase is in progress, fix the files, then git rebase --continue (or git rebase --abort to undo)."
     show_archived_folders_in_the_way
     return 1
@@ -177,7 +178,7 @@ cmd_update() {
     exit 1
   fi
   require_dotfiles_repo
-  if ! git -C "$DOTYARD_REPO" rev-parse --git-dir >/dev/null 2>&1; then
+  if ! safe_git -C "$DOTYARD_REPO" rev-parse --git-dir >/dev/null 2>&1; then
     log error "$DOTYARD_REPO isn't a git repo; nothing to pull"
     exit 1
   fi

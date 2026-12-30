@@ -11,6 +11,7 @@ core/end-of-run.sh
 core/find-dotfiles-repo.sh
 core/detect-platform.sh
 core/run-command.sh
+core/safe-git.sh
 core/command-table.sh
 core/command-line.sh
 core/find-dotyard-files.sh
