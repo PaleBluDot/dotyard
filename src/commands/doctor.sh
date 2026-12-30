@@ -24,7 +24,7 @@ readonly DOCTOR_CHECKS=(
   check_machine_config
   check_old_theme_setting
   check_own_permissions
-  check_command_link
+  check_dotyard_command_link
   check_git_signing_config
   check_ssh_agent
   check_all_tools

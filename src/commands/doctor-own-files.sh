@@ -67,7 +67,7 @@ repair_permissions() {
 # ─── The dotyard command ────────────────────────────────────────────────
 
 # Checks the link of the dotyard command, and whether its folder is on PATH.
-check_command_link() {
+check_dotyard_command_link() {
   local state link_target shown_link
   if ! dotfiles_repo_is_there; then
     return 0
