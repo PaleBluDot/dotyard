@@ -52,9 +52,28 @@ print_agent_signing_config() {
     "# loads the key)."
 }
 
+# Checks that writing local.gitconfig can't change a file somewhere else. A
+# dotfiles repo can come from somebody else and have links in it, and writing to a
+# link changes the file it points to.
+#   $1: the full path of local.gitconfig
+#   $2: the same path for messages
+# Exit code: 1 when it must not be written, after reporting a failed check.
+check_signing_config_can_be_written() {
+  local config_file="$1" shown_file="$2"
+  # -L is also true for a link to nothing.
+  if [[ -L $config_file ]]; then
+    report_failed_check "git signing: $shown_file in the dotfiles repo is a link, so writing it would change another file; look at where it points, remove the link, then run doctor again"
+    return 1
+  fi
+  if ! is_inside_dotfiles_repo "$(dirname "$config_file")"; then
+    report_failed_check "git signing: the folder of $shown_file is a link to a place outside the dotfiles repo, so it isn't written; put a real folder there, then run doctor again"
+    return 1
+  fi
+}
+
 # Writes local.gitconfig when it is missing or wrong, and sets
 # GIT_SIGNING_METHOD.
-# Exit code: 1 when this machine can't sign.
+# Exit code: 1 when this machine can't sign, or when the file must not be written.
 set_up_git_signing() {
   local program_path signing_config shown_file="config/git/local.gitconfig"
   local config_file="$DOTYARD_REPO/$shown_file"
@@ -70,6 +89,8 @@ set_up_git_signing() {
     return 1
   fi
 
+  # Before the file is read: a link must not be followed for that either.
+  check_signing_config_can_be_written "$config_file" "$shown_file" || return 1
   if [[ -f $config_file && $(cat "$config_file") == "$signing_config" ]]; then
     log debug "git signing: $shown_file is up to date"
     return 0
