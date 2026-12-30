@@ -1,7 +1,7 @@
 # glow, shows Markdown in the terminal.
 version: 1
 package:
-  pacman: [glow, glow-fish-completion]
+  pacman: glow
   apt: glow
   dnf: glow
   brew: glow

@@ -5,7 +5,7 @@ version: 1
 package:
   yay: masscode
   brew: masscode
-  winget: AntonReshetov.massCode
+  winget: antonreshetov.massCode
 command: masscode
 links:
   themes: $HOME/.massCode/themes

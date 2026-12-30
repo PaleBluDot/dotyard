@@ -1,8 +1,12 @@
 # Command line flags for the Chromium browser.
 # config/chromium-flags.conf is a single file, not a folder.
+# Fedora names the command chromium-browser.
 version: 1
 package:
   pacman: chromium
   apt: chromium
   dnf: chromium
-command: chromium
+command:
+  pacman: chromium
+  apt: chromium
+  dnf: chromium-browser
