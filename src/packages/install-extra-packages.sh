@@ -84,29 +84,6 @@ check_extra_package() {
   FINISHED_WORK="${FINISHED_WORK:+$FINISHED_WORK, }$package"
 }
 
-# Asks for the sudo password when a package manager needs root to install packages.
-# Once for all of them: without this, sudo would ask again for each package after it
-# was refused.
-#   $1: the package manager
-#   $2: the packages that aren't installed yet, with commas between. Can be empty.
-# Exit code: 1 when sudo isn't there or is refused, after saying so.
-get_root_for_extra_packages() {
-  local manager="$1" missing_packages="$2"
-  if [[ -z $missing_packages || $DRY_RUN == true || $EUID -eq 0 ]]; then
-    return 0
-  fi
-  # The other package managers run as the user.
-  if ! list_has_word "pacman apt dnf" "$manager"; then
-    return 0
-  fi
-  if [[ $ROOT_WAS_REFUSED != true ]] && command -v sudo >/dev/null 2>&1 &&
-    ask_sudo_password_because "$missing_packages: extra packages to install with $manager"; then
-    return 0
-  fi
-  log error "extra packages: $manager needs root, and sudo isn't installed or was refused; skipped: $missing_packages"
-  return 1
-}
-
 # Installs extra packages that are missing. In one call when the package manager takes
 # several, and one by one when it doesn't or when that call failed.
 #   $1: the package manager
@@ -119,7 +96,7 @@ install_missing_extra_packages() {
   if [[ $# -gt 1 ]] && list_has_word "$PACKAGE_MANAGERS_FOR_SEVERAL" "$manager"; then
     # For the message after Ctrl-C.
     WORK_IN_PROGRESS="the extra packages ${shown_packages// /, }"
-    log info "installing $# extra packages with $manager in one go: $*"
+    log info "installing $# extra packages with $manager in one go, this can take a few minutes: $*"
     if run_package_manager install "$manager" "$@"; then
       all_were_installed=true
     else
@@ -164,15 +141,17 @@ install_extra_packages() {
       continue
     fi
     missing_packages="$(join_missing_packages "$manager" "${packages[*]}")"
-    if ! get_root_for_extra_packages "$manager" "$missing_packages"; then
+    if [[ -z $missing_packages ]]; then
+      continue
+    fi
+    # One array item for each package.
+    read -r -a packages <<<"${missing_packages//,/}"
+    if ! get_root_to_install "$manager" "$missing_packages: extra packages to install with $manager" "${packages[@]}"; then
+      log error "extra packages: $manager needs root, and sudo isn't installed or was refused; skipped: $missing_packages"
       FAILED_EXTRA_PACKAGES="${FAILED_EXTRA_PACKAGES:+$FAILED_EXTRA_PACKAGES, }$missing_packages"
       continue
     fi
-    if [[ -n $missing_packages ]]; then
-      # One array item for each package.
-      read -r -a packages <<<"${missing_packages//,/}"
-      install_missing_extra_packages "$manager" "${packages[@]}"
-    fi
+    install_missing_extra_packages "$manager" "${packages[@]}"
   done
   WORK_IN_PROGRESS=""
 }

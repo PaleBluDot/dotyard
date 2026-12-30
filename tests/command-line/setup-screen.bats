@@ -291,7 +291,7 @@ assert_nothing_changed() {
   use_pretend_gum "git fd starship" "keep" "keep"
   run dotyard_with_answer y
   assert_exit_code 130
-  assert_contains "$output" "stopped by Ctrl-C; set up in this run: nothing; not finished: the packages of fd, starship"
+  assert_contains "$output" "stopped by Ctrl-C; set up in this run: nothing; not finished: fd (installed, but not linked yet), the packages of starship"
   assert_same_text 1 "$(grep -c "stopped by Ctrl-C" <<<"$output")"
   # Not git: it is in dotyard.conf already.
   assert_contains "$output" "To go on, run dotyard setup and pick the rest again: fd, starship"

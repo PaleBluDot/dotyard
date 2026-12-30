@@ -10,9 +10,13 @@ APT_UPDATED=false
 # shows the output and doesn't read it, so this turns the warning off.
 readonly APT_WITHOUT_WARNING=(apt -o Apt::Cmd::Disable-Script-Warning=true)
 
-# true once the user refused sudo for the packages of all tools. sudo isn't asked again
-# then.
+# true once sudo was refused for installing packages. sudo isn't asked again then. Set by
+# get_root_to_install.
 ROOT_WAS_REFUSED=false
+
+# The packages that would be removed together with another one, because they need it,
+# with commas between. Set by set_packages_that_need.
+PACKAGES_THAT_NEED_IT=""
 
 # The command that installs or removes packages. Set by set_install_command
 # and set_remove_command.
@@ -114,6 +118,66 @@ package_manager_uses_root() {
   list_has_word "pacman yay paru apt dnf" "$1"
 }
 
+# Asks for the sudo password when installing packages needs one. Once for all of them:
+# without this, sudo would ask again for each package after it was refused.
+#   $1: the package manager
+#   $2: why, to show above the question
+#   $3 and on: the packages
+# Exit code: 1 when sudo isn't there or is refused.
+get_root_to_install() {
+  local manager="$1" reason="$2"
+  shift 2
+  # The other package managers run as the user.
+  if [[ $DRY_RUN == true || $EUID -eq 0 ]] || ! list_has_word "pacman apt dnf" "$manager"; then
+    return 0
+  fi
+  if [[ $ROOT_WAS_REFUSED == true ]] || ! command -v sudo >/dev/null 2>&1; then
+    return 1
+  fi
+  # A user can be allowed to run only the package manager without a password. -l asks
+  # whether sudo allows this command, without running it, and -n makes it fail when that
+  # takes a password. sudo can say yes and still want one for the command itself, when
+  # only another command is free. It then asks by itself, as it does for any command.
+  set_install_command "$manager" "$@" || return 1
+  if sudo -n -l "${PACKAGE_COMMAND[@]}" </dev/null >/dev/null 2>&1; then
+    return 0
+  fi
+  if ! ask_sudo_password_because "$reason"; then
+    ROOT_WAS_REFUSED=true
+    return 1
+  fi
+}
+
+# Looks which installed packages would be removed together with a package, because they
+# need it. Only apt and dnf do that: pacman and brew refuse by themselves, and the
+# others have packages that don't need each other.
+#   $1: the package manager
+#   $2: the package
+# Sets: PACKAGES_THAT_NEED_IT.
+# Exit code: 1 when the package manager can't say it.
+set_packages_that_need() {
+  local manager="$1" package="$2" answer other_package
+  PACKAGES_THAT_NEED_IT=""
+  case "$manager" in
+    apt)
+      # -s only shows what would happen, with a line such as "Remv jq [1.7]" for each
+      # package. Without AutomaticRemove: what nobody needs any more doesn't count.
+      answer="$(apt-get -s -y -o APT::Get::AutomaticRemove=false remove "$package" </dev/null 2>/dev/null)" || return 1
+      answer="$(awk '$1 == "Remv" { print $2 }' <<<"$answer")"
+      ;;
+    dnf) answer="$(dnf repoquery --installed --whatrequires "$package" --qf '%{name}\n' </dev/null 2>/dev/null)" || return 1 ;;
+    *) return 0 ;;
+  esac
+  while read -r other_package; do
+    # Without the processor, as in libc6:i386.
+    other_package="${other_package%%:*}"
+    if [[ -n $other_package && $other_package != "${package%%:*}" ]] &&
+      ! list_has_word "${PACKAGES_THAT_NEED_IT//,/}" "$other_package"; then
+      PACKAGES_THAT_NEED_IT+="${PACKAGES_THAT_NEED_IT:+, }$other_package"
+    fi
+  done <<<"$answer"
+}
+
 # Checks that the program in PACKAGE_COMMAND is there and may run, and puts sudo
 # in front when it needs root.
 #   $1: install or remove, for messages
@@ -184,8 +248,8 @@ run_package_manager() {
   HIDE_COMMAND_OUTPUT=false
 
   # The list of installed packages isn't right any more.
-  if [[ $PACMAN_PACKAGES_LOADED == true && $DRY_RUN != true ]]; then
-    load_pacman_packages
+  if [[ $INSTALLED_PACKAGES_LOADED == true && $DRY_RUN != true ]]; then
+    load_installed_packages
   fi
   return "$exit_code"
 }

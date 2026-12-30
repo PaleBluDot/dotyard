@@ -192,7 +192,7 @@ save_installed_tools() {
   if [[ $DRY_RUN == true || $INSTALLED_TOOLS_KNOWN != true ]]; then
     return 0
   fi
-  load_pacman_packages
+  load_installed_packages
   # When looking fails, the list isn't complete, and the old one is better.
   installed_now="$(list_installed_tools)" || return 0
   write_tool_list_file "$INSTALLED_TOOLS_FILE" "$installed_now"

@@ -77,8 +77,6 @@ install_packages_of_next_picked_tools() {
 # core/run-command.sh.
 apply_picked_tools() {
   local group index position=0
-  # ask_sudo_password_for_setup did that, before the work.
-  ROOT_PASSWORD_WAS_ASKED=true
   # The places in SETUP_TOOLS, in the order to handle them.
   local -a run_order=()
   for group in high required rest; do
@@ -154,6 +152,8 @@ set_up_picked_tool() {
 #   $2: the text in front of the line, such as [3/12]
 take_down_unpicked_tool() {
   local tool="${SETUP_TOOLS[$1]}" progress="$2" what_was_done="unlinked"
+  # take_down_tool doesn't set it for every tool.
+  PACKAGES_KEPT_FOR_OTHERS=""
   if [[ ${SETUP_REMOVES_PACKAGE[$1]} == true ]]; then
     what_was_done="unlinked and removed"
   elif tool_keeps_its_package "$tool"; then
@@ -163,6 +163,9 @@ take_down_unpicked_tool() {
     print_tool_result "$progress" "$tool: unlinking failed (see the messages above)"
     remember_failed_tool "$tool"
     return 0
+  fi
+  if [[ -n $PACKAGES_KEPT_FOR_OTHERS ]]; then
+    what_was_done="unlinked (kept $PACKAGES_KEPT_FOR_OTHERS: other packages need it)"
   fi
   REMOVED_TOOLS+="${REMOVED_TOOLS:+, }$tool"
   FINISHED_WORK+="${FINISHED_WORK:+, }$tool ($what_was_done)"

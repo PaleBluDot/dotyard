@@ -3,9 +3,9 @@
 # This decides whether there is anything to do and reports how it went.
 # package-manager.sh does the installing and removing.
 
-# What is being installed now: a line for each package, with the tool, the package
-# manager and the package, and a space between. Empty when nothing is.
-PACKAGES_BEING_INSTALLED=""
+# The packages that remove_tool_package kept because other packages need them, with commas
+# between.
+PACKAGES_KEPT_FOR_OTHERS=""
 
 # The tools that got a package from install-packages-together.sh in this run, with a
 # space before each. In a dry run: the ones that would.
@@ -68,8 +68,7 @@ check_package_names() {
 # are right.
 set_package_name_mistake() {
   LINE_MISTAKE=""
-  # find_package_mistake reads these three.
-  SECTION_NAME=package
+  # find_package_mistake reads these two.
   LINE_KEY="$TOOL_PACKAGE_MANAGER"
   LINE_VALUE="$TOOL_PACKAGE"
   find_package_mistake
@@ -228,15 +227,16 @@ install_packages() {
       continue
     fi
     PACKAGES_BEING_INSTALLED="$tool $manager $package"
+    save_packages_being_installed
     if ! run_package_manager install "$manager" "$package"; then
-      PACKAGES_BEING_INSTALLED=""
+      forget_packages_being_installed
       return 1
     fi
-    PACKAGES_BEING_INSTALLED=""
     # Right away: the next one can fail, and this one is there already.
     if [[ $DRY_RUN != true ]]; then
       remember_package "$tool" "$manager" "$package"
     fi
+    forget_packages_being_installed
   done
 }
 
@@ -253,10 +253,28 @@ remember_new_packages() {
   done <<<"$PACKAGES_BEING_INSTALLED"
 }
 
-# After Ctrl-C: remembers what was installed in spite of it. apt, for one, first
-# completes a package that it is setting up.
+# When the run is stopped during an install: remembers what was installed in spite of it,
+# and names those tools in WORK_IN_PROGRESS. apt, for one, first completes the packages that
+# it is setting up. Changes nothing when no package is being installed.
 remember_interrupted_package() {
+  local tool rest installed_tools="" other_tools=""
   remember_new_packages
+  # Bash remembers where commands are. Forget that, to find the new ones.
+  hash -r
+  while read -r tool rest; do
+    # A tool with several packages has several lines.
+    if [[ -z $tool ]] || list_has_word "${installed_tools//,/} ${other_tools//,/}" "$tool"; then
+      continue
+    fi
+    if tool_is_installed "$tool"; then
+      installed_tools+="${installed_tools:+, }$tool"
+    else
+      other_tools+="${other_tools:+, }$tool"
+    fi
+  done <<<"$PACKAGES_BEING_INSTALLED"
+  if [[ -n $installed_tools ]]; then
+    WORK_IN_PROGRESS="$installed_tools (installed, but not linked yet)${other_tools:+, the packages of $other_tools}"
+  fi
 }
 
 # Prints the packages that unlink and wipe would remove for a tool, with spaces
@@ -276,12 +294,15 @@ join_packages_to_remove() {
 
 # Removes the packages that dotyard installed for a tool, without asking, each with
 # the package manager that installed it. Any other package is the user's own, and
-# stays. So does one that is in [[packages]] too.
+# stays. So does one that is in [[packages]] too, and one that other packages need: the
+# package manager would remove those with it.
 #   $1: the tool
+# Sets: PACKAGES_KEPT_FOR_OTHERS.
 # Exit code: 1 when it failed.
 remove_tool_package() {
   local tool="$1" tool_command_name command_path remembered_line manager package a_package_was_removed=false
   local -a remembered_lines=()
+  PACKAGES_KEPT_FOR_OTHERS=""
   tool_command_name="$(print_tool_command "$tool")"
   # All lines first: a package manager in the loop could read the rest of them.
   while IFS= read -r remembered_line; do
@@ -302,6 +323,13 @@ remove_tool_package() {
       log info "$tool: kept the package $package, because it is in [[packages]] in dotyard.conf"
       # From now on it is only the user's own.
       forget_package "$tool" "$manager" "$package"
+    elif ! set_packages_that_need "$manager" "$package"; then
+      log error "$tool: can't find out what $manager would remove together with $package; left it alone"
+      return 1
+    elif [[ -n $PACKAGES_THAT_NEED_IT ]]; then
+      # It stays remembered: once nothing needs it, unlink and wipe can remove it.
+      log info "$tool: kept the package $package, because other packages need it: $PACKAGES_THAT_NEED_IT"
+      PACKAGES_KEPT_FOR_OTHERS+="${PACKAGES_KEPT_FOR_OTHERS:+, }$package"
     else
       remove_remembered_package "$tool" "$manager" "$package" || return 1
       a_package_was_removed=true

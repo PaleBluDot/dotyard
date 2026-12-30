@@ -21,10 +21,6 @@ TOOLS_CHECKED_FOR_PACKAGES=""
 PACKAGES_TO_INSTALL=()
 TOOLS_TO_INSTALL=""
 
-# true when the sudo password was asked before the first tool. The setup screen sets
-# it.
-ROOT_PASSWORD_WAS_ASKED=false
-
 # Installs the missing packages of a tool and of the tools after it, in one call. It
 # stops at the first tool with a hook that runs right after that tool: the hook can
 # prepare something for the tools after it, such as another place to get packages
@@ -65,7 +61,9 @@ install_packages_of_next_tools() {
 collect_missing_packages() {
   local tool="$1" package tool_has_missing_package=false
   local -a packages
-  if print_tool_location "$tool" >/dev/null; then
+  # The start of the run has looked at all tools already. Only the ones that weren't
+  # there are looked at again: a hook can have installed one since.
+  if is_line_in_list "$tool" "$INSTALLED_TOOL_NAMES" || print_tool_location "$tool" >/dev/null; then
     return 0
   fi
   # The same steps as in install_tool_package, but without messages.
@@ -106,16 +104,14 @@ collect_missing_packages() {
 # still missing one by one, so that a wrong package only stops its own tool.
 install_collected_packages() {
   local install_failed=false tool_in_progress="$WORK_IN_PROGRESS"
-  if ! get_root_for_collected_packages; then
+  # When this is refused, install_tool_package says so for each tool.
+  if ! get_root_to_install "$PKG_MANAGER" "$TOOLS_TO_INSTALL: packages to install with $PKG_MANAGER" "${PACKAGES_TO_INSTALL[@]}"; then
     return 0
   fi
   # For the message after Ctrl-C.
   WORK_IN_PROGRESS="the packages of $TOOLS_TO_INSTALL"
-  if [[ $QUIET == true ]]; then
-    show_packages_being_installed "$PKG_MANAGER" "${PACKAGES_TO_INSTALL[@]}"
-  else
-    log info "installing ${#PACKAGES_TO_INSTALL[@]} packages with $PKG_MANAGER in one go: ${PACKAGES_TO_INSTALL[*]}"
-  fi
+  show_packages_being_installed "$PKG_MANAGER" "${PACKAGES_TO_INSTALL[@]}"
+  save_packages_being_installed
 
   # With --verbose the package manager's output shows, between two lines.
   if [[ $VERBOSE == true ]]; then
@@ -133,26 +129,10 @@ install_collected_packages() {
   fi
   # Also after a failure: some package managers have installed a part by then.
   remember_new_packages
+  forget_packages_being_installed
   # Bash remembers where commands are. Forget that, to find the new ones.
   hash -r
   if [[ $install_failed == true ]]; then
     log warn "installing the packages in one go failed; trying what is missing one by one"
-  fi
-}
-
-# Asks for the sudo password when the packages need root. Once for all of them. After
-# a refusal, ROOT_WAS_REFUSED keeps sudo from asking again for each tool.
-# Exit code: 1 when sudo isn't there or is refused.
-get_root_for_collected_packages() {
-  if [[ $DRY_RUN == true || $EUID -eq 0 || $ROOT_PASSWORD_WAS_ASKED == true ]] ||
-    ! package_manager_uses_root "$PKG_MANAGER"; then
-    return 0
-  fi
-  if ! command -v sudo >/dev/null 2>&1; then
-    return 1
-  fi
-  if ! ask_sudo_password_because "$TOOLS_TO_INSTALL: packages to install with $PKG_MANAGER"; then
-    ROOT_WAS_REFUSED=true
-    return 1
   fi
 }

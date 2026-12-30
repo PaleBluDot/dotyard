@@ -191,7 +191,7 @@ assert_package_installed() {
   printf '%s\n' "[[three.package]]" "$SYSTEM_MANAGER = ctrl-c-package" >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard link one two three
   assert_exit_code 130
-  assert_contains "$stderr" "stopped by Ctrl-C; set up in this run: nothing; not finished: the packages of one, three, two, and what comes after it"
+  assert_contains "$stderr" "stopped by Ctrl-C; set up in this run: nothing; not finished: one (installed, but not linked yet), the packages of three, two, and what comes after it"
   # Only the package before the stop is there.
   assert_same_text "one $SYSTEM_MANAGER one" "$(cat "$REMEMBERED_PACKAGES_FILE")"
   assert_nothing_at "$FAKE_HOME/.config/one"
@@ -200,6 +200,78 @@ assert_package_installed() {
   dotyard link one two
   dotyard unlink one
   assert_nothing_at "$FAKE_MACHINE/installed-packages/one"
+}
+
+@test "Ctrl-C while the package manager still finishes says what is installed" {
+  skip_on_macos
+  create_tools one two
+  printf '%s\n' "[[two.package]]" "apt = ctrl-c-finished-package" >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard link one two
+  assert_exit_code 130
+  assert_contains "$stderr" "not finished: one, two (installed, but not linked yet), and what comes after it"
+}
+
+@test "a closed terminal isn't called Ctrl-C, and what was installed is remembered" {
+  skip_on_macos
+  create_tools one two three
+  printf '%s\n' "[[one.package]]" "apt = closed-terminal-package" >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard link one two three
+  assert_exit_code 129
+  assert_contains "$stderr" "stopped by a closed terminal or a lost connection; set up in this run: nothing; not finished: one, three, two (installed, but not linked yet)"
+  assert_not_contains "$stderr" "Ctrl-C"
+  assert_same_text $'one apt closed-terminal-package\nthree apt three\ntwo apt two' "$(cat "$REMEMBERED_PACKAGES_FILE")"
+}
+
+@test "the next run remembers what was installed after dotyard was gone" {
+  skip_on_macos
+  create_tools one two three
+  # This one is the user's own.
+  "$FAKE_MACHINE/commands/apt" -y install two
+  printf '%s\n' "[[one.package]]" "apt = killed-dotyard-package" >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard link one two three
+  assert_exit_code 137
+  assert_package_installed three
+  assert_nothing_at "$REMEMBERED_PACKAGES_FILE"
+
+  # A command that only looks leaves it to one that changes something.
+  dotyard status
+  assert_nothing_at "$REMEMBERED_PACKAGES_FILE"
+  dotyard link one two three
+  assert_same_text $'one apt killed-dotyard-package\nthree apt three' "$(cat "$REMEMBERED_PACKAGES_FILE")"
+  dotyard unlink one two three
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/three"
+  assert_package_installed two
+}
+
+@test "unlink keeps a package that another package needs" {
+  skip_on_macos
+  create_tools one two
+  mkdir "$FAKE_MACHINE/needed-by"
+  echo one >"$FAKE_MACHINE/needed-by/two"
+  dotyard link one two
+  run --separate-stderr dotyard unlink two
+  assert_exit_code 0
+  assert_contains "$output" "two: kept the package two, because other packages need it: one"
+  assert_package_installed one
+  assert_package_installed two
+  assert_nothing_at "$FAKE_HOME/.config/two"
+
+  # Once nothing needs it, it can go: dotyard still knows that it installed it.
+  dotyard unlink one
+  dotyard unlink two
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/two"
+}
+
+@test "no password is asked when sudo allows only the package manager without one" {
+  skip_on_macos
+  create_tools one two
+  printf '%s\n' "[[tools]]" "one" "two" "[[packages]]" "apt = htop jq" >"$DOTYARD_CONFIG_FILE"
+  touch "$FAKE_MACHINE/sudo-allows-only-apt"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_same_text $'one two\nhtop jq' "$(list_install_calls)"
+  assert_not_contains "$stderr" "password"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "sudo -v"
 }
 
 @test "the sudo password is asked once, and a refusal is asked once too" {

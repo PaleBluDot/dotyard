@@ -183,7 +183,8 @@ forget_what_was_moved() {
     return 0
   fi
   REPLACEMENT_IN_PROGRESS=false
-  trap - INT TERM HUP PIPE
+  trap - INT PIPE
+  stop_at_signals
 }
 
 # From here on, Ctrl-C and the other signals that stop dotyard first undo a

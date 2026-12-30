@@ -8,17 +8,62 @@
 # and the package, with a space between.
 PACKAGE_MANAGERS_FILE="$LOG_DIR/package-managers"
 
-# The lines of that file. Set by load_remembered_packages.
+# The same lines for the packages that are being installed now. The file is only there
+# during a call of the package manager. When dotyard is gone before the call has ended,
+# as after a power cut, the next run looks here what was installed.
+UNFINISHED_INSTALL_FILE="$LOG_DIR/packages-being-installed"
+
+# What is being installed now, as in that file. Empty when nothing is.
+PACKAGES_BEING_INSTALLED=""
+
+# The lines of PACKAGE_MANAGERS_FILE. Set by load_remembered_packages.
 REMEMBERED_PACKAGES=""
 
 # Set by set_remembered_manager. Empty when nothing is remembered.
 REMEMBERED_MANAGER=""
 
-# Reads the file into REMEMBERED_PACKAGES.
+# Reads the file into REMEMBERED_PACKAGES. A command that changes something also adds what
+# a run that was cut off has installed. The others must not write.
 load_remembered_packages() {
   REMEMBERED_PACKAGES=""
   if [[ -r $PACKAGE_MANAGERS_FILE ]]; then
     REMEMBERED_PACKAGES="$(<"$PACKAGE_MANAGERS_FILE")"$'\n'
+  fi
+  case "$COMMAND_NAME" in
+    link | unlink | update | wipe | setup | add | remove | archive) remember_unfinished_install ;;
+  esac
+}
+
+# Writes PACKAGES_BEING_INSTALLED to its file, just before the package manager starts. All
+# of them are packages that aren't installed yet. Not being able to write is no reason to
+# stop: the file only matters when this run is cut off.
+save_packages_being_installed() {
+  if [[ $DRY_RUN != true ]]; then
+    { mkdir -p "$LOG_DIR" && printf '%s\n' "$PACKAGES_BEING_INSTALLED" >"$UNFINISHED_INSTALL_FILE"; } 2>/dev/null || true
+  fi
+}
+
+# The package manager is done, and what it installed is remembered.
+forget_packages_being_installed() {
+  PACKAGES_BEING_INSTALLED=""
+  if [[ $DRY_RUN != true ]]; then
+    rm -f "$UNFINISHED_INSTALL_FILE"
+  fi
+}
+
+# Remembers what a run that was cut off has installed. Does nothing without one.
+remember_unfinished_install() {
+  local tool manager package
+  if [[ ! -r $UNFINISHED_INSTALL_FILE ]]; then
+    return 0
+  fi
+  while read -r tool manager package; do
+    if [[ -n $package ]] && package_manager_has_package "$manager" "$package"; then
+      remember_package "$tool" "$manager" "$package"
+    fi
+  done <"$UNFINISHED_INSTALL_FILE"
+  if [[ $DRY_RUN != true ]]; then
+    rm -f "$UNFINISHED_INSTALL_FILE"
   fi
 }
 

@@ -34,24 +34,46 @@ print_failed_place() {
   esac
 }
 
+# Makes dotyard stop with the usual exit code for a closed terminal (HUP) and for a
+# program that ends it (TERM). Without this, log_run_end can't tell them from Ctrl-C. Bash
+# first waits for the command that runs now, so that the package manager can finish.
+stop_at_signals() {
+  trap 'exit 129' HUP
+  trap 'exit 143' TERM
+}
+
 # Runs when dotyard stops.
 #   $1: the exit code
 #   $2: the last command that ran
 log_run_end() {
-  local exit_code="$1" last_command="$2" journal_priority=info
+  local exit_code="$1" last_command="$2" journal_priority=info stopped_by=""
+  # A second signal must not stop this halfway.
+  trap '' HUP TERM
   # The normal value. Ctrl-C during a "while IFS= read" gets here with the empty IFS
   # of that read, and the code below would then not split lines into words.
   local IFS=$' \t\n'
   # For Ctrl-C at the moment when run_cmd starts or ends a command. Otherwise it is
   # done already, and this does nothing.
   undo_unfinished_replacement || true
+  # Before any message: after a closed terminal, printing one can fail.
+  if [[ -n $PACKAGES_BEING_INSTALLED ]]; then
+    remember_interrupted_package || true
+  fi
   # Ctrl-C at a moment when run_cmd didn't run a command. It has said it otherwise.
   # Bash exits with 130 then, but gives this trap a 0. A run that isn't stopped never
   # ends with 0 while there is work in progress.
-  if [[ ($exit_code -eq 0 || $exit_code -eq 130) && -n $WORK_IN_PROGRESS ]]; then
-    exit_code=130
-    log error "$(print_interrupted_work)"
-    print_how_to_go_on
+  case "$exit_code" in
+    0 | 130) stopped_by="Ctrl-C" ;;
+    129) stopped_by="a closed terminal or a lost connection" ;;
+    143) stopped_by="another program" ;;
+  esac
+  if [[ -n $stopped_by && -n $WORK_IN_PROGRESS ]]; then
+    if [[ $exit_code -eq 0 ]]; then
+      exit_code=130
+    fi
+    # || true: nobody may be there to read it.
+    log error "$(print_interrupted_work "$stopped_by")" || true
+    print_how_to_go_on || true
   # The same for Ctrl-C at a question of the setup screen, or at sudo's.
   elif [[ ($exit_code -eq 0 || $exit_code -eq 130) && $SETUP_ASKS_QUESTIONS == true ]]; then
     exit_code=130
@@ -82,4 +104,5 @@ log_run_end() {
 }
 
 trap 'log_run_end $? "$BASH_COMMAND"' EXIT
+stop_at_signals
 trap 'remember_failed_command "${BASH_SOURCE[0]:-}" "$LINENO" "$BASH_COMMAND"' ERR

@@ -40,12 +40,15 @@ show_progress() {
 #   $1: the package manager
 #   $2 and on: the packages
 show_packages_being_installed() {
-  local manager="$1"
+  local manager="$1" message
   shift
-  if [[ $DRY_RUN == true ]]; then
+  message="$# packages with $manager in one go, this can take a few minutes: $*"
+  if [[ $QUIET != true ]]; then
+    log info "installing $message"
+  elif [[ $DRY_RUN == true ]]; then
     print_always "  Test: $# packages with $manager in one go: $*"
   else
-    print_always "  Installing $# packages with $manager in one go, this can take a few minutes: $*"
+    print_always "  Installing $message"
   fi
 }
 

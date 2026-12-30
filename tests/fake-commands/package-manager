@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # A pretend package manager, so the command-line tests install nothing and
-# need no network. fake-machine.bash links it as apt, apt-cache, apt-mark, dpkg,
+# need no network. fake-machine.bash links it as apt, apt-get, apt-cache, apt-mark, dpkg,
 # dpkg-query and brew. It only knows the calls dotyard makes.
 #
 # "Installing" a package makes an empty file in installed-packages/, another one in
@@ -17,7 +17,13 @@
 #   fails-halfway-package installs nothing, and the package manager stops with an error
 #   ctrl-c-alone-package  only the package manager gets the Ctrl-C
 #   ctrl-c-finished-package  Ctrl-C reaches dotyard, but the package is installed
+#   closed-terminal-package  dotyard gets the signal of a closed terminal, but this package
+#                         and the ones after it are installed
+#   killed-dotyard-package   the same, but dotyard is ended at once, as in a power cut
 #   held-package          dpkg says that the user keeps it at this version
+#
+# A test can write in the file needed-by/<package> which other packages need it, one per
+# line. apt removes those with it.
 #
 # One call can have several packages. They are installed in that order, so the ones before
 # a package that stops the call are installed. Only for no-such-package, apt installs
@@ -76,6 +82,14 @@ install_packages_of_call() {
         install_package "$package"
         kill -s INT "$PPID"
         ;;
+      closed-terminal-package)
+        kill -s HUP "$PPID"
+        install_package "$package"
+        ;;
+      killed-dotyard-package)
+        kill -s KILL "$PPID"
+        install_package "$package"
+        ;;
       ctrl-c-alone-package) kill -s INT "$$" ;;
       *) install_package "$package" ;;
     esac
@@ -87,6 +101,51 @@ install_packages_of_call() {
 remove_package() {
   rm -f "$FAKE_MACHINE/installed-packages/$1" "$FAKE_MACHINE/installed-with-$COMMAND_NAME/$1"
   rm -f "$FAKE_MACHINE/installed-programs/$(program_of_package "$1")"
+}
+
+# Prints the installed packages that need a package, one per line.
+# Argument 1: the package name.
+list_packages_that_need() {
+  local package
+  if [[ -f $FAKE_MACHINE/needed-by/$1 ]]; then
+    while read -r package; do
+      if is_package_installed "$package"; then
+        echo "$package"
+      fi
+    done <"$FAKE_MACHINE/needed-by/$1"
+  fi
+}
+
+# Pretends to remove packages with apt, which also removes what needs them.
+# Argument 1: the package name.
+remove_package_with_apt() {
+  local package
+  for package in $(list_packages_that_need "$1") "$1"; do
+    remove_package "$package"
+  done
+}
+
+# Prints what apt-get would remove together with a package, and changes nothing.
+# Argument 1: the package name.
+show_what_apt_would_remove() {
+  local package
+  for package in $(list_packages_that_need "$1") "$1"; do
+    echo "Remv $package [1.0]"
+  done
+}
+
+# Prints every package of apt with its version and status, one per line.
+list_apt_packages_with_status() {
+  local package wanted_state
+  for package in $(list_packages_installed_with apt); do
+    # A test can take a package away by its file.
+    is_package_installed "$package" || continue
+    wanted_state=install
+    if [[ $package == held-package ]]; then
+      wanted_state=hold
+    fi
+    echo "$package 1.0 $wanted_state ok installed"
+  done
 }
 
 # Checks whether a package was installed with install_package.
@@ -133,8 +192,11 @@ package_name="${*: -1}"
 case "$COMMAND_NAME $*" in
   "apt "*" update") ;;
   "apt "*" install "* | "brew install "*) install_packages_of_call "$@" ;;
-  "apt "*" remove "* | "brew uninstall "*) remove_package "$package_name" ;;
-  # Only the call for all packages ends in \n instead of a package.
+  "apt "*" remove "*) remove_package_with_apt "$package_name" ;;
+  "apt-get -s "*" remove "*) show_what_apt_would_remove "$package_name" ;;
+  "brew uninstall "*) remove_package "$package_name" ;;
+  # Only the two calls for all packages end in \n instead of a package.
+  "dpkg-query "*'${Status}\n') list_apt_packages_with_status ;;
   "dpkg-query "*'\n') describe_installed_packages ;;
   "dpkg-query "*)
     is_package_installed "$package_name" || exit 1

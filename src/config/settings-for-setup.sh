@@ -23,7 +23,7 @@ read_settings_without_writing() {
     offer_to_install_gum
     print_on_terminal "Looking at your tools..."
   fi
-  load_pacman_packages
+  load_installed_packages
   match_config_to_installed_tools
 }
 

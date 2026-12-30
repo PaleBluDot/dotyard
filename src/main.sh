@@ -158,7 +158,7 @@ prepare_command() {
   fi
   case "$command_name" in
     update) ;;
-    *) load_pacman_packages ;;
+    *) load_installed_packages ;;
   esac
   case "$command_name" in
     # status only reads: it shows dotyard.conf as it is.

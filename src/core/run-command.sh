@@ -32,9 +32,10 @@ CHOICES_TO_PICK_AGAIN=""
 # true when Ctrl-C was pressed while run_cmd ran a command.
 COMMAND_WAS_INTERRUPTED=false
 
-# Prints that Ctrl-C stopped the run, what was finished and what wasn't.
+# Prints what stopped the run, what was finished and what wasn't.
+#   $1: what stopped it, such as Ctrl-C
 print_interrupted_work() {
-  local message="stopped by Ctrl-C"
+  local message="stopped by $1"
   if [[ -n $WORK_IN_PROGRESS ]]; then
     message+="; set up in this run: ${FINISHED_WORK:-nothing}; not finished: $WORK_IN_PROGRESS, and what comes after it"
   fi
@@ -66,7 +67,9 @@ stop_interrupted_run() {
   # runs in a subshell.
   undo_unfinished_replacement
   remember_interrupted_package
-  message="$(print_interrupted_work)"
+  # The package manager has ended, so nothing comes after this.
+  forget_packages_being_installed
+  message="$(print_interrupted_work Ctrl-C)"
   # A command can finish in spite of Ctrl-C: apt first completes a package that it is
   # unpacking or setting up.
   if [[ $1 -eq 0 ]]; then
@@ -129,8 +132,8 @@ run_cmd() {
   # read from that list. With pipefail the exit code is the command's.
   "$@" </dev/null 2>&1 | {
     # Keep reading after Ctrl-C: the command can still have to clean up, and it
-    # would be killed when nobody reads its output.
-    trap '' INT
+    # would be killed when nobody reads its output. The same after a closed terminal.
+    trap '' INT HUP TERM
     while IFS= read -r output_line || [[ -n $output_line ]]; do
       show_and_log_output_line "$output_line"
     done
