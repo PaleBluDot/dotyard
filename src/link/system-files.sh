@@ -3,133 +3,192 @@
 # These are copies owned by root instead of links. A file that was in the way
 # is backed up and put back by unlink. A copied systemd unit is turned on.
 
-# Where a system file that was in the way is kept, so unlink can put it
-# back. Not next to it: a .bak in a hooks folder would still be run.
+# Where a system file that was in the way is kept. Not next to the file itself:
+# in a folder with hooks, the system would run the backup too.
 SYSTEM_BACKUP_DIR="/var/lib/dotyard/backup"
 
-# For a copied systemd unit: reload systemd when the file was just copied
-# ($4 = copied), and enable the unit when it has [Install] and isn't
-# enabled yet. Containers have no running systemd: warn, don't fail.
-turn_on_systemd_unit() {
-  local tool="$1" src="$2" dest_path="$3" copied="${4:-false}" unit
-  case "$dest_path" in
-    /etc/systemd/*) ;;
-    *) return 0 ;;
-  esac
-  if ! command -v systemctl >/dev/null 2>&1; then
-    return 0
-  fi
-  unit="$(basename "$dest_path")"
-  if [[ $copied == true ]] && ! run_cmd_as_root systemctl daemon-reload; then
-    log warn "$tool: systemctl daemon-reload failed (no running systemd?)"
-    return 0
-  fi
-  if [[ $(tool_link_enable "$src" "$dest_path") == true ]] && ! systemctl is-enabled --quiet "$unit" 2>/dev/null; then
-    if run_cmd_as_root systemctl enable --now "$unit"; then
-      log success "$tool: enabled $unit"
-    else
-      log warn "$tool: couldn't enable $unit"
-    fi
-  fi
-}
-
-# Put a root-owned copy of a system file in place (a dest outside $HOME). Asks
-# before replacing a different file; the old one goes to
-# $SYSTEM_BACKUP_DIR. Returns 1 when the copy isn't in place afterwards.
+# Puts a copy of a config in its place outside the home folder.
+#   $1: the tool
+#   $2: the source, a path in config/
+#   $3: the full path of the copy
+# Exit code: 1 when the copy isn't in place afterwards.
 install_system_file() {
-  local tool="$1" src="$2" dest_path="$3"
-  local src_path state mode tmp
-  src_path="$(config_source_path "$src")"
-  if [[ ! -f $src_path ]]; then
-    log error "$tool: source config/$src doesn't exist"
+  local tool="$1" source="$2" destination_path="$3" source_path state
+  source_path="$(config_source_path "$source")"
+  if [[ ! -f $source_path ]]; then
+    log error "$tool: source config/$source doesn't exist"
     return 1
   fi
-  state="$(print_system_file_state "$src_path" "$dest_path")"
-  log debug "$tool: $dest_path is $state"
+  state="$(print_system_file_state "$source_path" "$destination_path")"
+  log debug "$tool: $destination_path is $state"
 
   case "$state" in
     copied)
-      log success "$tool: already in place: $dest_path (root-owned copy)"
-      turn_on_systemd_unit "$tool" "$src" "$dest_path"
+      log success "$tool: already in place: $destination_path (root-owned copy)"
+      # It can still be turned off.
+      enable_systemd_unit "$tool" "$source" "$destination_path"
       return 0
       ;;
     folder)
-      log warn "$tool: $dest_path is a folder; left it alone"
+      log warn "$tool: $destination_path is a folder; left it alone"
       return 1
       ;;
     differs)
-      if [[ $FORCE != true ]]; then
-        if [[ $DRY_RUN == true ]]; then
-          log info "dry run, would ask: $dest_path differs from the repo. Replace it?"
-        elif ! ask_yes_or_no "$tool: $dest_path differs from the repo. Replace it (the old one is kept in $SYSTEM_BACKUP_DIR)?"; then
-          log warn "$tool: left $dest_path alone"
-          return 1
-        fi
-      fi
-      if [[ ! -e $SYSTEM_BACKUP_DIR$dest_path ]]; then
-        run_cmd_as_root mkdir -p "$(dirname "$SYSTEM_BACKUP_DIR$dest_path")"
-        run_cmd_as_root cp -P "$dest_path" "$SYSTEM_BACKUP_DIR$dest_path"
-      fi
+      ask_to_replace_system_file "$tool" "$destination_path" || return 1
+      back_up_system_file "$destination_path"
       ;;
   esac
-
-  SOMETHING_CHANGED=true
-  mode=644
-  if [[ -x $src_path ]]; then
-    mode=755
-  fi
-  if [[ $DRY_RUN == true ]]; then
-    log info "dry run, would copy config/$src to $dest_path (root-owned, $mode)"
-    turn_on_systemd_unit "$tool" "$src" "$dest_path" true
-    return 0
-  fi
-  tmp="$(mktemp)"
-  print_filled_system_file "$src_path" >"$tmp"
-  run_cmd_as_root mkdir -p "$(dirname "$dest_path")"
-  if [[ -L $dest_path ]]; then
-    run_cmd_as_root rm -f "$dest_path"
-  fi
-  if ! run_cmd_as_root install -o 0 -g 0 -m "$mode" "$tmp" "$dest_path"; then
-    rm -f "$tmp"
-    log error "$tool: copying $dest_path failed"
-    return 1
-  fi
-  rm -f "$tmp"
-  log success "$tool: copied $dest_path (root-owned, $mode)"
-  turn_on_systemd_unit "$tool" "$src" "$dest_path" true
+  copy_system_file "$tool" "$source" "$destination_path"
 }
 
-# Remove a system file that is still the repo's copy, and put back what
-# was there before. A changed file is left alone.
+# Asks whether a system file that differs from the repo may be replaced. Doesn't
+# ask with --force or in a dry run.
+#   $1: the tool
+#   $2: the full path of the file
+# Exit code: 1 when it may not.
+ask_to_replace_system_file() {
+  local tool="$1" destination_path="$2"
+  if [[ $FORCE == true ]]; then
+    return 0
+  fi
+  if [[ $DRY_RUN == true ]]; then
+    log info "dry run, would ask: $destination_path differs from the repo. Replace it?"
+    return 0
+  fi
+  if ! ask_yes_or_no "$tool: $destination_path differs from the repo. Replace it (the old one is kept in $SYSTEM_BACKUP_DIR)?"; then
+    log warn "$tool: left $destination_path alone"
+    return 1
+  fi
+}
+
+# Copies a system file to the backup folder. An older backup stays: that is the
+# file from before dotyard.
+#   $1: the full path of the file
+back_up_system_file() {
+  local destination_path="$1"
+  if [[ ! -e $SYSTEM_BACKUP_DIR$destination_path ]]; then
+    run_cmd_as_root mkdir -p "$(dirname "$SYSTEM_BACKUP_DIR$destination_path")"
+    run_cmd_as_root cp -P "$destination_path" "$SYSTEM_BACKUP_DIR$destination_path"
+  fi
+}
+
+# Writes the copy, owned by root, and turns it on when it is a systemd unit.
+#   $1: the tool
+#   $2: the source, a path in config/
+#   $3: the full path of the copy
+# Exit code: 1 when it failed.
+copy_system_file() {
+  local tool="$1" source="$2" destination_path="$3"
+  local source_path permissions=644 filled_file
+  source_path="$(config_source_path "$source")"
+  if [[ -x $source_path ]]; then
+    permissions=755
+  fi
+  SOMETHING_CHANGED=true
+  if [[ $DRY_RUN == true ]]; then
+    log info "dry run, would copy config/$source to $destination_path (root-owned, $permissions)"
+    reload_and_enable_systemd_unit "$tool" "$source" "$destination_path"
+    return 0
+  fi
+
+  filled_file="$(mktemp)"
+  print_filled_system_file "$source_path" >"$filled_file"
+  run_cmd_as_root mkdir -p "$(dirname "$destination_path")"
+  # Take a link away first, or the copy would be written to what it points to.
+  if [[ -L $destination_path ]]; then
+    run_cmd_as_root rm -f "$destination_path"
+  fi
+  # 0 is root's number. Its group has another name on macOS.
+  if ! run_cmd_as_root install -o 0 -g 0 -m "$permissions" "$filled_file" "$destination_path"; then
+    rm -f "$filled_file"
+    log error "$tool: copying $destination_path failed"
+    return 1
+  fi
+  rm -f "$filled_file"
+  log success "$tool: copied $destination_path (root-owned, $permissions)"
+  reload_and_enable_systemd_unit "$tool" "$source" "$destination_path"
+}
+
+# Says whether a path is a systemd unit, on a system that has systemd.
+#   $1: the full path
+is_systemd_file() {
+  [[ $1 == /etc/systemd/* ]] && command -v systemctl >/dev/null 2>&1
+}
+
+# After a unit was copied: makes systemd read it, and turns it on. Does nothing
+# for other files. A container has no running systemd: that is only a warning.
+#   $1: the tool
+#   $2: the source, a path in config/
+#   $3: the full path of the copy
+reload_and_enable_systemd_unit() {
+  local tool="$1" source="$2" destination_path="$3"
+  if ! is_systemd_file "$destination_path"; then
+    return 0
+  fi
+  if ! run_cmd_as_root systemctl daemon-reload; then
+    log warn "$tool: systemctl daemon-reload failed (no running systemd?)"
+    return 0
+  fi
+  enable_systemd_unit "$tool" "$source" "$destination_path"
+}
+
+# Turns on a systemd unit that has an [Install] part and isn't on yet. Does
+# nothing for other files.
+#   $1: the tool
+#   $2: the source, a path in config/
+#   $3: the full path of the copy
+enable_systemd_unit() {
+  local tool="$1" source="$2" destination_path="$3" unit
+  if ! is_systemd_file "$destination_path"; then
+    return 0
+  fi
+  unit="$(basename "$destination_path")"
+  set_link_kind "$source" "$destination_path"
+  if [[ $LINK_IS_SYSTEMD_UNIT != true ]] || systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+    return 0
+  fi
+  if run_cmd_as_root systemctl enable --now "$unit"; then
+    log success "$tool: enabled $unit"
+  else
+    log warn "$tool: couldn't enable $unit"
+  fi
+}
+
+# Removes a copy and puts back what was there before. A file that was changed
+# since is left alone.
+#   $1: the tool
+#   $2: the source, a path in config/
+#   $3: the full path of the copy
 remove_system_file() {
-  local tool="$1" src="$2" dest_path="$3" state unit
-  state="$(print_system_file_state "$(config_source_path "$src")" "$dest_path")"
-  case "$state" in
-    missing)
-      log info "$tool: $dest_path isn't there; nothing to do"
-      return 0
-      ;;
-    copied) ;;
-    *)
-      log warn "$tool: $dest_path differs from the repo ($(describe_link_state "$state")); left it alone"
-      return 0
-      ;;
-  esac
-  unit="$(basename "$dest_path")"
-  if [[ $(tool_link_enable "$src" "$dest_path") == true ]] &&
-    command -v systemctl >/dev/null 2>&1; then
+  local tool="$1" source="$2" destination_path="$3" state unit
+  state="$(print_system_file_state "$(config_source_path "$source")" "$destination_path")"
+  if [[ $state == missing ]]; then
+    log info "$tool: $destination_path isn't there; nothing to do"
+    return 0
+  fi
+  if [[ $state != copied ]]; then
+    log warn "$tool: $destination_path differs from the repo ($(describe_link_state "$state")); left it alone"
+    return 0
+  fi
+
+  # Turn a unit off while its file is still there.
+  unit="$(basename "$destination_path")"
+  set_link_kind "$source" "$destination_path"
+  if [[ $LINK_IS_SYSTEMD_UNIT == true ]] && is_systemd_file "$destination_path"; then
     run_cmd_as_root systemctl disable --now "$unit" || log warn "$tool: couldn't disable $unit"
   fi
-  run_cmd_as_root rm "$dest_path"
-  if [[ -e $SYSTEM_BACKUP_DIR$dest_path || -L $SYSTEM_BACKUP_DIR$dest_path ]]; then
-    run_cmd_as_root mv "$SYSTEM_BACKUP_DIR$dest_path" "$dest_path"
+
+  run_cmd_as_root rm "$destination_path"
+  if [[ -e $SYSTEM_BACKUP_DIR$destination_path || -L $SYSTEM_BACKUP_DIR$destination_path ]]; then
+    run_cmd_as_root mv "$SYSTEM_BACKUP_DIR$destination_path" "$destination_path"
     if [[ $DRY_RUN != true ]]; then
-      log success "$tool: removed $dest_path and put the old one back"
+      log success "$tool: removed $destination_path and put the old one back"
     fi
   elif [[ $DRY_RUN != true ]]; then
-    log success "$tool: removed $dest_path"
+    log success "$tool: removed $destination_path"
   fi
-  if [[ $dest_path == /etc/systemd/* ]] && command -v systemctl >/dev/null 2>&1; then
+
+  if is_systemd_file "$destination_path"; then
     run_cmd_as_root systemctl daemon-reload || true
   fi
 }
