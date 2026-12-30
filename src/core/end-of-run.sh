@@ -47,14 +47,14 @@ stop_at_signals() {
 #   $2: the last command that ran
 log_run_end() {
   local exit_code="$1" last_command="$2" journal_priority=info stopped_by=""
-  # A second signal must not stop this halfway.
-  trap '' HUP TERM
   # The normal value. Ctrl-C during a "while IFS= read" gets here with the empty IFS
   # of that read, and the code below would then not split lines into words.
   local IFS=$' \t\n'
   # For Ctrl-C at the moment when run_cmd starts or ends a command. Otherwise it is
   # done already, and this does nothing.
   undo_unfinished_replacement || true
+  # A second signal must not stop the rest halfway.
+  trap '' HUP TERM
   # Before any message: after a closed terminal, printing one can fail.
   if [[ -n $PACKAGES_BEING_INSTALLED ]]; then
     remember_interrupted_package || true
