@@ -1,7 +1,7 @@
 # Reads dotyard.conf, the file that says what this machine uses.
 #
 # It holds the tools of this machine, which of them are required, packages that
-# aren't a tool, and the settings. write-machine-config.sh changes the file. Its
+# aren't a tool, fonts, and the settings. write-machine-config.sh changes the file. Its
 # sections that change the manifest of a tool are used in load-manifest.sh.
 #
 # A setting is kept in a variable SETTING_<name>, with an = sign in front of the
@@ -26,6 +26,9 @@ OTHER_TOOL_NAMES=""
 # spaces between. Each line ends in a newline.
 EXTRA_PACKAGES=""
 
+# The names in [[fonts]], with spaces between.
+WANTED_NERD_FONTS=""
+
 # Reads dotyard.conf, if that wasn't done yet. When nothing is there, that is the
 # same as an empty file. A broken link or a folder in its place is a mistake: what
 # is required on this machine isn't known then. The lines without a mistake count,
@@ -40,6 +43,7 @@ load_machine_config() {
   REQUIRED_TOOL_NAMES=""
   OTHER_TOOL_NAMES=""
   EXTRA_PACKAGES=""
+  WANTED_NERD_FONTS=""
   if [[ ! -f $DOTYARD_CONFIG ]]; then
     # -e is false for a link to nothing, so that needs -L.
     if [[ -e $DOTYARD_CONFIG ]]; then
@@ -67,6 +71,8 @@ load_machine_config() {
       required) REQUIRED_TOOL_NAMES+="$key"$'\n' ;;
       tools) OTHER_TOOL_NAMES+="$key"$'\n' ;;
       packages) EXTRA_PACKAGES+="$key $value"$'\n' ;;
+      # nerd is the only key that it can have.
+      fonts) WANTED_NERD_FONTS="$value" ;;
     esac
   done <<<"$MACHINE_CONFIG_LINES"
 }
@@ -110,6 +116,7 @@ show_config_error() {
 read_machine_config_again() {
   local earlier_required_tools="$REQUIRED_TOOL_NAMES" earlier_other_tools="$OTHER_TOOL_NAMES"
   local earlier_lines="$MACHINE_CONFIG_LINES" earlier_extra_packages="$EXTRA_PACKAGES"
+  local earlier_fonts="$WANTED_NERD_FONTS"
   if [[ ! -e $DOTYARD_CONFIG && ! -L $DOTYARD_CONFIG ]]; then
     return 0
   fi
@@ -120,6 +127,7 @@ read_machine_config_again() {
     OTHER_TOOL_NAMES="$earlier_other_tools"
     MACHINE_CONFIG_LINES="$earlier_lines"
     EXTRA_PACKAGES="$earlier_extra_packages"
+    WANTED_NERD_FONTS="$earlier_fonts"
     log error "dotyard.conf has an error in it now, so it isn't used or changed; run dotyard doctor to see what is wrong"
     return 1
   fi
