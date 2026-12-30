@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+#
+# Checks that commit subjects and pull request titles are Conventional
+# Commits, because the version number and release notes are made from them.
+#
+# Usage:
+#   scripts/check-commits                    commits that aren't in origin/dev
+#   scripts/check-commits --range A..B       the commits in a range
+#   scripts/check-commits --title "feat: x"  one title
+#   scripts/check-commits --file FILE        a commit message in a file, for
+#                                            git's commit-msg hook
+#
+# Exits 0 when everything follows the rules, and 1 when something doesn't or
+# can't be read.
+# Not part of the released tool. Written for Bash 3.2 and up.
+
+set -euo pipefail
+
+# shellcheck source=scripts/lib/conventional-commits.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/conventional-commits.sh"
+
+# Set to true by check_subject when a subject breaks the rules.
+FOUND_BAD_SUBJECT=false
+
+# Check one subject.
+# Arguments: 1 where it comes from, for the message
+#            2 the subject
+# Prints:    a message on stderr when it breaks the rules
+# Sets:      FOUND_BAD_SUBJECT
+check_subject() {
+  if [[ ! $2 =~ $CONVENTIONAL_LINE_PATTERN ]]; then
+    FOUND_BAD_SUBJECT=true
+    # GitHub Actions runs log lines that start with "::" as commands. The
+    # words in front keep a subject from ever being at the start of a line.
+    printf 'Not a Conventional Commit: %s: %s\n' "$1" "$2" >&2
+  fi
+}
+
+# Check the subject of every commit in a range. Merge commits are skipped,
+# because git writes their subject.
+# Arguments: 1 the range
+# Exits:     1 when git can't read the range
+check_commit_range() {
+  local commit_lines commit_hash commit_subject
+  commit_lines="$(git log --no-merges --format='%h %s' "$1")" ||
+    exit_with_error "can't read the commits in $1"
+  while read -r commit_hash commit_subject; do
+    # An empty range still gives one empty line here.
+    if [[ -n $commit_hash ]]; then
+      check_subject "commit $commit_hash" "$commit_subject"
+    fi
+  done <<<"$commit_lines"
+}
+
+# Check the commit message git gives to a commit-msg hook. The subject is
+# the first line that isn't empty or a comment.
+# Arguments: 1 the file with the message
+check_message_file() {
+  local commit_subject
+  commit_subject="$(grep -v -m 1 -E '^(#|[[:space:]]*$)' "$1")" ||
+    exit_with_error "no commit message in $1"
+  # git writes the subject of a merge commit itself.
+  if [[ $commit_subject != "Merge "* ]]; then
+    check_subject "commit message" "$commit_subject"
+  fi
+}
+
+# With no arguments, check the commits a pull request into dev would have.
+if [[ $# -eq 0 ]]; then
+  set -- --range origin/dev..HEAD
+fi
+
+# Every option takes one value, so read the arguments in pairs.
+while [[ $# -gt 0 ]]; do
+  [[ $# -ge 2 ]] || exit_with_error "$1 needs a value"
+  case "$1" in
+    --range) check_commit_range "$2" ;;
+    --title) check_subject "title" "$2" ;;
+    --file) check_message_file "$2" ;;
+    *) exit_with_error "unknown option: $1" ;;
+  esac
+  shift 2
+done
+
+if [[ $FOUND_BAD_SUBJECT == true ]]; then
+  cat >&2 <<'EOF'
+
+Write it as "type: description" or "type(scope): description", with a "!"
+before the colon for a breaking change. Example: fix(link): keep symlinks
+Types: feat, fix, perf, docs, style, refactor, test, build, ci, chore, revert
+EOF
+  exit 1
+fi
+echo "Everything follows Conventional Commits."
