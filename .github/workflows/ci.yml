@@ -6,6 +6,9 @@ name: CI
 on:
   pull_request:
     branches: [dev, main]
+    # ready_for_review is when a draft is marked as ready. The macOS tests
+    # wait for that. The other three are what GitHub uses without this line.
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches: [dev]
   # The "Run workflow" button. This also runs the macOS tests.
@@ -70,8 +73,11 @@ jobs:
   macos-tests:
     name: Command line (macOS)
     # A macOS minute costs as much as ten Linux minutes in a private repo. So
-    # only before code goes to main, and when someone asks for it.
-    if: github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
+    # only before code goes to main, once the pull request isn't a draft
+    # anymore, and when someone asks for it.
+    if: >-
+      (github.base_ref == 'main' && !github.event.pull_request.draft) ||
+      github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 15
     env:
