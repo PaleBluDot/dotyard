@@ -1,109 +1,132 @@
 # The status command: shows what is installed and linked.
 #
-# A table of all tools, or the details of one. The tools themselves aren't
-# changed.
+# A table of all tools, or the details of one.
 
-# One line per tool used on this platform.
+# Runs a check and prints true or false.
+#   $@: the function to run, and its arguments
+print_true_or_false() {
+  if "$@"; then
+    echo true
+  else
+    echo false
+  fi
+}
+
+# Shows a table with every tool that is used on this platform.
 show_all_tools() {
-  local tool installed linked width=4 unused=0
-  # The first column is as wide as the longest tool name.
+  local tool name_width=4 unused_count=0
+  # Make the first column as wide as the longest name.
   while IFS= read -r tool; do
-    if [[ ${#tool} -gt $width ]]; then
-      width=${#tool}
+    if [[ ${#tool} -gt $name_width ]]; then
+      name_width=${#tool}
     fi
   done < <(list_manifest_tools)
-  print_result "$(printf '%-*s  %-9s %-10s %s' "$width" TOOL CONFIG INSTALLED LINKED)"
+
+  print_result "$(printf '%-*s  %-9s %-10s %s' "$name_width" TOOL CONFIG INSTALLED LINKED)"
   while IFS= read -r tool; do
     if ! tool_is_used_here "$tool"; then
-      unused=$((unused + 1))
+      unused_count=$((unused_count + 1))
       continue
     fi
-    installed="$(_tool_installed "$tool")"
-    linked="$(_tool_linked "$tool")"
-    print_result "$(printf '%-*s  %-9s %-10s %s' "$width" "$tool" "$(print_config_list_of_tool "$tool")" "$installed" "$linked")"
+    print_result "$(printf '%-*s  %-9s %-10s %s' "$name_width" "$tool" "$(print_config_list_of_tool "$tool")" \
+      "$(print_true_or_false tool_is_installed "$tool")" "$(print_true_or_false tool_is_linked "$tool")")"
   done < <(list_manifest_tools)
-  if [[ $unused -gt 0 ]]; then
+
+  if [[ $unused_count -gt 0 ]]; then
     print_result ""
-    print_result "Not used on ${PLATFORM:-this platform}: $unused tools (dotyard status <tool> shows one)"
+    print_result "Not used on ${PLATFORM:-this platform}: $unused_count tools (dotyard status <tool> shows one)"
   fi
   if [[ ! -f $DOTYARD_CONFIG ]]; then
     print_result "No config.yml yet: dotyard link <tool> (or dotyard) writes $(shorten_home_path "$DOTYARD_CONFIG")"
   fi
 }
 
-# Details for one tool.
+# Shows the details of one tool.
+#   $1: the tool. An unknown one stops the run with exit code 2.
 show_one_tool() {
   local tool="$1"
-  local command package src dest state shown installed linked first=true
-
   if ! tool_exists "$tool"; then
     log error "unknown tool: $tool (tools: $(join_manifest_tool_names))"
     exit 2
   fi
-
   print_result "$tool"
   if ! tool_is_used_here "$tool"; then
     print_result "  not used on ${PLATFORM:-this platform} ($(explain_why_not_used "$tool"))"
     return 0
   fi
-  command="$(print_tool_command "$tool")"
-  package="$(print_tool_package "$tool")"
-  installed="$(_tool_installed "$tool")"
-  linked="$(_tool_linked "$tool")"
-
-  case "$(print_config_list_of_tool "$tool")" in
-    required) print_result "  config:     required (config.yml)" ;;
-    tools)    print_result "  config:     tools (config.yml)" ;;
-    *)        print_result "  config:     not in config.yml (dotyard link $tool adds it)" ;;
-  esac
-  if [[ -n $package ]]; then
-    print_result "  package:    $package (${PKG_MANAGER:-no package manager})"
-  elif tool_has_hook "$tool"; then
-    print_result "  package:    none here; the hook installs it, or says how"
-  else
-    print_result "  package:    none here (only checks that $command is there)"
-  fi
-  print_result "  command:    $command"
-  if [[ $installed == true ]]; then
-    print_result "  installed:  $(print_tool_location "$tool")"
-    print_result "  version:    $(print_installed_version "$tool")"
-  else
-    print_result "  installed:  no"
-  fi
+  show_tool_package "$tool"
   if tool_has_hook "$tool"; then
     print_result "  hook:       config/dotfiles/hooks/$tool.sh"
   fi
   if tool_has_high_priority "$tool"; then
     print_result "  priority:   high (installed before the others)"
   fi
-  if [[ $linked == true && -z $(list_tool_links "$tool") ]]; then
+  show_tool_links "$tool"
+}
+
+# Shows where a tool is in config.yml, its package, its command, and what is
+# installed.
+#   $1: the tool
+show_tool_package() {
+  local tool="$1" tool_command_name package
+  tool_command_name="$(print_tool_command "$tool")"
+  package="$(print_tool_package "$tool")"
+  case "$(print_config_list_of_tool "$tool")" in
+    required) print_result "  config:     required (config.yml)" ;;
+    tools) print_result "  config:     tools (config.yml)" ;;
+    *) print_result "  config:     not in config.yml (dotyard link $tool adds it)" ;;
+  esac
+  if [[ -n $package ]]; then
+    print_result "  package:    $package (${PKG_MANAGER:-no package manager})"
+  elif tool_has_hook "$tool"; then
+    print_result "  package:    none here; the hook installs it, or says how"
+  else
+    print_result "  package:    none here (only checks that $tool_command_name is there)"
+  fi
+  print_result "  command:    $tool_command_name"
+  if tool_is_installed "$tool"; then
+    print_result "  installed:  $(print_tool_location "$tool")"
+    print_result "  version:    $(print_installed_version "$tool")"
+  else
+    print_result "  installed:  no"
+  fi
+}
+
+# Shows the links of a tool, and what is wrong with them.
+#   $1: the tool
+show_tool_links() {
+  local tool="$1" source destination shown_destination is_first_link=true
+  if [[ -z $(list_tool_links "$tool") ]]; then
     print_result "  links:      none"
     return 0
   fi
   print_result "  links:"
-  while IFS=$'\t' read -r src dest; do
-    if [[ $first != true ]]; then
+  while IFS=$'\t' read -r source destination; do
+    # An empty line between two links.
+    if [[ $is_first_link != true ]]; then
       print_result ""
     fi
-    first=false
-    state="$(_tool_link_state "$tool" "$src" "$dest")"
-    shown="$(shown_destination_path "$dest")"
-    print_result "    source:   config/$src"
-    set_link_kind "$src" "$dest"
+    is_first_link=false
+    shown_destination="$(shown_destination_path "$destination")"
+    print_result "    source:   config/$source"
+    # Sets LINK_STATE, and what kind of link it is.
+    set_link_state "$source" "$destination"
     if [[ $LINK_IS_COPY == true ]]; then
-      print_result "    copy:     $dest  (root-owned)"
+      print_result "    copy:     $destination  (root-owned)"
     elif [[ $LINK_HAS_SECRETS == true ]]; then
-      print_result "    filled:   $shown  (op inject)"
+      print_result "    filled:   $shown_destination  (op inject)"
     else
-      print_result "    symlink:  $shown"
+      print_result "    symlink:  $shown_destination"
     fi
-    case "$state" in
-      linked | linked-parent | injected | copied) ;;
-      *) print_result "    problem:  $(describe_link_state "$state" "$(full_destination_path "$dest")")" ;;
-    esac
+    if ! link_state_is_good "$LINK_STATE"; then
+      print_result "    problem:  $(describe_link_state "$LINK_STATE" "$(full_destination_path "$destination")")"
+    fi
   done < <(list_tool_links "$tool")
 }
 
+# Runs dotyard status.
+#   $1: a tool, or nothing for all of them
+# Exit code: 2 for wrong arguments.
 cmd_status() {
   require_manifest
   if [[ $# -gt 1 ]]; then

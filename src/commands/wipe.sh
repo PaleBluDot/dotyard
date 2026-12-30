@@ -1,104 +1,117 @@
 # The wipe command: undoes everything dotyard set up on this machine.
 #
-# It first shows what would go. The dotfiles repo, config.yml and the log stay.
+# It first shows what will go, and asks to type the name of the machine. The
+# dotfiles repo, config.yml and the log stay.
 
-# true = unlink leaves config.yml as it is (wipe).
-KEEP_CONFIG=false
+# What went wrong during the wipe, with commas between. Set by wipe_one_tool.
+WIPE_PROBLEMS=""
 
-# What wipe will do, before it asks. Fills PACKAGES_TO_REMOVE (packages to remove).
-PACKAGES_TO_REMOVE=""
+# Shows what wipe will do.
+#   $@: the tools used on this platform
 show_wipe_preview() {
-  local tool package keep="" count=0
-  PACKAGES_TO_REMOVE=""
-  while IFS= read -r tool; do
-    tool_is_used_here "$tool" || continue
-    count=$((count + 1))
+  local tool package required_tools="" packages_to_remove=""
+  for tool in "$@"; do
     package="$(print_tool_package "$tool")"
     if tool_is_required "$tool"; then
-      keep="${keep:+$keep }$tool"
-    elif tool_is_in_config "$tool" && [[ -n $package && $(_tool_installed "$tool") == true ]]; then
-      PACKAGES_TO_REMOVE="${PACKAGES_TO_REMOVE:+$PACKAGES_TO_REMOVE, }$tool ($package)"
+      required_tools="${required_tools:+$required_tools }$tool"
+    elif [[ -n $package ]] && tool_is_in_config "$tool" && tool_is_installed "$tool"; then
+      packages_to_remove="${packages_to_remove:+$packages_to_remove, }$tool ($package)"
     fi
-  done < <(list_manifest_tools)
+  done
   print_always ""
   print_always "Wipe: undo everything dotyard set up on this machine"
-  print_always "  unlink:  all $count tools used on ${PLATFORM:-this platform} (links and system copies; backups go back)"
-  print_always "  remove:  packages of the tools in config.yml: ${PACKAGES_TO_REMOVE:-none}"
-  print_always "  keep:    required packages: ${keep:-none}"
+  print_always "  unlink:  all $# tools used on ${PLATFORM:-this platform} (links and system copies; backups go back)"
+  print_always "  remove:  packages of the tools in config.yml: ${packages_to_remove:-none}"
+  print_always "  keep:    required packages: ${required_tools:-none}"
   print_always "  remove:  dotyard's own link: ~/.local/bin/dotyard"
   print_always "  keep:    $(shorten_home_path "$DOTYARD_CONFIG"), everything in the repo, the log"
   print_always ""
 }
 
-# Last step: dotyard's own link. Nothing in the repo is touched, and
-# config.yml stays (link sets up the same tools again).
-remove_dotyard_link() {
-  local src dest
-  while IFS=$'\t' read -r src dest; do
-    if [[ $(print_link_state "$src" "$HOME/$dest") == linked ]]; then
-      run_cmd rm "$HOME/$dest"
-      if [[ $DRY_RUN != true ]]; then
-        log success "dotyard: removed ~/$dest"
-      fi
-    fi
-  done < <(_self_links)
+# Asks to type the name of the machine. Stops the run with exit code 1 when the
+# answer is wrong or when there is no terminal.
+confirm_wipe() {
+  local machine_name answer
+  # uname and not hostname, which small systems don't have.
+  machine_name="$(uname -n)"
+  # Without the domain.
+  machine_name="${machine_name%%.*}"
+  if ! has_terminal; then
+    log error "wipe asks you to type the hostname to confirm, and there's no terminal; nothing changed"
+    exit 1
+  fi
+  printf 'This removes the packages and links above. Type the hostname (%s) to continue: ' "$machine_name" >/dev/tty
+  read -r answer </dev/tty || answer=""
+  if [[ $answer != "$machine_name" ]]; then
+    log warn "wipe: hostname didn't match; nothing changed"
+    exit 1
+  fi
+  write_to_log_file "INFO" "wipe confirmed"
 }
 
+# Removes the package, clones and links of one tool. A step that fails doesn't
+# stop the others: pacman, for example, keeps a package that others need, and
+# the links still have to go. What failed is added to WIPE_PROBLEMS.
+#   $1: the tool
+wipe_one_tool() {
+  local tool="$1"
+  SOMETHING_CHANGED=false
+  # dotyard didn't install the packages of tools that aren't in config.yml.
+  if tool_is_in_config "$tool" && ! tool_is_required "$tool" && ! remove_tool_package "$tool"; then
+    WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$tool (package)"
+  fi
+  if ! remove_tool_clones "$tool"; then
+    WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$tool (clones)"
+  fi
+  if ! unlink_tool_configs "$tool"; then
+    WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$tool (links)"
+  fi
+  remove_old_folder_links "$tool"
+}
+
+# Removes the link of the dotyard command, when it is this dotyard's link.
+remove_dotyard_link() {
+  if [[ $(print_link_state "$DOTYARD_FOLDER/dotyard" "$DOTYARD_COMMAND_LINK") != linked ]]; then
+    return 0
+  fi
+  run_cmd rm "$DOTYARD_COMMAND_LINK"
+  if [[ $DRY_RUN != true ]]; then
+    log success "dotyard: removed $(shorten_home_path "$DOTYARD_COMMAND_LINK")"
+  fi
+}
+
+# Runs dotyard wipe.
+# Exit code: 1 when it wasn't confirmed or something failed, 2 for wrong
+# arguments.
 cmd_wipe() {
+  local tool
+  local -a tools_used_here=()
   require_manifest
   if [[ $# -gt 0 ]]; then
     log error "wipe takes no tool names (it undoes everything; unlink takes tools)"
     exit 2
   fi
-  local -a tools=()
-  local tool host answer failed=""
   while IFS= read -r tool; do
     if tool_is_used_here "$tool"; then
-      tools+=("$tool")
+      tools_used_here+=("$tool")
     fi
   done < <(list_manifest_tools)
-  show_wipe_preview
-
+  show_wipe_preview ${tools_used_here[@]+"${tools_used_here[@]}"}
   if [[ $DRY_RUN != true ]]; then
-    host="$(uname -n)"   # uname (coreutils): minimal systems lack hostname
-    host="${host%%.*}"
-    if ! { true </dev/tty; } 2>/dev/null; then
-      log error "wipe asks you to type the hostname to confirm, and there's no terminal; nothing changed"
-      exit 1
-    fi
-    printf 'This removes the packages and links above. Type the hostname (%s) to continue: ' "$host" >/dev/tty
-    read -r answer </dev/tty || answer=""
-    if [[ $answer != "$host" ]]; then
-      log warn "wipe: hostname didn't match; nothing changed"
-      exit 1
-    fi
-    write_to_log_file "INFO" "wipe confirmed"
+    confirm_wipe
   fi
-  ask_sudo_password unlink ${tools[@]+"${tools[@]}"}
+  ask_sudo_password unlink ${tools_used_here[@]+"${tools_used_here[@]}"}
 
+  # config.yml stays as it is, so that dotyard link sets up the same tools.
   KEEP_CONFIG=true
-  for tool in ${tools[@]+"${tools[@]}"}; do
-    SOMETHING_CHANGED=false
-    # Packages only for the tools in config.yml (dotyard didn't install
-    # the others), and never the required ones. Keep going when a package
-    # can't be removed (pacman refuses packages others depend on): the
-    # links still come out.
-    if tool_is_in_config "$tool" && ! tool_is_required "$tool" && ! remove_tool_package "$tool"; then
-      failed="${failed:+$failed, }$tool (package)"
-    fi
-    if ! remove_tool_clones "$tool"; then
-      failed="${failed:+$failed, }$tool (clones)"
-    fi
-    if ! unlink_tool_configs "$tool"; then
-      failed="${failed:+$failed, }$tool (links)"
-    fi
-    remove_old_folder_links "$tool"
+  for tool in ${tools_used_here[@]+"${tools_used_here[@]}"}; do
+    wipe_one_tool "$tool"
   done
   remove_dotyard_link
 
   print_result ""
-  if [[ -n $failed ]]; then
-    print_result "wipe: done, with problems: $failed"
+  if [[ -n $WIPE_PROBLEMS ]]; then
+    print_result "wipe: done, with problems: $WIPE_PROBLEMS"
     print_result "      (packages others depend on stay installed; see the messages above)"
     exit 1
   fi

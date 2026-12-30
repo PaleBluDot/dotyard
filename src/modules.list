@@ -71,17 +71,23 @@ ui/pick-setup-tools.sh
 ui/pick-theme-and-shell.sh
 ui/apply-setup.sh
 
-# One file per command.
+# The commands. A long one has more than one file.
 commands/help.sh
+commands/help-texts.sh
 commands/interactive.sh
 commands/link.sh
 commands/unlink.sh
+commands/unlink-picked-tools.sh
+commands/find-installed-package.sh
 commands/add.sh
 commands/remove.sh
 commands/update.sh
 commands/status.sh
 commands/list.sh
 commands/doctor.sh
+commands/doctor-prerequisites.sh
+commands/doctor-config-files.sh
+commands/doctor-tools.sh
 commands/wipe.sh
 
 # Runs the command. Keep this one last.

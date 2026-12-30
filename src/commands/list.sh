@@ -1,41 +1,45 @@
 # The list command: prints the names of aliases, functions or tools.
 #
-# Names only, one per line, so the output can be piped into other programs.
+# Only names, one per line, so that other programs such as fzf and grep can read
+# them. Errors go to stderr.
 
-# Names only, one per line, so it pipes into fzf or grep: the shared
-# aliases, the shared functions, or every tool. Reads the repo; changes
-# nothing. Errors go to stderr.
-
+# Shows how to use dotyard list.
 show_list_usage() {
   echo "usage: dotyard list aliases|functions|tools" >&2
 }
 
-# Every alias name in config/shell/aliases, sorted, each once. The file is
-# read, not sourced, so aliases set only for zsh or only for bash show too.
+# Prints the names in config/shell/aliases, sorted, each one once. The file is
+# read and not run, so that aliases for only zsh or only Bash are there too.
+# Stops the run with exit code 1 when the file isn't there.
 list_aliases() {
-  local file="$DOTYARD_REPO/config/shell/aliases"
-  if [[ -z $DOTYARD_REPO || ! -f $file ]]; then
-    log error "no aliases file${DOTYARD_REPO:+ at $file}"
+  local aliases_file="$DOTYARD_REPO/config/shell/aliases"
+  if [[ -z $DOTYARD_REPO || ! -f $aliases_file ]]; then
+    log error "no aliases file${DOTYARD_REPO:+ at $aliases_file}"
     exit 1
   fi
-  sed -n 's/^[[:space:]]*alias[[:space:]]\{1,\}\([^=[:space:]]\{1,\}\)=.*/\1/p' "$file" | LC_ALL=C sort -u
+  # Keeps "name" from lines such as: alias name='command'
+  sed -n 's/^[[:space:]]*alias[[:space:]]\{1,\}\([^=[:space:]]\{1,\}\)=.*/\1/p' "$aliases_file" | LC_ALL=C sort -u
 }
 
-# Every function: config/shell/functions/ has one file per function, named
-# after it.
+# Prints the names of the shell functions, sorted. config/shell/functions has
+# one file for each function, with the same name.
+# Stops the run with exit code 1 when the folder isn't there.
 list_functions() {
-  local dir="$DOTYARD_REPO/config/shell/functions" file
-  if [[ -z $DOTYARD_REPO || ! -d $dir ]]; then
-    log error "no functions folder${DOTYARD_REPO:+ at $dir}"
+  local functions_folder="$DOTYARD_REPO/config/shell/functions" function_file
+  if [[ -z $DOTYARD_REPO || ! -d $functions_folder ]]; then
+    log error "no functions folder${DOTYARD_REPO:+ at $functions_folder}"
     exit 1
   fi
-  for file in "$dir"/*; do
-    if [[ -f $file ]]; then
-      printf '%s\n' "${file##*/}"
+  for function_file in "$functions_folder"/*; do
+    if [[ -f $function_file ]]; then
+      printf '%s\n' "${function_file##*/}"
     fi
   done | LC_ALL=C sort
 }
 
+# Runs dotyard list.
+#   $1: aliases, functions or tools
+# Exit code: 1 when there is nothing to read, 2 for wrong arguments.
 cmd_list() {
   if [[ $# -ne 1 ]]; then
     show_list_usage
