@@ -11,8 +11,9 @@
 # Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"
 
-# The theme for machines without Omarchy.
-THEME="starburst"
+# The theme for machines without Omarchy. Empty: no theme is applied until the
+# user picks one, on the setup screen or in config.yml.
+THEME=""
 
 # Prints the answer to a question about a YAML file. Uses mikefarah's yq.
 #   $1: the question, in yq's language

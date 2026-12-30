@@ -7,7 +7,8 @@
 THEME_CHECKSUM_FILE="$CURRENT_THEME_FOLDER/.dotyard-stamp"
 
 # Prints the theme this machine should have. That is the one that was chosen
-# here before. The setting in config.yml is only for the first time.
+# here before. The setting in config.yml is only for the first time. Nothing
+# when there is neither.
 print_wanted_theme() {
   local current_theme
   current_theme="$(print_current_theme)"
@@ -16,7 +17,7 @@ print_wanted_theme() {
     return 0
   fi
   if [[ $current_theme != "$THEME" ]]; then
-    log debug "theme: $current_theme was chosen here; settings.theme ($THEME) only sets the first theme"
+    log debug "theme: $current_theme was chosen here; settings.theme (${THEME:-not set}) only sets the first theme"
   fi
   echo "$current_theme"
 }
@@ -52,6 +53,10 @@ render_theme_if_changed() {
     return 0
   fi
   theme="$(print_wanted_theme)"
+  if [[ -z $theme ]]; then
+    log debug "theme: none chosen; nothing to render"
+    return 0
+  fi
   if [[ ! -f $(print_theme_folder "$theme")/colors.toml ]]; then
     log warn "theme: the theme is $theme, but config/omarchy/themes/$theme/colors.toml doesn't exist"
     return 0

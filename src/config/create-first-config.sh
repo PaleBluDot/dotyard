@@ -15,7 +15,7 @@ OLD_CONFIG_ORIGIN=""
 # Set by sort_old_config_records.
 IMPORTED_REQUIRED_TOOLS=""   # one per line
 IMPORTED_OTHER_TOOLS=""      # one per line
-IMPORTED_SETTINGS=""         # lines for settings:, such as "  theme: starburst"
+IMPORTED_SETTINGS=""         # lines for settings:, such as "  theme: my-theme"
 
 # Prints the records of the old dotfiles script's config.yml. Nothing when the
 # file can't be read.
