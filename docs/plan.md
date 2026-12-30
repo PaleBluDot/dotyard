@@ -1,11 +1,17 @@
 # dotyard plan
 
-Updated 2026-12-28. This is the only active plan. It combines the ten older
+Updated 2026-12-30. This is the only active plan. It combines the ten older
 documents in the docs archive, the vault note `tool-split.md`, the README,
 and how `dotfiles.sh` v2.31.0 works today.
 
 Where the sources disagree, the newest decision wins. The biggest change is
 from 2026-12-27: dotyard is a pure Bash script, not TypeScript or Node.
+
+> **2026-12-30, from Pavel's review of pull request 1:** the first version is a
+> straight port of `dotfiles.sh` in one script file. It behaves the same, so it
+> can be checked against daily use. Version numbers start over, so v3.0.0 below
+> means the improved version that follows the port. How versions and updates
+> work still has to be designed.
 
 **Contents:** [Goal](#1-goal) · [Decisions](#2-decisions-made) ·
 [Split](#3-what-goes-where) · [Input files](#4-what-dotyard-reads) ·
@@ -27,10 +33,9 @@ It replaces `dotfiles.sh` in `PaleBluDot/dotfiles` (about 5,700 lines, in daily
 use). `dotfiles.sh` keeps running every machine until dotyard can do everything
 it does.
 
-It is also a learning project, done the way a larger organisation would: man
-pages, solid logging, native packages, shell completions, and written records
-of design decisions. Bash is a weaker area for Pavel, so new Bash constructs
-get explained as they are introduced, one step at a time.
+Pavel directs the work and does the system design. Claude writes the code. It is
+done the way a larger organisation would: man pages, solid logging, native
+packages, shell completions, and written records of design decisions.
 
 ## 2. Decisions made
 
@@ -43,9 +48,12 @@ get explained as they are introduced, one step at a time.
 | Private at first, public later | 2026-10-28 |
 | Setup is interactive: you choose what each machine gets | 2026-10-28 |
 | Hooks are the extension system, and can be in any language | 2026-10-28 |
-| `theme-set` stays in the dotfiles repo's `bin/` | 2026-10-28 |
-| One manifest per tool in the improved version | 2026-10-28 |
-| Moving repos is not a new version; v3.0.0 is the improved one | 2026-11-13 |
+| `theme-set` stays in the dotfiles repo's `bin/`, and dotyard has its own copy built in | 2026-10-28, 2026-12-30 |
+| The first version is a straight port of `dotfiles.sh`: same behaviour, one script file | 2026-12-30 |
+| Version numbers start over instead of going on to v3.0.0 | 2026-12-30 |
+| Pavel does the system design, Claude writes the code | 2026-12-30 |
+| Runs also show up in `journalctl`, so a server can send them to Graylog | 2026-12-30 |
+| mise, npm, cargo and other language tools are package manager options | 2026-12-30 |
 | Every commit on `main` is signed, with no bypass | 2026-12-28 |
 | `dotyard` is the working name, and no license for now | 2026-12-27 |
 
@@ -72,6 +80,11 @@ run only when the dotfiles repo has the files for them:
 - `list aliases` and `list functions`, which expect `config/shell/`
 
 ## 4. What dotyard reads
+
+> **Pinned, may change (2026-12-30):** drop the manifest. One file just lists
+> package names, and each tool has its own install script, loaded the way hooks
+> are today. This would replace [Manifest per tool](#manifest-per-tool). The
+> rest of this section describes the current script.
 
 Your dotfiles repo needs no changes for the first version:
 
@@ -110,6 +123,9 @@ from 1Password.
 follows what is really installed.
 
 ## 5. Commands
+
+> **Later (2026-12-30):** model the command line on atuin's. The current script
+> is merged and checked first.
 
 | Command | What it does |
 |---|---|
@@ -171,6 +187,9 @@ is listed under Next steps.
 - Errors and warnings go to stderr, everything else to stdout.
 - Every run is logged in full, with times, under `~/.local/state/dotyard/`.
 - Things to do by hand are collected under Next steps at the end.
+- **New:** runs are also sent to the system journal, so `journalctl` shows them
+  and a server that forwards its journal to Graylog picks them up. macOS and
+  Windows have no journal, so the log file stays.
 
 ### Speed
 
@@ -186,8 +205,9 @@ list exists for pacman only; apt, dnf and brew still need it.
 - It prints nothing when there is nothing to do. `next: …` lines go to Next
   steps.
 
-For v3.0.0:
+For the new version:
 
+- [ ] Decide how hooks are versioned and updated
 - [ ] Document the interface and keep it stable
 - [ ] Let a hook say which platforms it supports, so a tool shows up only
       where it can be installed
@@ -206,6 +226,10 @@ For v3.0.0:
 | Windows | winget |
 
 The distro comes from `/etc/os-release`, not from which commands exist.
+
+Tools can also come from mise, npm, cargo and other language package managers.
+How a tool picks one depends on whether the manifest stays, see
+[What dotyard reads](#4-what-dotyard-reads).
 
 **Linux and macOS:** `curl … | bash` checks for git, puts dotyard in
 `~/.local/share/dotyard`, links `~/.local/bin/dotyard`, and restarts from that
@@ -359,12 +383,10 @@ and Homebrew core. They need:
 
 | Question | Options | Suggestion |
 |---|---|---|
-| How to start | Port `dotfiles.sh`, or write from scratch | Port. It works, and both are Bash now |
-| Who writes v3.0.0 | The November plan had Claude port it and Pavel rewrite it by hand | Keep that if the learning goal still matters most |
-| Git history | Keep it with `git filter-repo`, or start fresh | Keep it, before other code lands here |
-| Version number | Continue from v2.31.x, or start at 1.0.0-alpha | Continue. That was the later decision, and it needs the history |
+| Git history | Keep it with `git filter-repo`, or start fresh | Start fresh. Version numbers start over anyway, and the old history stays in the dotfiles repo |
+| Version number | Continue from v2.31.x, or start at 1.0.0-alpha | Start at 1.0.0-alpha, since version numbers start over |
 | Updates | One `update`, or `update` and `self-update` | Two |
-| Reading YAML | Keep `yq`, or a simpler format Bash can read | Keep `yq` for the port, then decide before packaging |
+| Reading YAML | Keep `yq`, or a simpler format Bash can read | Keep `yq` for the port. A plain list Bash can read after that, if the manifest goes |
 | Setup screen | Keep `gum`, or write our own | `gum` for the port, then test our own against it |
 | Links and installs | Our own code, or build on stow, dotbot or mise | Our own. Stow doesn't fit the current folder layout |
 | Shared hooks | In dotyard, or only in each dotfiles repo | Later |
@@ -375,8 +397,7 @@ and Homebrew core. They need:
 ## 16. Dropped or later
 
 - **Dropped:** TypeScript, Node and npm, `diff`, unattended setup, WSL
-- **Later:** finding files that dotyard doesn't manage, `watch`, sending the log
-  to Graylog
+- **Later:** finding files that dotyard doesn't manage, `watch`
 
 ## 17. Work outside dotyard
 
