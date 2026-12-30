@@ -127,6 +127,37 @@ copy_one_path() {
   fi
 }
 
+# Shows every command line from backup.conf in full. backup.conf is in the dotfiles
+# repo, which somebody else can have made. Only on the terminal and not in the log
+# file, because a command line can have a password in it.
+show_backup_commands() {
+  local index command_line
+  for ((index = 0; index < ${#COMMANDS_TO_BACK_UP[@]}; index++)); do
+    # A control character could hide a part of the line on the terminal.
+    command_line="${COMMAND_LINES_TO_BACK_UP[index]//[[:cntrl:]]/?}"
+    printf '  save the output of %s: %s\n' "${COMMANDS_TO_BACK_UP[index]}" "$command_line"
+  done
+}
+
+# Shows the commands that this backup runs, and asks once whether that is fine.
+# There is no question with --force, and none without a terminal: a timer can
+# start a backup, and nobody is there to answer.
+# Stops the run with exit code 1 when the answer is no.
+confirm_backup_commands() {
+  if [[ ${#COMMANDS_TO_BACK_UP[@]} -eq 0 ]]; then
+    return 0
+  fi
+  log info "backup.conf in your dotfiles repo runs these commands:"
+  show_backup_commands
+  if [[ $FORCE == true ]] || ! has_terminal; then
+    return 0
+  fi
+  if ! ask_yes_or_no "Run them and make the backup?"; then
+    log error "nothing was backed up; remove the commands you don't want from backup.conf, then run backup again"
+    exit 1
+  fi
+}
+
 # Runs one command from backup.conf and saves its output in commands/. What the
 # command prints as errors goes to the terminal, and its output not to the log:
 # it can hold passwords.
