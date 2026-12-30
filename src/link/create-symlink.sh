@@ -4,13 +4,18 @@
 # is only replaced after asking, or with --force. A file is backed up first.
 #
 # Nothing is deleted before the link is there. What is in the way is first moved
-# aside in its own folder, and goes back when the link can't be made or when the
-# user presses Ctrl-C. secret-files.sh uses the same functions.
+# aside in its own folder, and goes back when the link can't be made or when a
+# signal stops dotyard: Ctrl-C, or output that nobody reads any more, as with
+# "dotyard link | head". secret-files.sh uses the same functions.
 
 # What was moved aside: the place it came from, and where it is now. Both are empty
 # when nothing is.
 MOVED_FROM=""
 MOVED_TO=""
+
+# true while a signal has to undo a replacement first. run_cmd looks at this too,
+# because it has a trap of its own for Ctrl-C.
+REPLACEMENT_IN_PROGRESS=false
 
 # Makes a link in the home folder. A link that is already right is left alone.
 #   $1: the tool, for messages
@@ -141,8 +146,10 @@ print_temporary_place() {
 put_back_what_was_moved() {
   local moved_from="$MOVED_FROM" moved_to="$MOVED_TO" is_back=true
   if [[ -n $moved_to && (-e $moved_to || -L $moved_to) ]]; then
-    # Never replace something that is there by now.
-    if [[ -e $moved_from || -L $moved_from ]] || ! run_cmd mv "$moved_to" "$moved_from"; then
+    # Never replace something that is there by now. Not with run_cmd, which prints
+    # something first: the file goes back before any message. A dry run never gets
+    # here, because it moves nothing.
+    if [[ -e $moved_from || -L $moved_from ]] || ! mv "$moved_to" "$moved_from" </dev/null; then
       log error "couldn't put $(shorten_home_path "$moved_from") back; what was there is now at $(shorten_home_path "$moved_to")"
       is_back=false
     else
@@ -166,26 +173,41 @@ delete_what_was_moved() {
 forget_what_was_moved() {
   MOVED_FROM=""
   MOVED_TO=""
-  trap - INT TERM HUP
+  REPLACEMENT_IN_PROGRESS=false
+  trap - INT TERM HUP PIPE
 }
 
 # From here on, Ctrl-C and the other signals that stop dotyard first undo a
 # replacement that isn't finished.
 undo_replacement_when_stopped() {
+  REPLACEMENT_IN_PROGRESS=true
   # The numbers are the exit codes that Bash gives for these signals.
   trap 'undo_replacement_and_stop 130' INT
   trap 'undo_replacement_and_stop 143' TERM
   trap 'undo_replacement_and_stop 129' HUP
+  # The output is closed, as when the program after a | has stopped.
+  trap 'undo_replacement_and_stop 141' PIPE
 }
 
 # Runs when a signal stops dotyard during a replacement.
 #   $1: the exit code
 undo_replacement_and_stop() {
-  # A second Ctrl-C must not stop this halfway.
-  trap '' INT TERM HUP
-  remove_new_secret_file
-  put_back_what_was_moved || true
+  undo_unfinished_replacement
   exit "$1"
+}
+
+# Puts back what was moved aside and deletes a half-made file with secrets. Does
+# nothing without an unfinished replacement.
+undo_unfinished_replacement() {
+  if [[ $REPLACEMENT_IN_PROGRESS != true ]]; then
+    return 0
+  fi
+  # A second Ctrl-C must not stop this halfway, and neither must a message that
+  # nobody can read any more.
+  trap '' INT TERM HUP PIPE
+  # This only prints something when it fails.
+  remove_new_secret_file || true
+  put_back_what_was_moved || true
 }
 
 # Backs up a real file, after asking. With --force there is no backup, and it is
@@ -228,6 +250,7 @@ clear_away_file() {
 # Exit code: 1 when it was left alone.
 clear_away_folder() {
   local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
+  check_folder_is_without_dotfiles_repo "$tool" "$destination_path" || return 1
   if [[ $FORCE != true ]]; then
     log warn "$tool: $shown_destination is a real folder; left it alone (--force replaces it, with no backup)"
     return 1

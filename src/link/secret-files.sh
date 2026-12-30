@@ -14,12 +14,20 @@ readonly GENERATED_HEADER_LINES=5
 NEW_SECRET_FILE=""
 
 # Deletes what is left of the new file, so that no values stay behind.
+# Exit code: 1 when it couldn't, after saying where it is.
 remove_new_secret_file() {
-  if [[ -n $NEW_SECRET_FILE ]]; then
-    # write_filled_file makes the one with .full.
-    rm -f "$NEW_SECRET_FILE" "$NEW_SECRET_FILE.full"
-    NEW_SECRET_FILE=""
+  local secret_file="$NEW_SECRET_FILE" file_path
+  NEW_SECRET_FILE=""
+  # write_filled_file makes the one with .full.
+  if [[ -z $secret_file ]] || rm -f "$secret_file" "$secret_file.full"; then
+    return 0
   fi
+  for file_path in "$secret_file" "$secret_file.full"; do
+    if [[ -e $file_path ]]; then
+      log error "couldn't delete $(shorten_home_path "$file_path"), which has secrets in it; delete it yourself"
+    fi
+  done
+  return 1
 }
 
 # Says whether a file is one that dotyard filled in, and not the user's own.
@@ -90,14 +98,19 @@ clear_the_way_for_secret_file() {
 # Exit code: 1 when it failed. What is at the full path is then still the same.
 write_filled_file() {
   local tool="$1" source_path="$2" source_checksum="$3" content_file="$4" destination_path="$5"
-  if ! {
-    printf '%s\n' "$GENERATED_FILE_LINE" \
-      "# Source: $(shorten_home_path "$source_path") (op:// references filled in by op inject)" \
-      "# Source-SHA256: $source_checksum" \
-      "# Edit the source, then run: dotyard link $tool" \
-      "# Generated: $(current_timestamp)" &&
-      cat "$content_file"
-  } >"$content_file.full" || ! chmod 600 "$content_file.full" || ! mv -f "$content_file.full" "$destination_path"; then
+  # With umask 077 only the user can read the new file, from the start. The ( )
+  # keep that to this one file.
+  if ! (
+    umask 077
+    {
+      printf '%s\n' "$GENERATED_FILE_LINE" \
+        "# Source: $(shorten_home_path "$source_path") (op:// references filled in by op inject)" \
+        "# Source-SHA256: $source_checksum" \
+        "# Edit the source, then run: dotyard link $tool" \
+        "# Generated: $(current_timestamp)" &&
+        cat "$content_file"
+    } >"$content_file.full"
+  ) || ! mv -f "$content_file.full" "$destination_path"; then
     log error "$tool: couldn't write $(shorten_home_path "$destination_path")"
     return 1
   fi
@@ -109,13 +122,14 @@ write_filled_file() {
 #   $1: the tool
 #   $2: the full path of the source
 #   $3: the destination, a path in the home folder
-# Exit code: 1 when the file isn't in place afterwards.
+# Exit code: 1 when the file isn't in place afterwards, or when a temporary file
+# with the values couldn't be deleted.
 create_file_with_secrets() {
   local tool="$1" source_path="$2"
   local destination_path="$HOME/$3" shown_destination="~/$3"
   # For messages: the path from the repo, config/ssh/config.
   local shown_source="${source_path#"$DOTYARD_REPO"/}"
-  local source_checksum
+  local source_checksum secret_is_deleted=true
   if [[ ! -f $source_path ]]; then
     log error "$tool: source $shown_source doesn't exist"
     return 1
@@ -136,12 +150,13 @@ create_file_with_secrets() {
   # When signing in fails, op inject says what is wrong.
   sign_in_to_one_password_once || true
   if ! replace_secret_file "$tool" "$source_path" "$3" "$source_checksum"; then
-    remove_new_secret_file
+    remove_new_secret_file || true
     put_back_what_was_moved || true
     return 1
   fi
-  remove_new_secret_file
+  remove_new_secret_file || secret_is_deleted=false
   delete_what_was_moved
+  [[ $secret_is_deleted == true ]]
 }
 
 # Fills in the new file and puts it in its place. The caller deletes what is left of

@@ -203,3 +203,70 @@ make_ln_fail() {
   assert_contains "$stderr" "what was there is now at ~/.gitconfig.dotyard-"
   assert_file_text "$FAKE_HOME"/.gitconfig.dotyard-* "my own"
 }
+
+# Runs dotyard on a terminal, answers y, and closes its output between moving the
+# user's file away and making the link, as "| head" can do.
+# Arguments: the ones for dotyard. Sets status and output.
+run_and_close_output_after_move() {
+  local command_line
+  # This one reads until dotyard starts the move, and then closes the pipe.
+  cat >"$FAKE_MACHINE/read-until-move" <<'EOF'
+#!/bin/sh
+while read -r line; do
+  case "$line" in *"running: mv"*) break ;; esac
+done
+exec <&-
+touch "$(dirname "$0")/output-is-closed"
+EOF
+  # A pretend mv that waits for that. It gives up after 10 seconds.
+  cat >"$FAKE_MACHINE/commands/mv" <<'EOF'
+#!/bin/sh
+/bin/mv "$@" || exit 1
+tries=0
+while [ ! -e "$(dirname "$0")/../output-is-closed" ] && [ "$tries" -lt 100 ]; do
+  sleep 0.1
+  tries=$((tries + 1))
+done
+EOF
+  chmod 755 "$FAKE_MACHINE/read-until-move" "$FAKE_MACHINE/commands/mv"
+  command_line="$(printf '%q ' env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" \
+    DOTYARD_REPO="$DOTFILES_REPO" TERM=dumb LANG=C "$TEST_BASH" "$DOTYARD_PROGRAM" "$@")"
+  command_line="{ $command_line; echo \$? >'$FAKE_MACHINE/exit-code'; } | '$FAKE_MACHINE/read-until-move'"
+  output="$(echo y | script -q -e -c "$command_line" /dev/null)" || true
+  status="$(cat "$FAKE_MACHINE/exit-code")"
+}
+
+@test "closed output while --force makes a link puts the file back" {
+  skip_without_terminal_support
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  run_and_close_output_after_move link --force git
+  assert_exit_code 141
+  assert_contains "$output" "put back what was at ~/.gitconfig"
+  assert_file_text "$FAKE_HOME/.gitconfig" "my own"
+  assert_same_text "" "$(find "$FAKE_HOME" -name "*.dotyard-*")"
+}
+
+@test "closed output after the backup of a file puts the file back" {
+  skip_without_terminal_support
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  run_and_close_output_after_move link git
+  assert_exit_code 141
+  assert_contains "$output" "put back what was at ~/.gitconfig"
+  assert_file_text "$FAKE_HOME/.gitconfig" "my own"
+  assert_nothing_at "$FAKE_HOME/.gitconfig.bak"
+}
+
+@test "link never replaces a folder that has the dotfiles repo in it" {
+  mkdir "$FAKE_HOME/.config/fd"
+  mv "$DOTFILES_REPO" "$FAKE_HOME/.config/fd/my-dotfiles"
+  # The path of the repo goes through a link here, so only its real path shows it.
+  ln -s "$FAKE_HOME/.config/fd/my-dotfiles" "$DOTFILES_REPO"
+  run --separate-stderr dotyard link --force fd
+  assert_exit_code 1
+  assert_contains "$stderr" "your dotfiles repo is in ~/.config/fd"
+  assert_repo_unchanged
+  # Without --force it doesn't tell the user to use --force.
+  run --separate-stderr dotyard link fd
+  assert_exit_code 1
+  assert_not_contains "$stderr" "--force"
+}

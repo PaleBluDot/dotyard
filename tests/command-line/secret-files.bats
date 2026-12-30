@@ -162,3 +162,22 @@ assert_link_keeps_own_file() {
   assert_file_text "$SECRET_FILE" "my own"
   assert_same_text "ignore" "$(ls -A "$(dirname "$SECRET_FILE")")"
 }
+
+@test "nobody else can read a file with a secret while it is written" {
+  # A pretend cat that notes the rights of the new file while it writes in it.
+  printf '#!/bin/sh\ncase "$1" in *.dotyard-inject*) ls -l "$1.full" >"%s" ;; esac\nexec /bin/cat "$@"\n' \
+    "$FAKE_MACHINE/rights-while-writing" >"$FAKE_MACHINE/commands/cat"
+  chmod 755 "$FAKE_MACHINE/commands/cat"
+  dotyard link git
+  assert_same_text "-rw-------" "$(cut -c1-10 "$FAKE_MACHINE/rights-while-writing")"
+  assert_same_text "-rw-------" "$(ls -l "$SECRET_FILE" | cut -c1-10)"
+}
+
+@test "a temporary file with a secret that can't be deleted is named" {
+  printf '#!/bin/sh\ncase "$*" in *.dotyard-inject*) exit 1 ;; esac\nexec /bin/rm "$@"\n' >"$FAKE_MACHINE/commands/rm"
+  chmod 755 "$FAKE_MACHINE/commands/rm"
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't delete ~/.config/git/.dotyard-inject."
+  assert_contains "$(cat "$SECRET_FILE")" "value: pretend-secret"
+}

@@ -7,9 +7,8 @@
 # The folders whose link was replaced, or would be in a dry run. One per line.
 REPLACED_FOLDER_LINKS=""
 
-# Prints the folders in the home folder that the links of a tool go in, one per
-# line and each one once.
-#   $1: the tool
+# Reads links from stdin, as list_tool_links prints them, and prints the folders in
+# the home folder that they go in, one per line and each one once.
 list_folders_with_links() {
   local source destination folder listed_folders=""
   while IFS=$'\t' read -r source destination; do
@@ -22,14 +21,15 @@ list_folders_with_links() {
       listed_folders+="$folder"$'\n'
       echo "$folder"
     fi
-  done < <(list_tool_links "$1")
+  done
 }
 
-# Says whether a folder is a link to the config folder of a tool.
+# Says whether a folder is a link to the config folder of a tool. Also when that
+# folder is gone, as after a git pull that archived the tool.
 #   $1: the tool
 #   $2: the full path of the folder
 folder_is_link_to_tool_config() {
-  [[ -L $2 && $(resolve_symlinks "$2") == "$(resolve_symlinks "$DOTYARD_REPO/config/$1")" ]]
+  [[ -L $2 ]] && link_points_to "$2" "$DOTYARD_REPO/config/$1"
 }
 
 # Prints the clones of a tool that were made through a link to its folder, so
@@ -103,7 +103,7 @@ replace_folder_links() {
     if ! is_line_in_list "$folder" "$REPLACED_FOLDER_LINKS" && folder_is_link_to_tool_config "$tool" "$folder"; then
       replace_folder_link "$tool" "$folder" || all_replaced=false
     fi
-  done < <(list_folders_with_links "$tool")
+  done < <(list_tool_links "$tool" | list_folders_with_links)
   [[ $all_replaced == true ]]
 }
 
@@ -139,6 +139,7 @@ remove_old_folder_links() {
         log success "$tool: unlinked the old folder link $(shorten_home_path "$folder")"
       fi
     fi
-  done < <(list_folders_with_links "$tool")
+    # Not list_tool_links: that leaves out every link of an archived tool.
+  done < <(list_wanted_links "$tool" | list_folders_with_links)
   [[ $all_removed == true ]]
 }

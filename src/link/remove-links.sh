@@ -102,5 +102,6 @@ unlink_archived_tool_configs() {
       remove_link_and_restore_backup "$tool" "$destination" || all_removed=false
     fi
   done < <(list_wanted_links "$tool")
+  remove_old_folder_links "$tool" || all_removed=false
   [[ $all_removed == true ]]
 }

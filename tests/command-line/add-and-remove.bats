@@ -243,3 +243,14 @@ winget = someone.bat"
   assert_exit_code 0
   assert_same_text "" "$(tools_in_config required)"
 }
+
+@test "add never takes in a folder that has the dotfiles repo in it" {
+  create_bat_config
+  mv "$DOTFILES_REPO" "$FAKE_HOME/.config/bat/my-dotfiles"
+  DOTFILES_REPO="$FAKE_HOME/.config/bat/my-dotfiles"
+  run --separate-stderr dotyard add --force bat
+  assert_exit_code 1
+  assert_contains "$stderr" "your dotfiles repo is in ~/.config/bat"
+  assert_file_text "$FAKE_HOME/.config/bat/config" "--style=plain"
+  assert_repo_unchanged
+}
