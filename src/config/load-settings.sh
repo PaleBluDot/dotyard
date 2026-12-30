@@ -39,9 +39,9 @@ load_settings() {
   load_manifest
   # Asked once here, so that every $(...) after this has the answer already.
   has_graphical_interface || true
-  # help and list only read, so they don't make a config.yml.
+  # help, list and status only read, so they don't make a config.yml.
   case "$COMMAND_NAME" in
-    help | list) ;;
+    help | list | status) ;;
     *) create_first_config ;;
   esac
   load_machine_config

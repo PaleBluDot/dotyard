@@ -94,7 +94,8 @@ prepare_command() {
     *) load_pacman_packages ;;
   esac
   case "$command_name" in
-    help | list | update | doctor | add | remove) ;;
+    # status only reads: it shows config.yml as it is.
+    help | list | status | update | doctor | add | remove) ;;
     *) match_config_to_installed_tools ;;
   esac
   warn_unused_flags "$command_name"
