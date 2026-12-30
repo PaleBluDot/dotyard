@@ -83,6 +83,7 @@ assert_dry_run_changes_nothing() {
 
 @test "doctor fix" {
   assert_dry_run_changes_nothing doctor fix
-  assert_exit_code 0
+  # The problems are still there.
+  assert_exit_code 1
   assert_contains "$output" "make the dotyard command"
 }
