@@ -1,0 +1,87 @@
+# Testing dotyard
+
+The tests run in containers, so they can't touch your home folder or your
+packages. You need Docker and git, nothing else.
+
+```bash
+tests/run                    # everything
+tests/run lint bash-3.2      # only these
+DOTYARD_BIN=~/Downloads/dotyard tests/run current-bash    # test another file
+```
+
+| Name | What it does |
+|---|---|
+| `lint` | Syntax check with Bash 5.3 and 3.2, shellcheck, actionlint, and `scripts/check-manifests` when it exists |
+| `current-bash` | The command-line tests, on Debian's Bash 5 |
+| `bash-3.2` | The same tests with the oldest Bash that dotyard supports |
+| `launcher` | The same tests with the `dotyard` file from the repo, which loads `src/` |
+| `debian`, `fedora`, `arch` | Installs and removes real packages on that distro |
+
+All except `launcher` test the one file that `scripts/build` makes. The first
+run downloads and builds the images, which takes a few minutes. They are kept
+for the next run, as `dyt-tests-image-...`, and updated once a day. The
+containers are removed when a run ends.
+
+Started any other way, the tests refuse to run: they look for a file that only
+exists in their own images, or for a GitHub-hosted runner.
+
+## What is where
+
+| Path | What it holds |
+|---|---|
+| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo |
+| `tests/real-packages/` | One machine from new to wiped, with the real ones |
+| `tests/fake-machine.bash` | Makes the fake home, runs dotyard on it, and has the `assert_` checks |
+| `tests/fake-commands/` | The pretend package manager and sudo |
+| `tests/fixtures/dotfiles/` | A dotfiles repo with three tools: git, starship and fd |
+| `tests/Dockerfile` | The images |
+| `tests/install-test-tools` | Downloads bats and yq in fixed versions, and checks them |
+| `tests/require-container.bash` | Refuses to run anywhere else |
+
+## Add a test
+
+Put it in the file in `tests/command-line/` that fits, or make a new one that
+starts like the others:
+
+```bash
+load ../fake-machine
+
+setup() {
+  create_fake_machine
+}
+
+@test "unlink puts the backup back" {
+  echo "my own" >"$FAKE_HOME/.gitconfig.bak"
+  dotyard link git
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.gitconfig" "my own"
+}
+```
+
+- Test through the command line, and check files, output and exit codes. Don't
+  call dotyard's own functions: then its code can change without the tests.
+- Use the `assert_` functions, not `[[ ... ]]`. In Bash 3.2 a `[[ ... ]]` that is
+  false doesn't stop a test, unless it is the last line.
+- `dotyard` runs without a terminal. `dotyard_with_answer y link git` runs it on
+  one and types `y`.
+- Keep the test dotfiles repo free of anything personal. When dotyard needs
+  more than that repo has, dotyard still has something personal in it.
+- A test that finds a bug you don't fix right away gets a `skip` with the reason.
+
+## On GitHub
+
+`.github/workflows/ci.yml` runs all of this on every pull request into `dev` or
+`main`, and after every push to `dev`. The last job is called `ci` and only
+passes when the others did, so that is the one to require before a merge.
+
+The command-line tests also run on macOS with its own Bash 3.2, but only on
+pull requests into `main` and with the "Run workflow" button, because macOS
+minutes cost ten times as much. That button only shows up once the workflow is
+on `main`. Tests that type an answer are skipped there.
+
+## Lint settings
+
+`.shellcheckrc` lists the shellcheck rules that are off, with the reasons.
+shfmt isn't used: it would rewrite more than a thousand lines of the current
+code.

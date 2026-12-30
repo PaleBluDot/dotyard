@@ -1,0 +1,23 @@
+#!/bin/sh
+#
+# The last step of every image in tests/Dockerfile: makes the user the tests
+# run as, and marks the image as safe to test in. Plain sh, because it also
+# runs in the Alpine image. Never run this outside an image build.
+
+set -eu
+
+# An ordinary user, because dotyard only calls sudo when it isn't root.
+# Alpine has adduser instead of useradd.
+if command -v useradd >/dev/null; then
+  useradd --create-home --shell /bin/bash tester
+else
+  adduser -D tester
+fi
+
+# sudo without a password: nobody is there to type one.
+mkdir -p /etc/sudoers.d
+echo 'tester ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/tester
+chmod 440 /etc/sudoers.d/tester
+
+# tests/require-container.bash looks for this file.
+touch /etc/dotyard-test-container

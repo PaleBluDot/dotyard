@@ -1,0 +1,30 @@
+# A small dotfiles repo for the tests: three tools, no hooks, nothing personal.
+# It must stay that way. When dotyard needs more than this to work, dotyard
+# still has something personal in it.
+
+tools:
+  # Two single files, one of them inside a folder.
+  git:
+    package: git
+    links:
+      git/gitconfig: $HOME/.gitconfig
+      git/ignore: $HOME/.config/git/ignore
+
+  # Not in Fedora's own repos, so there is nothing to install there.
+  starship:
+    package:
+      all: starship
+      fedora: ~
+    links:
+      starship/starship.toml: $HOME/.config/starship.toml
+
+  # A whole folder. Its package and command have other names on some distros.
+  fd:
+    package:
+      all: fd
+      debian: fd-find
+      fedora: fd-find
+    command:
+      debian: fdfind
+    links:
+      fd: $HOME/.config/fd
