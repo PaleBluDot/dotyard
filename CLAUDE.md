@@ -143,6 +143,10 @@ when there is room for the whole review. Together with its specialists it takes 
 three places for a pull request, and four for the final review. A `code-reviewer` that looks before a commit goes first. An agent that has
 reported and stopped takes no place.
 
+**Start the title of every subagent with the name of its agent**, then the task, such as
+"Builder: Fix the setup steps" or "Code reviewer: Check fonts and repos". Use the same names in
+updates to the owner, so that they can see who does what.
+
 **Never stop everything to wait for one job.** A running task, a review or a pull request
 only holds back work that changes the same files. Everything else goes on.
 
