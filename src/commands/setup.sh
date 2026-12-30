@@ -20,6 +20,8 @@ explain_first_steps() {
 # Runs dotyard setup. On a machine without a dotfiles repo it only explains what
 # to do first.
 # Exit code: 1 when something went wrong, 2 when it gets an argument.
+#
+# shellcheck disable=SC2120  # main passes the arguments, through "cmd_$name"
 cmd_setup() {
   local tool
   local -a tools_used_here=()
