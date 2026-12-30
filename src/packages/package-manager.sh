@@ -102,6 +102,13 @@ set_remove_command() {
   esac
 }
 
+# Says whether installing or removing a package needs root. yay and paru run as the
+# user, but ask for sudo themselves.
+#   $1: the package manager
+package_manager_uses_root() {
+  list_has_word "pacman yay paru apt dnf" "$1"
+}
+
 # Checks that the program in PACKAGE_COMMAND is there and may run, and puts sudo
 # in front when it needs root.
 #   $1: install or remove, for messages

@@ -92,3 +92,22 @@ install_fd_without_dotyard() {
   assert_nothing_at "$FAKE_HOME/.config/fd"
   assert_same_text "" "$(tools_in_config required)"
 }
+
+@test "unlink without a tool asks once, and names the tools" {
+  skip_without_terminal_support
+  dotyard link fd starship
+  local files_before
+  files_before="$(describe_home_and_repo)"
+  # The list is fd, git and starship.
+  run dotyard_with_answer $'1 3\nn' unlink
+  assert_exit_code 0
+  assert_contains "$output" "Unlink and remove fd, starship? [y/N]"
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+
+  run dotyard_with_answer $'1 3\ny' unlink
+  assert_exit_code 0
+  assert_same_text 1 "$(grep -c "\[y/N\]" <<<"$output")"
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+  assert_nothing_at "$FAKE_HOME/.config/starship.toml"
+  assert_same_text "git" "$(tools_in_config tools)"
+}

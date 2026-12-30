@@ -13,7 +13,7 @@
 BACKUP_SUFFIX=".bak"
 
 # The theme for machines without Omarchy. Empty: no theme is applied until the
-# user picks one, on the setup screen or in dotyard.conf.
+# user names one in dotyard.conf.
 THEME=""
 
 # Prints the answer to a question about a YAML file. Uses mikefarah's yq.

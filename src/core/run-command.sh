@@ -28,16 +28,26 @@ FINISHED_WORK=""
 # true when Ctrl-C was pressed while run_cmd ran a command.
 COMMAND_WAS_INTERRUPTED=false
 
-# Stops the run after Ctrl-C, with exit code 130, as other programs do. Says what
-# was finished and what wasn't.
-#   $1: the exit code of the command that was interrupted
-#   $2: that command
-stop_interrupted_run() {
+# Prints that Ctrl-C stopped the run, what was finished and what wasn't.
+print_interrupted_work() {
   local message="stopped by Ctrl-C"
-  remember_interrupted_package
   if [[ -n $WORK_IN_PROGRESS ]]; then
     message+="; set up in this run: ${FINISHED_WORK:-nothing}; not finished: $WORK_IN_PROGRESS, and what comes after it"
   fi
+  echo "$message"
+}
+
+# Stops the run after Ctrl-C, with exit code 130, as other programs do. Says what
+# was finished and what wasn't. For Ctrl-C at another moment, such as at a question
+# or in a hook, Bash stops the run itself, and log_run_end says it.
+#   $1: the exit code of the command that was interrupted
+#   $2: that command
+stop_interrupted_run() {
+  local message
+  remember_interrupted_package
+  message="$(print_interrupted_work)"
+  # It is said here, so log_run_end doesn't have to.
+  WORK_IN_PROGRESS=""
   # A command can finish in spite of Ctrl-C: apt first completes a package that it is
   # unpacking or setting up.
   if [[ $1 -eq 0 ]]; then

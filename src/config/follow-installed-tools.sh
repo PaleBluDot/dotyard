@@ -13,6 +13,12 @@ INSTALLED_TOOLS_FILE="$LOG_DIR/installed"
 # file above isn't written: this run may not even have read the tools.
 INSTALLED_TOOLS_KNOWN=false
 
+# The tools that match_config_to_installed_tools found, one per line: the ones that
+# are installed, and the ones in dotyard.conf that were removed outside dotyard.
+# The setup screen uses them, so that it doesn't have to look again.
+INSTALLED_TOOL_NAMES=""
+REMOVED_TOOL_NAMES=""
+
 # Prints the tools used on this machine that are installed now, one per line.
 list_installed_tools() {
   local tool
@@ -75,12 +81,15 @@ leave_out_tools_with_hooks() {
 }
 
 # Adds the installed tools without a hook to dotyard.conf, and takes off the tools
-# that were removed. Does nothing when the config files weren't read.
+# that were removed. Does nothing when the config files weren't read. While the
+# setup screen waits for a yes, this counts for the run but isn't written.
+#   $1: the installed tools, one per line. Without it, this looks for them.
+# Sets: INSTALLED_TOOL_NAMES and REMOVED_TOOL_NAMES.
 match_config_to_installed_tools() {
   if [[ $MACHINE_CONFIG_LOADED != true || $MANIFEST_LOADED != true ]]; then
     return 0
   fi
-  if [[ ! -f $DOTYARD_CONFIG && $DRY_RUN != true ]]; then
+  if [[ ! -f $DOTYARD_CONFIG && $DRY_RUN != true && $SETUP_WAITS_FOR_YES != true ]]; then
     return 0
   fi
   # Only doctor gets here with mistakes in the file. A list with a mistake in it
@@ -88,17 +97,28 @@ match_config_to_installed_tools() {
   if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
     return 0
   fi
-  INSTALLED_TOOLS_KNOWN=true
 
   local installed_now removed_tools new_tools required_tools other_tools tool
-  installed_now="$(list_installed_tools)"
+  if [[ $# -gt 0 ]]; then
+    installed_now="$1"
+  else
+    installed_now="$(list_installed_tools)"
+  fi
   removed_tools="$(list_tools_removed_outside_dotyard "$installed_now")"
+  INSTALLED_TOOL_NAMES="$installed_now"
+  REMOVED_TOOL_NAMES="$removed_tools"
   # $(...) takes off the last newline, and the lists need it.
   required_tools="$(print_lines_not_in_list "$REQUIRED_TOOL_NAMES" "$removed_tools")"$'\n'
   other_tools="$(print_lines_not_in_list "$OTHER_TOOL_NAMES" "$removed_tools")"$'\n'
   new_tools="$(print_lines_not_in_list "$installed_now" "$required_tools$other_tools")"
   new_tools="$(leave_out_tools_with_hooks "$new_tools")"
   other_tools+="$new_tools"$'\n'
+  if [[ $SETUP_WAITS_FOR_YES == true ]]; then
+    REQUIRED_TOOL_NAMES="$required_tools"
+    OTHER_TOOL_NAMES="$other_tools"
+    return 0
+  fi
+  INSTALLED_TOOLS_KNOWN=true
   # Not quoted on purpose: one word for each tool.
   for tool in $removed_tools; do
     forget_packages_that_are_gone "$tool"

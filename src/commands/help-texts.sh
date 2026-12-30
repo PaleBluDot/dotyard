@@ -131,14 +131,15 @@ dotyard unlink [tool...] [-d] [-v] [--force]
 
 Remove tools: the package, then its clones (only real clones of the repo that
 [[clone]] names), then the config links (backups are put back), then the tool
-comes off dotyard.conf. Doesn't ask before removing the package. Hook steps
-aren't undone.
+comes off dotyard.conf. With a tool named, it doesn't ask before removing the
+package. Hook steps aren't undone.
 
 Only removes a package that dotyard installed, with the package manager that
 installed it. One that was there before, or that dotyard installed before it
 remembered them, stays.
 
-  dotyard unlink             pick from the tools in dotyard.conf
+  dotyard unlink             pick from the tools in dotyard.conf, and say yes
+                             once for all of them
   dotyard unlink cowsay      that tool
 
 Removes the package only (pacman -R, apt remove, ...), never its
@@ -228,25 +229,26 @@ dotyard setup [-d] [-v] [--force] [--no-color]
 Choose what this machine gets. "dotyard" alone does the same. Without a
 dotfiles repo it says how to get one: see dotyard init --help.
 
-The setup screen has four steps:
+The setup screen has three steps:
   1. every tool used on this platform, the ones in dotyard.conf switched on.
      Switched on = link (install + link), switched off = unlink (unlink +
-     remove the package, if dotyard installed it). Required tools can't be switched off here.
+     remove the package, if dotyard installed it). Required tools can't be
+     switched off here.
   2. which of the picked tools are required on this machine.
-  3. the theme (config/omarchy/themes; theme-set switches to it after the
-     tools are set up; keeping the current one changes nothing).
-  4. the login shell: zsh, bash or fish, starting on the current one. Asked
+  3. the login shell: zsh, bash or fish, starting on the current one. Asked
      once: saved as shell in dotyard.conf, linked, required here, and set
      with chsh (asks for your password). --force asks again. Not on
      Windows.
 
 Then it shows what will be installed, linked and removed, and asks once
-whether to go on. Until you say yes nothing changes, and Esc or Ctrl-C
-leaves.
+whether to go on. Until you say yes nothing changes, and Ctrl-C leaves. After
+that, Ctrl-C stops the work, and says what was finished. When something needs
+sudo, it asks for your password once, before the work.
 
 With gum (installed first, priority: high): checkbox lists, with gum's
 keys shown under each list. Type to filter, Tab switches a tool on or off,
-Enter = done. A gum before 0.15 has other keys, such as x instead of Tab.
+Enter = done. Esc leaves too, but has to be pressed twice while you can type to
+filter. A gum before 0.15 has other keys, such as x instead of Tab.
 Without gum: numbered lists, [x] = on, [R] = required; type numbers to
 switch (1 3 5, 2-4, a = all), Enter = continue, q = leave.
 

@@ -1,7 +1,8 @@
 # Shows how far the setup screen is: which tool, and how many of how many.
 #
 # On a terminal that is one line with a bar, which each tool's result replaces.
-# Everywhere else every step is a plain line that stays.
+# Everywhere else, and when the line doesn't fit in the window, every step is a plain
+# line that stays.
 
 # true while the line with the bar is on the screen.
 PROGRESS_LINE_IS_SHOWN=false
@@ -18,17 +19,19 @@ can_draw_progress_line() {
 #   $2: how many tools there are
 #   $3: the tool
 show_progress() {
-  local position="$1" tool_count="$2" tool="$3" bar_width=20 done_width bar_done bar_left
-  if ! can_draw_progress_line; then
-    print_always "  [$position/$tool_count] $tool ..."
-    return 0
-  fi
+  local position="$1" tool_count="$2" tool="$3" bar_width=20 done_width bar_done bar_left progress_line
   # The bar shows the tools that are done, so not this one yet.
   done_width=$(((position - 1) * bar_width / tool_count))
   # Two texts of spaces, which then become the two parts of the bar.
   printf -v bar_done '%*s' "$done_width" ""
   printf -v bar_left '%*s' "$((bar_width - done_width))" ""
-  printf '  [%s%s] %s/%s %s ...' "${bar_done// /#}" "${bar_left// /-}" "$position" "$tool_count" "$tool"
+  progress_line="  [${bar_done// /#}${bar_left// /-}] $position/$tool_count $tool ..."
+  # A line that goes on on the next row can't be erased.
+  if ! can_draw_progress_line || [[ ${#progress_line} -ge $(print_terminal_width) ]]; then
+    print_always "  [$position/$tool_count] $tool ..."
+    return 0
+  fi
+  printf '%s' "$progress_line"
   PROGRESS_LINE_IS_SHOWN=true
 }
 

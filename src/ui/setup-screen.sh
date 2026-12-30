@@ -5,20 +5,21 @@
 # the machine and dotyard.conf as they were:
 #   1. which tools        ui/pick-setup-tools.sh
 #   2. which are required ui/pick-setup-tools.sh
-#   3. the theme          ui/pick-theme-and-shell.sh
-#   4. the login shell    ui/pick-theme-and-shell.sh
-#   5. go on?             ui/setup-plan.sh
-#   6. do it              ui/apply-setup.sh
+#   3. the login shell    ui/pick-login-shell.sh
+# Then the question whether to go on is in ui/setup-plan.sh, and the work itself in
+# ui/apply-setup.sh.
 
-# The tools on the screen, and what is chosen for them. These four lists belong
-# together: number 3 in each of them is about the same tool.
-SETUP_TOOLS=()        # the names
-SETUP_WAS_IN_CONFIG=() # true = in dotyard.conf before this screen
-SETUP_IS_SELECTED=()  # true = the user wants it on this machine
-SETUP_IS_REQUIRED=()  # true = unlink and this screen keep it
-
-# The theme that was picked, or nothing.
-PICKED_THEME=""
+# The tools on the screen, what is known about them, and what is chosen for them.
+# These lists belong together: number 3 in each of them is about the same tool. The
+# state of a tool is looked up once, because that is slow with many tools.
+SETUP_TOOLS=()           # the names
+SETUP_STATE_TEXTS=()     # what the list says, such as "installed, linked"
+SETUP_IS_INSTALLED=()    # true = installed before this screen
+SETUP_IS_LINKED=()       # true = every link was in place before this screen
+SETUP_WAS_IN_CONFIG=()   # true = in dotyard.conf before this screen
+SETUP_IS_SELECTED=()     # true = the user wants it on this machine
+SETUP_IS_REQUIRED=()     # true = unlink and this screen keep it
+SETUP_REMOVES_PACKAGE=() # true = switching it off removes its package too
 
 # The login shell that was picked, or nothing.
 PICKED_SHELL=""
@@ -26,11 +27,15 @@ PICKED_SHELL=""
 # true once something on the setup screen went wrong.
 SETUP_FAILED=false
 
-# Fills the four lists: every tool used on this platform, with what dotyard.conf
-# says about it.
+# Fills the lists: every tool used on this platform, with its state and what
+# dotyard.conf says about it.
 load_setup_tools() {
-  local tool in_config required
+  local tool installed in_config required
   SETUP_TOOLS=()
+  SETUP_STATE_TEXTS=()
+  SETUP_IS_INSTALLED=()
+  SETUP_IS_LINKED=()
+  SETUP_REMOVES_PACKAGE=()
   SETUP_WAS_IN_CONFIG=()
   SETUP_IS_SELECTED=()
   SETUP_IS_REQUIRED=()
@@ -38,6 +43,12 @@ load_setup_tools() {
     if ! tool_is_used_here "$tool"; then
       continue
     fi
+    installed=false
+    # read_settings_without_writing has made this list.
+    if is_line_in_list "$tool" "$INSTALLED_TOOL_NAMES"; then
+      installed=true
+    fi
+    set_tool_state "$tool" "$installed"
     in_config=false
     if tool_is_in_config "$tool"; then
       in_config=true
@@ -47,6 +58,10 @@ load_setup_tools() {
       required=true
     fi
     SETUP_TOOLS+=("$tool")
+    SETUP_STATE_TEXTS+=("$TOOL_STATE_TEXT")
+    SETUP_IS_INSTALLED+=("$TOOL_IS_INSTALLED")
+    SETUP_IS_LINKED+=("$TOOL_IS_LINKED")
+    SETUP_REMOVES_PACKAGE+=(false)
     SETUP_WAS_IN_CONFIG+=("$in_config")
     SETUP_IS_SELECTED+=("$in_config")
     SETUP_IS_REQUIRED+=("$required")
@@ -58,13 +73,14 @@ load_setup_tools() {
 show_setup_screen() {
   SETUP_FAILED=false
   load_setup_tools
-  print_always ""
   if [[ ${#SETUP_TOOLS[@]} -eq 0 ]]; then
+    print_always ""
     print_always "Tools: none for ${PLATFORM:-this platform} (add one with: dotyard add <tool>)"
     return 0
   fi
+  print_on_terminal ""
   # A step fails when the user cancels it.
-  if ! pick_setup_tools || ! pick_required_tools || ! pick_theme || ! pick_login_shell; then
+  if ! pick_setup_tools || ! pick_required_tools || ! pick_login_shell; then
     print_always "Cancelled; nothing changed."
     return 0
   fi
@@ -80,22 +96,21 @@ show_setup_screen() {
   write_settings_after_yes
   print_always ""
   apply_picked_tools
-  apply_picked_theme
   apply_picked_shell
   print_setup_result
 }
 
-# Asks for the sudo password when what was picked changes system files.
+# Asks for the sudo password when a package or a system file needs it. Once, and
+# before the work, so that nobody has to wait for the question. Stops the run with
+# exit code 1 when sudo isn't there or is refused.
 ask_sudo_password_for_setup() {
-  local index
-  local -a tools_to_set_up=() tools_to_remove=()
-  for ((index = 0; index < ${#SETUP_TOOLS[@]}; index++)); do
-    if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
-      tools_to_set_up+=("${SETUP_TOOLS[index]}")
-    elif [[ ${SETUP_WAS_IN_CONFIG[index]} == true ]]; then
-      tools_to_remove+=("${SETUP_TOOLS[index]}")
-    fi
-  done
-  ask_sudo_password link ${tools_to_set_up[@]+"${tools_to_set_up[@]}"}
-  ask_sudo_password unlink ${tools_to_remove[@]+"${tools_to_remove[@]}"}
+  if [[ $DRY_RUN == true || $EUID -eq 0 || -z $PLAN_NEEDS_ROOT ]]; then
+    return 0
+  fi
+  if command -v sudo >/dev/null 2>&1 &&
+    ask_sudo_password_because "$PLAN_NEEDS_ROOT: packages or system files to change"; then
+    return 0
+  fi
+  log error "$PLAN_NEEDS_ROOT: this needs root, and sudo isn't installed or was refused; nothing changed"
+  exit 1
 }

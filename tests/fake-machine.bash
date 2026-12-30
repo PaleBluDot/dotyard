@@ -162,7 +162,8 @@ dotyard() {
 }
 
 # Runs dotyard on a terminal and types one answer. On a terminal stdout and
-# stderr can't be told apart, so both end up in $output.
+# stderr can't be told apart, so both end up in $output. With a path in OUTPUT_FILE,
+# both go to that file, and $output only has what dotyard shows on the terminal itself.
 # Argument 1: the answer to type. The rest: the arguments for dotyard.
 dotyard_with_answer() {
   local typed_answer="$1" command_line
@@ -171,6 +172,9 @@ dotyard_with_answer() {
   command_line="$(printf '%q ' env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" \
     DOTYARD_REPO="$DOTFILES_REPO" TERM=dumb LANG=C "${EXTRA_ENVIRONMENT[@]}" \
     "$TEST_BASH" "$DOTYARD_PROGRAM" "$@")"
+  if [[ -n ${OUTPUT_FILE:-} ]]; then
+    command_line+="$(printf '>%q 2>&1' "$OUTPUT_FILE")"
+  fi
   # -q: no messages of its own. -e: dotyard's exit code. -c: what to run.
   printf '%s\n' "$typed_answer" | script -q -e -c "$command_line" /dev/null
 }

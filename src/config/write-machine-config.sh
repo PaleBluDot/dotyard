@@ -61,18 +61,23 @@ EOF
   printf '%s' "$other_tools" | LC_ALL=C sort -u || return 1
 }
 
+# Checks that the folder of dotyard.conf isn't a link into the dotfiles repo. The old
+# dotfiles script had its config there. This file must never end up in git.
+# Exit code: 1 when it is, after saying so.
+check_config_folder_is_outside_repo() {
+  if config_folder_links_into_repo; then
+    log error "$(shorten_home_path "$CONFIG_DIR") still links into the repo; dotyard.conf must not go in git (run: dotyard doctor)"
+    return 1
+  fi
+}
+
 # Makes dotyard.conf when there is none yet.
 #   $1, $2, $3: what goes in it, see print_new_config (optional)
 # Exit code: 1 when the file can't be there, after saying why.
 create_config_file() {
   local shown_config_file new_config_file="$DOTYARD_CONFIG.new.$$"
   shown_config_file="$(shorten_home_path "$DOTYARD_CONFIG")"
-  # The old dotfiles script had its config in the repo, with a link to it. This
-  # file must never end up there.
-  if config_folder_links_into_repo; then
-    log error "$(shorten_home_path "$CONFIG_DIR") still links into the repo; dotyard.conf must not go in git (run: dotyard doctor)"
-    return 1
-  fi
+  check_config_folder_is_outside_repo || return 1
   if [[ -f $DOTYARD_CONFIG ]]; then
     return 0
   fi

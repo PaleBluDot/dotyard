@@ -6,27 +6,23 @@
 # Says that a required tool can't be switched off here.
 #   $1: the tool
 explain_required_tool_stays() {
-  print_always "  $1 is required here; dotyard unlink --force $1 removes it."
+  print_on_terminal "  $1 is required here; dotyard unlink --force $1 removes it."
 }
 
 # Says that this screen can't make a tool not required.
 #   $1: the tool
 explain_tool_stays_required() {
-  print_always "  $1 is already required; dotyard unlink --force $1 takes it off."
+  print_on_terminal "  $1 is already required; dotyard unlink --force $1 takes it off."
 }
 
 # Step 1: which tools to use on this machine.
 # Exit code: 1 when the user cancelled.
 pick_setup_tools() {
-  if can_use_gum; then
-    pick_setup_tools_with_gum
-  else
-    pick_setup_tools_by_number
-  fi
+  show_list pick_setup_tools_with_gum pick_setup_tools_by_number
 }
 
 # Step 1 with gum.
-# Exit code: 1 when the user cancelled.
+# Exit code: gum's.
 pick_setup_tools_with_gum() {
   local index row note checked_rows="" picked_rows
   local -a rows=()
@@ -36,14 +32,14 @@ pick_setup_tools_with_gum() {
     if [[ ${SETUP_IS_REQUIRED[index]} == true ]]; then
       note="required"
     fi
-    row="$(print_gum_row "${SETUP_TOOLS[index]}" "$note")"
+    row="$(print_gum_row "${SETUP_TOOLS[index]}" "${SETUP_STATE_TEXTS[index]}" "$note")"
     rows+=("$row")
     if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
       checked_rows="${checked_rows:+$checked_rows,}$row"
     fi
   done
 
-  picked_rows="$(pick_many_with_gum "Tools for this machine (keys below; required ones stay on)" "$checked_rows" "${rows[@]}")" || return 1
+  picked_rows="$(pick_many_with_gum "Tools for this machine (required ones stay on, Ctrl-C leaves)" "$checked_rows" "${rows[@]}")" || return $?
   for ((index = 0; index < ${#SETUP_TOOLS[@]}; index++)); do
     if is_line_in_list "${rows[index]}" "$picked_rows"; then
       SETUP_IS_SELECTED[index]=true
@@ -59,7 +55,7 @@ pick_setup_tools_with_gum() {
 # Shows the numbered list for step 1.
 show_numbered_setup_tools() {
   local index mark tool
-  print_always "Tools ([x] = used here, [R] = required here):"
+  print_on_terminal "Tools ([x] = used here, [R] = required here):"
   for ((index = 0; index < ${#SETUP_TOOLS[@]}; index++)); do
     tool="${SETUP_TOOLS[index]}"
     mark=" "
@@ -68,7 +64,7 @@ show_numbered_setup_tools() {
     elif [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
       mark="x"
     fi
-    print_always "$(printf '  %2d) [%s] %-16s %s' "$((index + 1))" "$mark" "$tool" "$(describe_tool_state "$tool")")"
+    print_on_terminal "$(printf '  %2d) [%s] %-16s %s' "$((index + 1))" "$mark" "$tool" "${SETUP_STATE_TEXTS[index]}")"
   done
 }
 
@@ -108,7 +104,7 @@ pick_setup_tools_by_number() {
         switch_setup_tool "$((number - 1))"
       done
     fi
-    print_always ""
+    print_on_terminal ""
   done
 }
 
@@ -127,17 +123,13 @@ pick_required_tools() {
   if [[ ${#selected_indexes[@]} -eq 0 ]]; then
     return 0
   fi
-  print_always ""
-  if can_use_gum; then
-    pick_required_tools_with_gum "${selected_indexes[@]}"
-  else
-    pick_required_tools_by_number "${selected_indexes[@]}"
-  fi
+  print_on_terminal ""
+  show_list pick_required_tools_with_gum pick_required_tools_by_number "${selected_indexes[@]}"
 }
 
 # Step 2 with gum.
 #   $@: the places in SETUP_TOOLS of the picked tools
-# Exit code: 1 when the user cancelled.
+# Exit code: gum's.
 pick_required_tools_with_gum() {
   local index tool checked_rows="" picked_rows
   local -a rows=()
@@ -148,7 +140,7 @@ pick_required_tools_with_gum() {
       checked_rows="${checked_rows:+$checked_rows,}$tool"
     fi
   done
-  picked_rows="$(pick_many_with_gum "Required here: unlink and this screen keep them (keys below)" "$checked_rows" "${rows[@]}")" || return 1
+  picked_rows="$(pick_many_with_gum "Required here: unlink and this screen keep them (Ctrl-C leaves)" "$checked_rows" "${rows[@]}")" || return $?
   for index in "$@"; do
     tool="${SETUP_TOOLS[index]}"
     if is_line_in_list "$tool" "$picked_rows"; then
@@ -163,14 +155,14 @@ pick_required_tools_with_gum() {
 #   $@: the places in SETUP_TOOLS of the picked tools
 show_numbered_required_tools() {
   local index mark number=0
-  print_always "Required here ([R] = unlink and this screen keep it):"
+  print_on_terminal "Required here ([R] = unlink and this screen keep it):"
   for index in "$@"; do
     number=$((number + 1))
     mark=" "
     if [[ ${SETUP_IS_REQUIRED[index]} == true ]]; then
       mark="R"
     fi
-    print_always "$(printf '  %2d) [%s] %s' "$number" "$mark" "${SETUP_TOOLS[index]}")"
+    print_on_terminal "$(printf '  %2d) [%s] %s' "$number" "$mark" "${SETUP_TOOLS[index]}")"
   done
 }
 
@@ -204,6 +196,6 @@ pick_required_tools_by_number() {
         fi
       done
     fi
-    print_always ""
+    print_on_terminal ""
   done
 }

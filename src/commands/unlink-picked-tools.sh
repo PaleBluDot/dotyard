@@ -1,11 +1,11 @@
 # The list to pick from for dotyard unlink without a tool name.
 
-# Shows the tools in dotyard.conf and removes the ones that are picked. Required
-# tools aren't in the list.
+# Shows the tools in dotyard.conf and removes the ones that are picked, after asking
+# once. Required tools aren't in the list.
 # Exit code: 1 when a tool failed.
 unlink_picked_tools() {
-  local tool required_tools=""
-  local -a removable_tools=()
+  local tool number required_tools=""
+  local -a removable_tools=() picked_tools=()
   require_manifest
   while IFS= read -r tool; do
     if tool_is_required "$tool"; then
@@ -14,28 +14,53 @@ unlink_picked_tools() {
       removable_tools+=("$tool")
     fi
   done < <(list_config_tools)
-  ask_sudo_password unlink ${removable_tools[@]+"${removable_tools[@]}"}
   require_terminal
   # Only one line per tool. The details go to the log.
   QUIET=true
 
-  print_always ""
   if [[ ${#removable_tools[@]} -eq 0 ]]; then
     print_always "No tools in dotyard.conf to unlink${required_tools:+ (required: $required_tools)}."
     return 0
   fi
-  if can_use_gum; then
-    pick_tools_to_unlink_with_gum "$required_tools" "${removable_tools[@]}"
-  else
-    pick_tools_to_unlink_by_number "$required_tools" "${removable_tools[@]}"
+  print_on_terminal ""
+  if ! show_list pick_tools_to_unlink_with_gum pick_tools_to_unlink_by_number "$required_tools" "${removable_tools[@]}"; then
+    print_always "Cancelled; nothing changed."
+    return 0
   fi
-  take_down_picked_tools "${removable_tools[@]}"
+  for number in ${PICKED_NUMBERS[@]+"${PICKED_NUMBERS[@]}"}; do
+    picked_tools+=("${removable_tools[number - 1]}")
+  done
+  if [[ ${#picked_tools[@]} -eq 0 ]]; then
+    return 0
+  fi
+  if ! confirm_unlinking "${picked_tools[@]}"; then
+    print_always "Nothing changed."
+    return 0
+  fi
+  ask_sudo_password unlink "${picked_tools[@]}"
+  take_down_picked_tools "${picked_tools[@]}"
+}
+
+# Asks once whether to unlink the picked tools. Not in a dry run, which changes
+# nothing, and not with --force, which means no questions.
+#   $@: the picked tools
+# Exit code: 1 when the answer is no.
+confirm_unlinking() {
+  local tool tool_names=""
+  if [[ $DRY_RUN == true || $FORCE == true ]]; then
+    return 0
+  fi
+  for tool in "$@"; do
+    tool_names+="${tool_names:+, }$tool"
+  done
+  ask_yes_or_no "Unlink and remove $tool_names?"
 }
 
 # Lets the user pick with gum. Puts the numbers of the picked tools in
-# PICKED_NUMBERS, and none when the user cancelled.
+# PICKED_NUMBERS.
 #   $1: the required tools, with commas between
 #   $2 and on: the tools to pick from
+# Exit code: gum's.
 pick_tools_to_unlink_with_gum() {
   local required_tools="$1" tool picked_rows number=0
   shift
@@ -43,15 +68,12 @@ pick_tools_to_unlink_with_gum() {
   local -a rows=()
   set_gum_name_width "$@"
   for tool in "$@"; do
-    rows+=("$(print_gum_row "$tool")")
+    rows+=("$(print_gum_row "$tool" "$(describe_tool_state "$tool")")")
   done
   if [[ -n $required_tools ]]; then
-    print_always "Required, not listed (unlink --force <tool>): $required_tools"
+    print_on_terminal "Required, not listed (unlink --force <tool>): $required_tools"
   fi
-  if ! picked_rows="$(pick_many_with_gum "Unlink and remove (keys below)" "" "${rows[@]}")"; then
-    print_always "Cancelled; nothing changed."
-    return 0
-  fi
+  picked_rows="$(pick_many_with_gum "Unlink and remove (Ctrl-C leaves)" "" "${rows[@]}")" || return $?
   for ((number = 1; number <= ${#rows[@]}; number++)); do
     if is_line_in_list "${rows[number - 1]}" "$picked_rows"; then
       PICKED_NUMBERS+=("$number")
@@ -67,13 +89,13 @@ pick_tools_to_unlink_by_number() {
   local required_tools="$1" tool number=0
   shift
   PICKED_NUMBERS=()
-  print_always "Tools in dotyard.conf:"
+  print_on_terminal "Tools in dotyard.conf:"
   for tool in "$@"; do
     number=$((number + 1))
-    print_always "$(printf '  %2d) %-16s %s' "$number" "$tool" "$(describe_tool_state "$tool")")"
+    print_on_terminal "$(printf '  %2d) %-16s %s' "$number" "$tool" "$(describe_tool_state "$tool")")"
   done
   if [[ -n $required_tools ]]; then
-    print_always "  Required (not listed; unlink --force <tool>): $required_tools"
+    print_on_terminal "  Required (not listed; unlink --force <tool>): $required_tools"
   fi
   while true; do
     ask_for_answer "Unlink and remove: numbers (a = all), Enter = nothing: "
@@ -83,14 +105,12 @@ pick_tools_to_unlink_by_number() {
   done
 }
 
-# Removes the tools in PICKED_NUMBERS, with one line for each.
-#   $@: the tools that were in the list
+# Removes the picked tools, with one line for each.
+#   $@: the picked tools
 # Exit code: 1 when a tool failed.
 take_down_picked_tools() {
-  local number tool any_failed=false
-  for number in ${PICKED_NUMBERS[@]+"${PICKED_NUMBERS[@]}"}; do
-    # ${!number} is the argument with that number: $1, $2, ...
-    tool="${!number}"
+  local tool any_failed=false
+  for tool in "$@"; do
     SOMETHING_CHANGED=false
     if ! take_down_tool "$tool"; then
       print_always "  $tool: failed (see the messages above)"
