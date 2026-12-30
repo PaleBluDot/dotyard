@@ -1,8 +1,8 @@
-# shellcheck shell=bash
-#
 # Reads dotyard's .conf files: the manifests (manifests/<tool>.conf) and the
-# user's settings (dotyard.conf). docs/manifest.md explains the format. Loaded
-# with "source", and written for Bash 3.2.
+# user's settings (dotyard.conf). docs/manifest.md explains the format.
+#
+# scripts/check-manifests loads this file too, on its own. So it must not use
+# anything from another file in src/.
 #
 # A file is only ever read as text. Nothing in it is run.
 #

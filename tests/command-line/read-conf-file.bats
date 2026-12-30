@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
-# The reader of .conf files, scripts/lib/read-conf-file.sh. Unlike the other
-# tests, these call its functions directly: no dotyard command uses it yet.
+# The reader of .conf files, src/config/read-conf-file.sh. Unlike the other
+# tests, these call its functions directly: scripts/check-manifests uses them too.
 
 load ../fake-machine
 
@@ -16,7 +16,7 @@ setup() {
 run_reader() {
   # shellcheck disable=SC2016  # the other Bash fills these in
   "$TEST_BASH" -c 'set -euo pipefail; source "$1"; shift; "$@"' \
-    reader "$PROJECT_FOLDER/scripts/lib/read-conf-file.sh" "$@"
+    reader "$PROJECT_FOLDER/src/config/read-conf-file.sh" "$@"
 }
 
 # Reads CONF_FILE with "run", and puts a | between the parts of each line.
@@ -38,7 +38,7 @@ assert_mistakes() {
 print_expanded_path() {
   # shellcheck disable=SC2016  # the other Bash fills these in
   HOME=/home/someone "$TEST_BASH" -c 'set -euo pipefail; source "$1"; expand_home_folder "$2"; echo "$FULL_PATH"' \
-    reader "$PROJECT_FOLDER/scripts/lib/read-conf-file.sh" "$1"
+    reader "$PROJECT_FOLDER/src/config/read-conf-file.sh" "$1"
 }
 
 # ─── Reading ────────────────────────────────────────────────────────────
