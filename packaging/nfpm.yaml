@@ -1,0 +1,71 @@
+# The .deb (Debian, Ubuntu) and .rpm (Fedora) packages for dotyard.
+#
+# nfpm reads this file: https://nfpm.goreleaser.com/docs/configuration/
+# This is a template: scripts/build-packages fills in the version and runs
+# nfpm inside the unpacked release archive, so every "src" is a path in there.
+# More in docs/packaging.md.
+
+name: dotyard
+version: "@VERSION@"
+# Goes up when only the package changes, and back to 1 for a new version.
+release: "1"
+# A Bash script runs on every kind of processor. nfpm writes this as "noarch"
+# in the .rpm.
+arch: all
+platform: linux
+section: utils
+priority: optional
+maintainer: PaleBluDot <PaleBluDot@users.noreply.github.com>
+homepage: https://github.com/PaleBluDot/dotyard
+# The first line is the short summary.
+description: |-
+  install, link and manage the tools in your dotfiles repo
+  dotyard also needs yq version 4 by Mike Farah. The yq package in Debian and
+  Ubuntu is a different program. If yq is missing there, "dotyard doctor"
+  downloads the right one and checks its checksum.
+# There is no "license" line because dotyard has no license yet.
+
+contents:
+  - src: dotyard
+    dst: /usr/bin/dotyard
+    file_info:
+      mode: 0755
+
+  # A "dir" entry makes the folder part of the package, so removing the .rpm
+  # doesn't leave it behind empty.
+  - dst: /usr/share/dotyard
+    type: dir
+  - src: manifests
+    dst: /usr/share/dotyard/manifests
+    type: tree
+  - src: hooks
+    dst: /usr/share/dotyard/hooks
+    type: tree
+
+  - dst: /usr/share/doc/dotyard
+    type: dir
+  - src: README.md
+    dst: /usr/share/doc/dotyard/README.md
+
+# "depends" must be there. "recommends" is installed too when the distro has
+# it, but dotyard works without it: gum only makes the setup screens nicer.
+overrides:
+  deb:
+    # No yq here, because Debian's is the wrong program (see the description).
+    depends:
+      - bash (>= 3.2)
+      - git
+    recommends:
+      - gum
+  rpm:
+    # Fedora's yq is the right one.
+    depends:
+      - bash >= 3.2
+      - git
+      - yq >= 4
+    recommends:
+      - gum
+
+rpm:
+  # Without this, the name of the computer that built it goes in the package.
+  buildhost: localhost

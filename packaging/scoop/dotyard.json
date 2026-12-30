@@ -1,0 +1,22 @@
+{
+    "##": [
+        "Scoop manifest for dotyard on Windows. This is a template: scripts/build-packages fills in the version and the checksum.",
+        "License is Unknown because Scoop needs a value and dotyard has no license yet. See docs/packaging.md.",
+        "git also brings the Bash that runs dotyard. manifests/ and hooks/ stay in the same folder as the program."
+    ],
+    "version": "@VERSION@",
+    "description": "Install, link and manage the tools in your dotfiles repo",
+    "homepage": "https://github.com/PaleBluDot/dotyard",
+    "license": "Unknown",
+    "depends": [
+        "main/git",
+        "main/yq"
+    ],
+    "suggest": {
+        "Checkbox lists in the interactive setup": "main/charm-gum"
+    },
+    "url": "https://github.com/PaleBluDot/dotyard/releases/download/v@VERSION@/dotyard-@VERSION@.tar.gz",
+    "hash": "@SHA256@",
+    "extract_dir": "dotyard-@VERSION@",
+    "bin": "dotyard"
+}
