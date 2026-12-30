@@ -228,9 +228,6 @@ espanso
 fd
 my-own-tool
 
-[[hooks]]
-bash = off
-
 [[espanso.link]]
 folder = ~/somewhere/else
 
@@ -252,7 +249,6 @@ Every section can be left out.
 | | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
 | `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
 | `[[tools]]` | One tool name on each line: the other tools used here |
-| `[[hooks]]` | Tool = `off`: [turns off dotyard's hook](hooks.md#turn-off-a-general-hook) for it |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
 
 Only `[[required]]` and `[[tools]]` take names without ` = `, and they take

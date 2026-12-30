@@ -89,7 +89,7 @@ split_section_name() {
   local file_kind="$1" remaining_name="$2" last_word
   SECTION_TOOL="" SECTION_NAME="" SECTION_PLATFORM=""
 
-  if [[ $file_kind == settings ]] && list_has_word "settings required tools hooks" "$remaining_name"; then
+  if [[ $file_kind == settings ]] && list_has_word "settings required tools" "$remaining_name"; then
     SECTION_NAME="$remaining_name"
     return 0
   fi
@@ -130,7 +130,7 @@ is_known_conf_key() {
     tool) list_has_word "platforms priority gui command" "$key" ;;
     package | command) list_has_word "$CONF_PACKAGE_MANAGERS" "$key" ;;
     settings) list_has_word "theme shell log_file backup_suffix check_for_updates" "$key" ;;
-    link | clone | hooks) ;; # the keys are paths, repos and tools: anything
+    link | clone) ;; # the keys are paths and repos: anything
   esac
 }
 
@@ -165,11 +165,6 @@ find_line_mistake() {
 # variables as find_line_mistake, and also sets LINE_MISTAKE.
 find_value_mistake() {
   case "$SECTION_NAME $LINE_KEY" in
-    "hooks "*)
-      if [[ $LINE_VALUE != off ]]; then
-        LINE_MISTAKE="$LINE_KEY in [[hooks]] must be off, or left out"
-      fi
-      ;;
     "tool gui")
       if [[ $LINE_VALUE != true ]]; then
         LINE_MISTAKE="gui must be true, or left out"
@@ -212,7 +207,7 @@ check_conf_value() {
 # Prints one line for each section and each value, with CONF_SEPARATOR between
 # these six parts:
 #   line number, tool, section, platform, key, value
-# The tool is empty in a manifest and in settings, required, tools and hooks.
+# The tool is empty in a manifest and in settings, required and tools.
 # The platform is empty for every platform. In required and tools, the key is
 # the tool's name and the value is empty. Key and value are both empty on the
 # line of the section itself, so an empty section can be seen too.

@@ -196,9 +196,6 @@ backup_suffix = .mine
 [[tools]]
 # used daily
 
-[[hooks]]
-bash = off
-
 [[fd.package]]
 brew = my-tap/fd
 # the end
@@ -212,9 +209,6 @@ backup_suffix = .mine
 [[tools]]
 # used daily
 starship
-
-[[hooks]]
-bash = off
 
 [[fd.package]]
 brew = my-tap/fd
@@ -321,10 +315,10 @@ create_hook_that_edits_config() {
   dotyard link --required git
   local config_before
   config_before="$(cat "$DOTYARD_CONFIG_FILE")"
-  create_hook_that_edits_config "[[hooks]"
+  create_hook_that_edits_config "[[tools]"
   run --separate-stderr dotyard link starship
   assert_exit_code 1
   assert_contains "$stderr" "a [[section]] needs two brackets"
   assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before
-[[hooks]"
+[[tools]"
 }

@@ -88,8 +88,8 @@ git
 [[tools]]
 # a comment in a list
 chromium-flags.conf
-[[hooks]]
-bash = off
+[[fd.package]]
+brew = fd
 [[espanso.link]]
 folder = ~/one
 [[chromium-flags.conf.link]]
@@ -108,8 +108,8 @@ EOF
 4||required||git|
 5||tools|||
 7||tools||chromium-flags.conf|
-8||hooks|||
-9||hooks||bash|off
+8|fd|package|||
+9|fd|package||brew|fd
 10|espanso|link|||
 11|espanso|link||folder|~/one
 12|chromium-flags.conf|link|||
@@ -246,7 +246,7 @@ EOF
 # ─── Changing a file ────────────────────────────────────────────────────
 
 @test "conf file: changing one value keeps every other line" {
-  printf '# mine\n[[settings]]\n  # theme = old\ntheme = starburst\n\n[[hooks]]\ntheme = off' >"$CONF_FILE"
+  printf '# mine\n[[settings]]\n  # theme = old\ntheme = starburst\n\n[[fd.link]]\ntheme = ~/fd' >"$CONF_FILE"
   run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme 'a & b \ c'
   assert_exit_code 0
   assert_file_text "$CONF_FILE" '# mine
@@ -254,20 +254,20 @@ EOF
   # theme = old
 theme = a & b \ c
 
-[[hooks]]
-theme = off'
+[[fd.link]]
+theme = ~/fd'
 }
 
 @test "conf file: a new value goes under its section, or in a new one" {
   printf '[[settings]]\ntheme = starburst\n' >"$CONF_FILE"
   run_reader set_conf_value "$CONF_FILE" settings shell zsh
-  run_reader set_conf_value "$CONF_FILE" hooks bash off
+  run_reader set_conf_value "$CONF_FILE" fd.package brew fd
   assert_file_text "$CONF_FILE" '[[settings]]
 shell = zsh
 theme = starburst
 
-[[hooks]]
-bash = off'
+[[fd.package]]
+brew = fd'
 }
 
 @test "conf file: a value that doesn't fit on a line changes nothing" {
@@ -292,8 +292,8 @@ zsh
 # in the middle
 bat
 
-[[hooks]]
-bash = off
+[[fd.package]]
+brew = fd
 EOF
   run_reader set_conf_names "$CONF_FILE" tools $'nvim\nbat\nespanso\nbat\n'
   # The second time changes nothing more.
@@ -309,8 +309,8 @@ espanso
 nvim
 # in the middle
 
-[[hooks]]
-bash = off'
+[[fd.package]]
+brew = fd'
 }
 
 @test "conf file: names in an empty, last or missing section" {
@@ -394,13 +394,12 @@ test.conf.new' "$(ls "$FAKE_MACHINE")"
 check_for_updates = no
 [[hooks]]
 bash = off
-cspell = on
 [[fd.tool]]
 gui = false
 EOF
   assert_mistakes settings '2: check_for_updates must be true or false
-5: cspell in [[hooks]] must be off, or left out
-7: gui must be true, or left out'
+3: unknown section [[hooks]]
+6: gui must be true, or left out'
 }
 
 @test "conf file: writing what the reader would refuse changes nothing" {
@@ -418,7 +417,7 @@ theme = starburst'
   assert_value_refused settings check_for_updates maybe
   assert_value_refused setting theme red
   assert_value_refused fd.links folder "~/fd"
-  assert_value_refused hooks bash on
+  assert_value_refused hooks bash off
   assert_value_refused fd.tool gui false
   assert_value_refused tools bat yes
   run --separate-stderr run_reader set_conf_names "$CONF_FILE" settings bat

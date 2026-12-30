@@ -2,7 +2,7 @@
 #
 # It holds the tools of this machine, which of them are required, and the
 # settings. write-machine-config.sh changes the file. Its sections that change
-# the manifest of a tool, and [[hooks]], aren't used here.
+# the manifest of a tool aren't used here.
 #
 # A setting is kept in a variable SETTING_<name>, with an = sign in front of the
 # value to tell an empty value from none.
