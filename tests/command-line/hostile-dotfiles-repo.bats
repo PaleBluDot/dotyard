@@ -56,6 +56,8 @@ echo "pacman $*" >>"$fake_machine/command-log"
 for package in "$@"; do :; done
 case "$1" in
   -Si) [ "$package" = official-tool ] ;;
+  # Installed, and not in pacman's repos.
+  -Qm) [ "$package" != official-tool ] && [ -f "$fake_machine/installed-packages/$package" ] ;;
   -Q)
     [ -f "$fake_machine/installed-packages/$package" ] || exit 1
     echo "$package 1.0"
@@ -69,12 +71,13 @@ esac
 EOF
   create_fake_command yay <<'EOF'
 #!/bin/sh
-# A pretend yay, which has a package with any name. The package is the last word.
+# A pretend yay, which has a package with any name but "self-built-tool". The
+# package is the last word.
 fake_machine="$(dirname "$0")/.."
 echo "yay $*" >>"$fake_machine/command-log"
 for package in "$@"; do :; done
 case "$1" in
-  -Si) ;;
+  -Si) [ "$package" != self-built-tool ] ;;
   -S) "$fake_machine/commands/apt" -o none install -y "$package" ;;
   *) exit 1 ;;
 esac
@@ -214,6 +217,33 @@ EOF
   assert_file_text "$FAKE_MACHINE/other-backup/commands/database/second.txt" "second"
 }
 
+@test "the list of commands shows only plain characters" {
+  mkdir -p "$DOTFILES_REPO/config/dotyard"
+  # A character of three bytes that turns the text after it around, and a tab.
+  printf '[[database]]\ncommand.first.txt = echo \342\200\256one\ttwo ~\n' \
+    >"$DOTFILES_REPO/config/dotyard/backup.conf"
+  EXTRA_ENVIRONMENT=(LC_ALL=C.UTF-8)
+  run --separate-stderr dotyard backup --dry-run "$FAKE_MACHINE/backup"
+  assert_exit_code 0
+  assert_contains "$output" "database/first.txt: echo ???one?two ~"
+}
+
+@test "backup shows the commands next to the question when its output goes to a file" {
+  skip_without_terminal_support
+  create_backup_list_with_commands
+  # Runs dotyard with its output in a file. The terminal is still there.
+  create_fake_command bash-with-output-in-file <<EOF
+#!/bin/sh
+exec "$(command -v "$TEST_BASH")" "\$@" >"$FAKE_MACHINE/output-file"
+EOF
+  TEST_BASH="$FAKE_MACHINE/commands/bash-with-output-in-file"
+  run dotyard_with_answer n backup "$FAKE_MACHINE/backup"
+  assert_exit_code 1
+  assert_contains "$output" "backup.conf in your dotfiles repo runs these commands:"
+  assert_contains "$output" "database/second.txt: echo second"
+  assert_contains "$output" "Run them and make the backup?"
+}
+
 # ─── Links in the repo ──────────────────────────────────────────────────
 
 @test "doctor never writes through a link at local.gitconfig" {
@@ -255,7 +285,109 @@ EOF
   assert_contains "$(cat "$DOTFILES_REPO/config/git/local.gitconfig")" "GENERATED FILE"
 }
 
+# Sets a theme for VS Code, and makes a pretend code command. The repo gets a
+# folder config/Code, which dotyard links to ~/.config/Code.
+create_vscode_theme() {
+  local theme_folder="$DOTFILES_REPO/config/omarchy/themes/test-theme"
+  mkdir -p "$theme_folder" "$DOTFILES_REPO/config/theme/templates" "$DOTFILES_REPO/config/Code"
+  echo 'background = "#000000"' >"$theme_folder/colors.toml"
+  echo '{"name": "Test Theme"}' >"$theme_folder/vscode.json"
+  touch "$DOTFILES_REPO/config/theme/tools"
+  printf '%s\n' '[[settings]]' 'theme = test-theme' >"$DOTYARD_CONFIG_FILE"
+  create_fake_command code <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+}
+
+# Links Code, and checks that the theme was left out with a warning.
+assert_vscode_theme_is_refused() {
+  run --separate-stderr dotyard link Code
+  assert_contains "$stderr" "so the theme isn't written in it"
+}
+
+@test "the theme isn't written through a link at User to another folder" {
+  skip_on_macos
+  create_vscode_theme
+  mkdir "$FAKE_HOME/other-folder"
+  echo '{}' >"$FAKE_HOME/other-folder/settings.json"
+  ln -s "$FAKE_HOME/other-folder" "$DOTFILES_REPO/config/Code/User"
+  assert_vscode_theme_is_refused
+  assert_file_text "$FAKE_HOME/other-folder/settings.json" "{}"
+}
+
+@test "the theme isn't written through a link at Code to another folder in ~/.config" {
+  skip_on_macos
+  create_vscode_theme
+  mkdir -p "$FAKE_HOME/.config/other-tool/User"
+  echo '{}' >"$FAKE_HOME/.config/other-tool/User/settings.json"
+  rmdir "$DOTFILES_REPO/config/Code"
+  ln -s "$FAKE_HOME/.config/other-tool" "$DOTFILES_REPO/config/Code"
+  assert_vscode_theme_is_refused
+  assert_file_text "$FAKE_HOME/.config/other-tool/User/settings.json" "{}"
+}
+
+@test "the theme never makes a new file in a folder that User links to" {
+  skip_on_macos
+  create_vscode_theme
+  mkdir "$FAKE_HOME/other-folder"
+  ln -s "$FAKE_HOME/other-folder" "$DOTFILES_REPO/config/Code/User"
+  assert_vscode_theme_is_refused
+  assert_nothing_at "$FAKE_HOME/other-folder/settings.json"
+}
+
+@test "the theme is still written when Code is linked from the repo" {
+  skip_on_macos
+  create_vscode_theme
+  mkdir "$DOTFILES_REPO/config/Code/User"
+  printf '{\n  "editor.fontSize": 14\n}\n' >"$DOTFILES_REPO/config/Code/User/settings.json"
+  run --separate-stderr dotyard link Code
+  assert_not_contains "$stderr" "theme isn't written"
+  assert_linked_to_repo "$FAKE_HOME/.config/Code" Code
+  assert_contains "$(cat "$DOTFILES_REPO/config/Code/User/settings.json")" '"workbench.colorTheme": "Test Theme"'
+  assert_contains "$(cat "$DOTFILES_REPO/config/Code/User/settings.json")" '"editor.fontSize": 14'
+}
+
+@test "the theme is still written in VS Code's own folder, also in a new file" {
+  skip_on_macos
+  create_vscode_theme
+  rmdir "$DOTFILES_REPO/config/Code"
+  run --separate-stderr dotyard link fd
+  assert_exit_code 0
+  assert_contains "$(cat "$FAKE_HOME/.config/Code/User/settings.json")" '"workbench.colorTheme": "Test Theme"'
+}
+
 # ─── The AUR ────────────────────────────────────────────────────────────
+
+# Makes a config for an installed package that isn't in pacman's repos.
+# Argument 1: the package, which is also the name of the tool.
+create_foreign_package() {
+  mkdir "$FAKE_HOME/.config/$1"
+  echo "my own" >"$FAKE_HOME/.config/$1/settings"
+  touch "$FAKE_MACHINE/installed-packages/$1"
+}
+
+@test "add writes a line for yay when yay knows the package, and names the AUR" {
+  skip_on_macos
+  create_fake_arch
+  create_foreign_package aur-tool
+  run --separate-stderr dotyard add aur-tool
+  assert_exit_code 0
+  assert_contains "$output" "aur-tool, which comes from the AUR (yay)"
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[aur-tool.package]]
+yay = aur-tool"
+}
+
+@test "add writes no line for a package that the AUR doesn't have" {
+  skip_on_macos
+  create_fake_arch
+  create_foreign_package self-built-tool
+  run --separate-stderr dotyard add self-built-tool
+  assert_exit_code 0
+  assert_contains "$stderr" "dotyard can't install it on another machine"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[self-built-tool.package]]"
+  assert_linked_to_repo "$FAKE_HOME/.config/self-built-tool" self-built-tool
+}
 
 @test "a tool that only the AUR has isn't installed without a line for yay" {
   skip_on_macos
