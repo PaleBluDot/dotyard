@@ -24,9 +24,10 @@ create_fake_command() {
   chmod 755 "$FAKE_MACHINE/commands/$1"
 }
 
-# Makes this machine one that signs through the ssh-agent, so that doctor writes
-# config/git/local.gitconfig.
+# Makes this machine one that signs through the ssh-agent, with a gitconfig that
+# includes local.gitconfig, so that doctor writes config/git/local.gitconfig.
 create_fake_ssh_agent() {
+  printf '[include]\n\tpath = local.gitconfig\n' >>"$DOTFILES_REPO/config/git/gitconfig"
   create_fake_command systemctl <<'EOF'
 #!/bin/sh
 # A pretend systemctl. It only knows the ssh-agent.
