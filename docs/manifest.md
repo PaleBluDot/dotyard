@@ -133,7 +133,8 @@ brew = -
 - dotyard remembers each package it installs, and with which package manager, in
   `~/.local/state/dotyard/package-managers`. `unlink` and `wipe` remove only those.
   A package that you installed yourself stays. So does one from before dotyard
-  remembered them: remove it with the package manager.
+  remembered them: remove it with the package manager. A package that another installed
+  package needs stays too, until nothing needs it.
 - `npm` packages go in `~/.local`, so they don't need root. `mise` adds the tool to
   its global config.
 - `npm` and `cargo` packages can run their own code while they install, as you. Only
@@ -211,7 +212,8 @@ env = ~/Library/Application Support/go/env
 - Run `dotyard unlink <tool>` before you change or remove a link in `dotyard.conf`, and
   `dotyard link <tool>` after it. dotyard only knows the links as they are now, so it
   would leave the old link and its backup behind.
-- A file with `op://` references is filled in from 1Password.
+- A file with `secret://` or `op://` references is filled in from your password manager.
+  See [passwords.md](passwords.md).
 
 ### clone
 
@@ -297,6 +299,8 @@ Every section can be left out.
 | | `backup_suffix`: the ending of backups, normally `.bak` |
 | | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
 | | `repo`: the folder of your dotfiles repo. `dotyard init` fills it in |
+| | `password_manager`: where [secrets in config files](passwords.md) come from, `1password` or `none` |
+| | `keep_password_session`: `true` to stay signed in until shutdown, normally `false` |
 | `[[packages]]` | Package manager = the packages to install that [aren't a tool](#packages-with-no-config) |
 | `[[fonts]]` | `nerd`: the [fonts to install](#fonts), with icons |
 | `[[repos]]` | Git repo = destination: [your own repos](#your-own-repos) to clone |
