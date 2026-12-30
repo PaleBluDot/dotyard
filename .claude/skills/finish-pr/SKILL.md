@@ -1,0 +1,58 @@
+---
+name: finish-pr
+description: Takes one finished pull request into dev through review, fixes and checks, then squashes it.
+disable-model-invocation: true
+argument-hint: "[pull request number]"
+---
+
+Finish pull request #$ARGUMENTS of dotyard.
+
+The owner typed this command. That is their permission to squash this one pull request into
+`dev`, and nothing else. Follow the steps in order and skip none.
+
+## 1. Check that it can start
+
+Look at the pull request with `gh`. Stop and tell the owner when:
+- there is no number, or more than one
+- it isn't open
+- it doesn't go into `dev`. A pull request into `main` is never completed here.
+- an agent is still building it
+
+## 2. Review
+
+Start the `reviewer` agent with the pull request number, its branch, and what it is meant to
+do. Wait for its report.
+
+## 3. Fix and simplify
+
+- When the report lists something, start the `refactorer` agent with the number, the branch
+  and the whole report, word for word. Wait for it.
+- When the report lists nothing, go to step 4.
+- When the refactorer says that new code needs another look, start the `reviewer` once more,
+  for only that code. Then let the refactorer fix what it finds.
+- When a finding needs a decision about how dotyard should work, ask the owner. Don't decide
+  it yourself.
+
+## 4. Wait for the checks
+
+Every check on the newest commit has to pass. Skipped is fine for the release job. When one
+fails, or the branch conflicts with `dev`, send that to the refactorer. Never squash with a
+failed or missing check.
+
+## 5. Squash into dev
+
+- Always a squash, with the exact commit that was checked, through
+  `gh api -X PUT repos/{owner}/{repo}/pulls/NUMBER/merge` with `merge_method=squash` and
+  `sha`.
+- The title is the pull request's title and its number, such as
+  `feat: archive tools you no longer use (#23)`.
+- The message says in a few plain lines what changed for the user. Don't start a line with
+  `* `: the release script counts each of those as a change of its own.
+- No Claude credit.
+
+## 6. Clean up and report
+
+- Remove the worktrees of these agents and their `worktree-agent-` branches, but only when
+  everything in them is pushed.
+- Tell the owner in a few lines: what is in `dev` now, what the review found that mattered,
+  what they will notice, and what isn't tested.
