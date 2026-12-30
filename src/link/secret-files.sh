@@ -133,6 +133,27 @@ write_filled_file() {
   fi
 }
 
+# The next steps for the files that setup left alone, one per line. Set by
+# setup_leaves_file_waiting. Setup shows them at the end, see ui/setup-password-manager.sh.
+STEPS_FOR_WAITING_FILES=""
+
+# Says whether setup leaves a file alone because its summary said that the file waits for
+# the password manager. Also when this run has installed the program by now: it has no
+# account yet, and the summary didn't say what is in the way of the file.
+#   $1: the tool
+#   $2: the destination, a path in the home folder
+# Exit code: 0 when the file is left alone, after saying so.
+# Adds to: STEPS_FOR_WAITING_FILES.
+setup_leaves_file_waiting() {
+  # Only setup and doctor fix set this, and doctor fix has no files in these lists.
+  if [[ $YES_COVERS_ALL_QUESTIONS != true ]] ||
+    ! is_line_in_list "~/$2" "$FILES_WAITING_FOR_MANAGER$FILES_WAITING_FOR_PROGRAM"; then
+    return 1
+  fi
+  log warn "$1: ~/$2 isn't filled in yet; see the next steps at the end"
+  STEPS_FOR_WAITING_FILES+="$1: fill in ~/$2 with: dotyard link $1"$'\n'
+}
+
 # Fills in a config file from the password manager. Does nothing when it was filled in
 # from the same source before, so that the manager doesn't have to be unlocked for
 # every run. --force does it again, for values that changed in the manager.
@@ -140,7 +161,8 @@ write_filled_file() {
 #   $2: the full path of the source
 #   $3: the destination, a path in the home folder
 # Exit code: 1 when the file isn't in place afterwards, or when a temporary file
-# with the values couldn't be deleted.
+# with the values couldn't be deleted. 0 when setup has said that the file waits: the rest
+# of the tool is then still set up.
 create_file_with_secrets() {
   local tool="$1" source_path="$2"
   local destination_path="$HOME/$3" shown_destination="~/$3"
@@ -154,6 +176,9 @@ create_file_with_secrets() {
   source_checksum="$(calculate_sha256 <"$source_path")"
   if [[ $FORCE != true ]] && filled_file_has_source "$destination_path" "$source_checksum"; then
     log unchanged "$tool: already up to date: $shown_destination (source unchanged; --force fills it in from your password manager again)"
+    return 0
+  fi
+  if setup_leaves_file_waiting "$tool" "$3"; then
     return 0
   fi
   # Before the sign-in, so that a wrong reference never costs a password. The message

@@ -10,6 +10,8 @@
 #   broken        nothing: gum itself fails, as with a terminal it doesn't know
 #   git fd        check only these rows. A row is found by its first word.
 #
+# On screens after the last line, the user presses Enter, as with keep.
+#
 # Every call is written to gum-log. When there is a file gum-is-old, this is a gum
 # that can't start a filter list with checked rows, like the one in Debian.
 
@@ -32,6 +34,7 @@ echo "gum $*" >>"$FAKE_MACHINE/gum-log"
 answer="$(head -n 1 "$FAKE_MACHINE/gum-answers")"
 other_answers="$(tail -n +2 "$FAKE_MACHINE/gum-answers")"
 printf '%s\n' "$other_answers" >"$FAKE_MACHINE/gum-answers"
+answer="${answer:-keep}"
 
 echo "(gum draws its list)" >&2
 if [[ $answer == leave ]]; then

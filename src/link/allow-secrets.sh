@@ -24,6 +24,10 @@ REFUSED_SECRETS=""
 # summary of setup.
 FILES_WAITING_FOR_MANAGER=""
 
+# The same for the files that can't be filled in as long as the program of the password
+# manager isn't installed.
+FILES_WAITING_FOR_PROGRAM=""
+
 # Reads the file into USED_SECRETS, once in a run.
 load_used_secrets() {
   if [[ -z $USED_SECRETS && -r $USED_SECRETS_FILE ]]; then
@@ -55,8 +59,8 @@ list_places_with_secrets() {
 }
 
 # Adds the new secrets of one file to NEW_SECRETS. None when dotyard isn't going to fill
-# in the file: it is up to date, or it needs a password manager that isn't chosen. In that
-# last case the file goes in FILES_WAITING_FOR_MANAGER.
+# in the file: it is up to date, or it needs a password manager that isn't chosen or
+# installed. The file then goes in FILES_WAITING_FOR_MANAGER or FILES_WAITING_FOR_PROGRAM.
 #   $1: the full path of the source
 #   $2: the destination, a path in the home folder
 add_new_secrets_of_file() {
@@ -67,6 +71,10 @@ add_new_secrets_of_file() {
   fi
   if file_waits_for_password_manager "$source_path"; then
     FILES_WAITING_FOR_MANAGER+="~/$destination"$'\n'
+    return 0
+  fi
+  if file_waits_for_password_program "$source_path"; then
+    FILES_WAITING_FOR_PROGRAM+="~/$destination"$'\n'
     return 0
   fi
   # A file with a mistake in it isn't filled in. create_file_with_secrets says why.

@@ -1,4 +1,4 @@
-# Step 3 of the setup screen: the login shell.
+# Step 3 of the setup screen: the login shell, and its line in the summary.
 
 # Prints the shells that can be chosen here, one per line. Nothing on Windows, which
 # has no login shell.
@@ -85,4 +85,19 @@ pick_login_shell() {
       SETUP_IS_REQUIRED[index]=true
     fi
   done
+}
+
+# Prints the line about the login shell: when it changes, or when dotyard.conf has
+# another one than the user kept.
+print_login_shell_plan() {
+  local login_shell
+  if [[ -z $PICKED_SHELL ]]; then
+    return 0
+  fi
+  login_shell="$(print_login_shell)"
+  if [[ $PICKED_SHELL == "$login_shell" ]]; then
+    print_setup_plan_line "login shell" "stays $PICKED_SHELL (dotyard.conf has $(print_setting shell))"
+  else
+    print_setup_plan_line "login shell" "$PICKED_SHELL${login_shell:+ (now $login_shell)}"
+  fi
 }

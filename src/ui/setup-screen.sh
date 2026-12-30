@@ -6,8 +6,16 @@
 #   1. which tools        ui/pick-setup-tools.sh
 #   2. which are required ui/pick-setup-tools.sh
 #   3. the login shell    ui/pick-login-shell.sh
-# Then the question whether to go on is in ui/setup-plan.sh, and the work itself in
-# ui/apply-setup.sh.
+#   4. the fonts          ui/setup-fonts.sh, only with a desktop
+#   5. password manager   ui/setup-password-manager.sh, only when a picked tool
+#                         has secrets and dotyard.conf doesn't name one yet
+# Then the question whether to go on is in ui/setup-plan.sh, and the work on the tools and
+# the login shell in ui/apply-setup.sh. The user's own repos have no question:
+# ui/setup-own-repos.sh.
+#
+# A new step is one file, with functions for its question, its lines in the summary and its
+# work. Call the question in ask_setup_questions and the work in show_setup_screen, both
+# below, and the summary in show_setup_plan, in ui/setup-plan.sh.
 
 # The tools on the screen, what is known about them, and what is chosen for them.
 # These lists belong together: number 3 in each of them is about the same tool. The
@@ -16,6 +24,7 @@ SETUP_TOOLS=()           # the names
 SETUP_STATE_TEXTS=()     # what the list says, such as "installed, linked"
 SETUP_IS_INSTALLED=()    # true = installed before this screen
 SETUP_IS_LINKED=()       # true = every link was in place before this screen
+SETUP_HAS_SECRETS=()     # true = one of its config files has a reference to a secret
 SETUP_WAS_IN_CONFIG=()   # true = in dotyard.conf before this screen
 SETUP_IS_SELECTED=()     # true = the user wants it on this machine
 SETUP_IS_REQUIRED=()     # true = unlink and this screen keep it
@@ -50,6 +59,7 @@ load_setup_tools() {
   SETUP_STATE_TEXTS=()
   SETUP_IS_INSTALLED=()
   SETUP_IS_LINKED=()
+  SETUP_HAS_SECRETS=()
   SETUP_REMOVES_PACKAGE=()
   SETUP_WAS_IN_CONFIG=()
   SETUP_IS_SELECTED=()
@@ -76,6 +86,8 @@ load_setup_tools() {
     SETUP_STATE_TEXTS+=("$TOOL_STATE_TEXT")
     SETUP_IS_INSTALLED+=("$TOOL_IS_INSTALLED")
     SETUP_IS_LINKED+=("$TOOL_IS_LINKED")
+    # set_tool_state looked at the links, and this comes with it.
+    SETUP_HAS_SECRETS+=("$TOOL_HAS_SECRETS")
     SETUP_REMOVES_PACKAGE+=(false)
     SETUP_WAS_IN_CONFIG+=("$in_config")
     SETUP_IS_SELECTED+=("$in_config")
@@ -83,13 +95,13 @@ load_setup_tools() {
   done < <(list_manifest_tools)
 }
 
-# Asks everything: the three steps, and whether to go on. While it runs,
+# Asks everything: the steps, and whether to go on. While it runs,
 # SETUP_ASKS_QUESTIONS is true, so that log_run_end can tell what Ctrl-C stopped.
 # Exit code: 1 when there is nothing to do or the user left, after saying so.
 ask_setup_questions() {
   SETUP_ASKS_QUESTIONS=true
   # A step fails when the user cancels it.
-  if ! pick_setup_tools || ! pick_required_tools || ! pick_login_shell; then
+  if ! pick_setup_tools || ! pick_required_tools || ! pick_login_shell || ! pick_fonts || ! pick_password_manager; then
     SETUP_ASKS_QUESTIONS=false
     print_setup_cancelled
     return 1
@@ -123,11 +135,16 @@ show_setup_screen() {
     return 0
   fi
   write_settings_after_yes
+  save_picked_fonts
+  save_picked_password_manager
   print_always ""
   YES_COVERS_ALL_QUESTIONS=true
   apply_picked_tools
   YES_COVERS_ALL_QUESTIONS=false
   apply_picked_shell
+  apply_picked_fonts
+  apply_own_repos
+  explain_password_steps
   run_last_hooks_after_setup
   print_setup_result
 }
@@ -136,11 +153,14 @@ show_setup_screen() {
 # before the work, so that nobody has to wait for the question. Stops the run with
 # exit code 1 when sudo isn't there or is refused.
 ask_sudo_password_for_setup() {
+  local reason="packages or system files to change"
   if [[ $DRY_RUN == true || $EUID -eq 0 || -z $PLAN_NEEDS_ROOT ]]; then
     return 0
   fi
-  if command -v sudo >/dev/null 2>&1 &&
-    ask_sudo_password_because "$PLAN_NEEDS_ROOT: packages or system files to change"; then
+  if [[ -n $PLAN_PACKAGE_TO_UNPACK_FONTS ]]; then
+    reason+=" ($PLAN_PACKAGE_TO_UNPACK_FONTS, to unpack fonts)"
+  fi
+  if command -v sudo >/dev/null 2>&1 && ask_sudo_password_because "$PLAN_NEEDS_ROOT: $reason"; then
     return 0
   fi
   log error "$PLAN_NEEDS_ROOT: this needs root, and sudo isn't installed or was refused; nothing changed"

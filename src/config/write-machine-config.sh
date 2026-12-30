@@ -17,10 +17,10 @@ print_new_config() {
   # "if", and Bash doesn't stop at a failed command there.
   cat <<EOF || return 1
 # What this machine uses. Keep this file out of your dotfiles repo.
-# dotyard changes only the names in [[required]] and [[tools]], the shell you pick
-# on the setup screen, the repo, what you change with dotyard config set, and the
-# sections that dotyard add needs for a tool. The rest is yours. docs/manifest.md
-# in dotyard's repo explains the format.
+# dotyard changes only the names in [[required]] and [[tools]], the shell, fonts and
+# password manager you pick on the setup screen, the repo, what you change with dotyard
+# config set, and the sections that dotyard add needs for a tool. The rest is yours.
+# docs/manifest.md in dotyard's repo explains the format.
 
 [[settings]]
 ${settings_lines}# Take the # off a line to use it.
@@ -37,7 +37,8 @@ ${settings_lines}# Take the # off a line to use it.
 # Without this, dotyard says when there is a new version.
 # check_for_updates = false
 #
-# Where the secrets in your config files come from: 1password or none.
+# Where the secrets in your config files come from: 1password or none. dotyard setup
+# only asks for it when a config of a tool you pick has secrets to fill in.
 # password_manager = 1password
 # Stay signed in to it until shutdown, instead of only for one run.
 # keep_password_session = true
@@ -46,6 +47,14 @@ ${settings_lines}# Take the # off a line to use it.
 # Packages without a config, which "dotyard link" installs too. One line for each
 # package manager, with spaces between the packages:
 # apt = htop jq
+
+[[fonts]]
+# Fonts with icons, by their Nerd Fonts names. You can pick them in dotyard setup:
+# nerd = FiraCode JetBrainsMono
+
+[[repos]]
+# Your own git repos, and where to clone them:
+# owner/repo = ~/code/repo
 
 [[required]]
 # One tool on each line. Only "dotyard unlink --force" removes these.

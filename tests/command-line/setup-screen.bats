@@ -5,7 +5,9 @@
 #
 # The test dotfiles repo has the tools fd, git and starship, in that order. git is
 # always installed, so it is on from the start. The screens are: the tools, the
-# required tools and the login shell, where Enter keeps bash.
+# required tools and the login shell, where Enter keeps bash. With a secret in a config of
+# a picked tool, the password manager comes after that. This machine has no desktop, so
+# there are no fonts. setup-steps.bats is about those two.
 
 load ../fake-machine
 
