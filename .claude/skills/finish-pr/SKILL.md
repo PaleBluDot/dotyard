@@ -20,9 +20,8 @@ Look at the pull request with `gh`. Stop and tell the owner when:
 
 ## 2. Review
 
-Start the `reviewer` agent for checkpoint 1, with the pull request number, its branch, and what
-it is meant to do. It calls at most three specialists. With the reviewer itself that makes four
-agents, so start no other agent until its report is in.
+Start the `reviewer` agent with the pull request number, its branch, and what it is meant to do.
+It calls one or two specialists. Those count toward the limit of four agents. Wait for its report.
 
 ## 3. Fix and simplify
 

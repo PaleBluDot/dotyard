@@ -1,6 +1,6 @@
 ---
 name: final-review
-description: Checkpoint 2. Reviews all of dotyard with the whole team, in four rounds, before dev goes into main.
+description: Reviews all of dotyard with the whole team, by area, before dev goes into main.
 disable-model-invocation: true
 argument-hint: "[area, or nothing for everything]"
 ---
@@ -15,30 +15,22 @@ into `dev`. It never lets you complete the pull request from `dev` into `main`.
 Every pull request into `dev` is finished, and no agent is building. Otherwise stop and say what is
 still open.
 
-The areas, one at a time and in this order:
+## The areas
+
 1. Installing and removing: `src/packages`, `src/link`, `src/backup`
 2. Settings and manifests: `src/config`, `manifests`
 3. Getting dotyard itself: `src/setup`, `bootstrap.ps1`, `scripts`, `packaging`, `.github`
 4. What the user sees: `src/ui`, `src/commands`, `src/theme`, `src/core`, `docs`, `README.md`
 
-## Four rounds
-
-| Round | Question | Specialists |
-|---|---|---|
-| 1 | Can it do harm? | `security`, `data-safety`, `privacy` |
-| 2 | Does it work? | `code`, `test`, `compatibility` |
-| 3 | Is it lean? | `simplicity`, `performance`, `release` |
-| 4 | Is it good to use? | `experience`, `accessibility`, `docs` |
-
-Do one round for all areas before the next round starts. For each round:
-1. Start the `reviewer` for checkpoint 2, with the round and one area. One reviewer at a time: with its
-   three specialists that makes four agents.
-2. Give its report to the `refactorer`, as one small pull request into `dev` for each area.
+For each area, in this order:
+1. Start the `reviewer` for the final review of that area. It calls all three specialists. That makes four
+   agents, so start no other one until its report is in.
+2. Give the report to the `refactorer`, as one small pull request into `dev`.
 3. After a critical or high finding, let the specialist who found it look at the fix.
-4. Ask the owner before you squash these pull requests, unless they said that you may.
-5. Tell the owner in a few lines what the round found, and what is fixed.
+4. Ask the owner before you squash the pull request, unless they said that you may.
+5. Tell the owner in a few lines what was found, and what is fixed.
 
-A round is done when no critical or high finding is open. Don't start the next one before that.
+An area is done when no critical or high finding is open. Don't start the next one before that.
 
 ## At the end
 
