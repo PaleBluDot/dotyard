@@ -413,7 +413,8 @@ sections end up below them.
 `src/config/read-conf-file.sh` reads both kinds of file. In `dotyard.conf` it can
 also change one value or one list of names, or remove a section, without touching
 the other lines. It changes nothing in a file with a mistake in it. The comments in
-it explain how to use it.
+it explain how to use it. What each section can have in it is in
+`src/config/sections/`.
 
 ## Check the files
 
