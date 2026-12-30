@@ -6,6 +6,9 @@
 # Never from the dotfiles repo: that can be somebody else's, and only the user
 # decides what a machine installs and which settings it has.
 # Those files are only read, and stay as they are. A new machine gets empty lists.
+#
+# A tool in them that has no config in the dotfiles repo counts too, when dotyard has
+# a manifest for it: it is only a package then. Any other name is left out.
 
 # Set by find_old_config: where the old tools and settings come from, for
 # messages. Empty when there is no old config.
@@ -55,6 +58,42 @@ find_old_config() {
   fi
 }
 
+# Says whether the first dotyard.conf still has to be made. Not when there is a broken
+# link (-L) or a folder in its place: load_machine_config reports those, in a dry run too.
+first_config_is_missing() {
+  [[ -n $DOTYARD_REPO && ! -e $DOTYARD_CONFIG && ! -L $DOTYARD_CONFIG ]]
+}
+
+# Looks for an old config, and makes its tools that have a manifest known for this run,
+# also the ones without a config in the dotfiles repo. Those are normally only tools once
+# they are in dotyard.conf, which isn't there yet. So this adds their names to what was
+# read from dotyard.conf, as if they were in it. Does nothing when there is a dotyard.conf.
+#
+# load_settings calls this before load_manifest, which takes the names from there. So
+# nothing here may call tool_exists: that would read the tools without these names.
+# Sets: the same as find_old_config.
+find_tools_of_old_config() {
+  local kind name shipped_files_folder
+  if ! first_config_is_missing; then
+    return 0
+  fi
+  # Without dotyard's own files load_manifest reads nothing, and the command stops.
+  shipped_files_folder="$(print_shipped_files_folder 2>/dev/null)" || return 0
+  # First, because this empties MACHINE_CONFIG_LINES when it wasn't done yet.
+  load_machine_config
+  find_old_config
+  while IFS=$'\t' read -r kind name _; do
+    # The name is checked before it becomes part of a path.
+    if [[ $kind == setting ]] || ! name_can_be_a_tool "$name" ||
+      [[ ! -f $shipped_files_folder/manifests/$name.conf ]]; then
+      continue
+    fi
+    # The fields of read_conf_file: line number, tool, section, platform, key and
+    # value. The number is 0, because there is no such line.
+    MACHINE_CONFIG_LINES+="0$CONF_SEPARATOR$CONF_SEPARATOR$kind$CONF_SEPARATOR$CONF_SEPARATOR$name$CONF_SEPARATOR"$'\n'
+  done <<<"$OLD_CONFIG_RECORDS"
+}
+
 # Sorts OLD_CONFIG_RECORDS into the three IMPORTED variables, and says what it
 # leaves out.
 sort_old_config_records() {
@@ -68,7 +107,8 @@ sort_old_config_records() {
     if [[ $kind == setting ]]; then
       import_old_setting "$name" "$value"
     elif ! tool_exists "$name" || ! tool_is_used_here "$name"; then
-      # Tools that are gone or not for this platform.
+      # Names that dotyard doesn't know, and tools that are archived or not for this
+      # platform.
       tools_left_out+=" $name"
     elif [[ $kind == required ]]; then
       IMPORTED_REQUIRED_TOOLS+="$name"$'\n'
@@ -127,17 +167,15 @@ use_imported_config() {
   done <<<"$IMPORTED_SETTINGS"
 }
 
-# Makes the first dotyard.conf when there is none yet: finds an old config, uses it
-# for this run, and writes the file. The setup screen writes it later, after a yes.
+# Makes the first dotyard.conf when there is none yet: uses the old config that
+# find_tools_of_old_config found for this run, and writes the file. The setup screen
+# writes it later, after a yes.
 create_first_config() {
   local shown_config_file
-  # Also when it is a broken link (-L) or a folder: load_machine_config reports
-  # those, in a dry run too.
-  if [[ -z $DOTYARD_REPO || -e $DOTYARD_CONFIG || -L $DOTYARD_CONFIG ]]; then
+  if ! first_config_is_missing; then
     return 0
   fi
   shown_config_file="$(shorten_home_path "$DOTYARD_CONFIG")"
-  find_old_config
   sort_old_config_records
   use_imported_config
 
@@ -196,6 +234,12 @@ import_old_settings() {
   old_config_file="$(print_old_config_yml)"
   if [[ -z $old_config_file ]]; then
     return 0
+  fi
+  # Another folder for the repo doesn't help then.
+  if [[ -n $SHIPPED_MANIFEST_MISTAKES ]]; then
+    show_shipped_manifest_mistakes
+    log error "your older settings in $(shorten_home_path "$old_config_file") have to go into dotyard.conf first, but dotyard's own manifests have mistakes in them; install dotyard again (see the README)"
+    return 1
   fi
   log error "your older settings in $(shorten_home_path "$old_config_file") have to go into dotyard.conf first, and that needs the dotfiles repo with your tools; run: dotyard init --path <folder>"
   return 1

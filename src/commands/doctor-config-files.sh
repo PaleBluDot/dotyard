@@ -35,7 +35,9 @@ check_manifest() {
     report_failed_check "manifests: dotyard's own manifests/ folder isn't there; install dotyard again (see the README)"
     return 0
   fi
-  load_manifest
+  # Not only load_manifest: an old config can name tools that aren't in the repo, and
+  # the manifests of those can have mistakes in them too.
+  load_settings
   if [[ $MANIFEST_LOADED != true ]]; then
     while IFS= read -r mistake; do
       if [[ -n $mistake ]]; then
@@ -47,7 +49,6 @@ check_manifest() {
   fi
   MANIFEST_IS_VALID=true
   report_passed_check "tools: $(list_manifest_tools | grep -c .) found ($DOTYARD_REPO)"
-  load_settings
 }
 
 # Checks that dotyard.conf is in a folder of its own, and shows what is in it.

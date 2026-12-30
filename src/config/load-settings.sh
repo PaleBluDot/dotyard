@@ -28,6 +28,10 @@ load_settings() {
   if ! settings_can_be_read; then
     return 0
   fi
+  # status only reads, so it doesn't look at an old config or make a dotyard.conf.
+  if [[ $COMMAND_NAME != status ]]; then
+    find_tools_of_old_config
+  fi
   load_manifest
   # Without the tools, a first dotyard.conf would be written without them too.
   if [[ $MANIFEST_LOADED != true ]]; then
@@ -35,7 +39,6 @@ load_settings() {
   fi
   # Asked once here, so that every $(...) after this has the answer already.
   has_graphical_interface || true
-  # status only reads, so it doesn't make a dotyard.conf.
   if [[ $COMMAND_NAME != status ]]; then
     create_first_config
   fi

@@ -173,6 +173,66 @@ EOF
   assert_not_contains "$output" "config.yml"
 }
 
+# Writes a config.yml of an older dotyard, with tools that have a manifest but no folder
+# in the dotfiles repo: glow, gum, bat and komorebi, which is only for Windows.
+create_old_config_with_packages() {
+  mkdir -p "$DOTFILES_REPO/archive/bat"
+  printf '%s\n' "required: [git, glow]" "tools: [fd, gum, komorebi, bat, no-such-tool]" \
+    >"$FAKE_HOME/.config/dotyard/config.yml"
+}
+
+@test "a tool in an old config.yml that is only a package stays, and is installed" {
+  create_old_config_with_packages
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  # Only the line about sudo's password can be there.
+  assert_not_contains "$stderr" "[WARN]"
+  assert_not_contains "$stderr" "[ERROR]"
+  # Names that dotyard doesn't know, archived tools and other platforms' tools don't stay.
+  assert_contains "$output" "left out, not a tool on this machine: komorebi bat no-such-tool"
+  assert_same_text "git glow" "$(tools_in_config required)"
+  assert_same_text "fd gum" "$(tools_in_config tools)"
+  assert_file_text "$FAKE_MACHINE/installed-packages/glow" ""
+  assert_file_text "$FAKE_MACHINE/installed-packages/gum" ""
+
+  # The next run reads them from dotyard.conf.
+  run --separate-stderr dotyard unlink glow
+  assert_exit_code 1
+  assert_contains "$stderr" "glow: required on this machine"
+  assert_same_text "git glow" "$(tools_in_config required)"
+}
+
+@test "taking over an old config.yml warns only once about a hook" {
+  create_old_config_with_packages
+  mkdir -p "$FAKE_HOME/.config/dotyard/hooks"
+  # op is never a tool, so this hook is skipped with a warning.
+  touch "$FAKE_HOME/.config/dotyard/hooks/op.sh"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_same_text 1 "$(grep -c "skipped the hook" <<<"$stderr")"
+}
+
+@test "a dry run counts the tools in an old config.yml that are only a package" {
+  create_old_config_with_packages
+  local files_before
+  files_before="$(describe_home_and_repo)"
+  run --separate-stderr dotyard link --dry-run
+  assert_exit_code 0
+  assert_contains "$output" "(2 required, 2 other tools)"
+  # The summary has it with the tools that would be set up.
+  assert_contains "$output" "glow (1.0)"
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+}
+
+@test "an old config.yml isn't taken over while a manifest has a mistake in it" {
+  create_old_config_with_packages
+  echo "this is a mistake" >>"$FAKE_MACHINE/program/manifests/glow.conf"
+  run --separate-stderr dotyard link
+  assert_exit_code 1
+  assert_contains "$stderr" "manifests/glow.conf"
+  assert_nothing_at "$DOTYARD_CONFIG_FILE"
+}
+
 @test "lines of an old config.yml that dotyard doesn't understand are named" {
   create_old_dotyard_config
   cat >"$OLD_DOTYARD_CONFIG" <<'EOF'
