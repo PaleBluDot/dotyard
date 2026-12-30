@@ -1,0 +1,6 @@
+# fish, the shell.
+# Only config.fish: fish writes its own files next to it.
+version: 1
+platforms: [linux, mac]
+links:
+  config.fish: $HOME/.config/fish/config.fish

@@ -1,0 +1,3 @@
+# Ghostty, a terminal.
+version: 1
+platforms: [arch, mac]

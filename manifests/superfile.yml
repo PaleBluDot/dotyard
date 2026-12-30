@@ -1,0 +1,8 @@
+# superfile, a file manager in the terminal.
+# Debian and Fedora: hooks/superfile.sh installs it.
+version: 1
+package:
+  pacman: superfile
+  brew: superfile
+  winget: yorukot.superfile
+command: spf

@@ -1,0 +1,8 @@
+# nano, a text editor.
+version: 1
+package:
+  pacman: nano
+  apt: nano
+  dnf: nano
+  brew: nano
+  winget: GNU.Nano

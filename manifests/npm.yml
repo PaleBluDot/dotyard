@@ -1,0 +1,8 @@
+# npm, the Node.js package manager.
+version: 1
+package:
+  pacman: npm
+  apt: npm
+  dnf: nodejs   # brings npm
+  brew: node
+  winget: OpenJS.NodeJS
