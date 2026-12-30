@@ -179,18 +179,32 @@ find_value_mistake() {
   esac
 }
 
-# Looks for something in LINE_VALUE that can't be the name of a package. A name
-# that starts with a dash would be read as an option by the package manager.
+# Looks for something in LINE_VALUE that can't be the name of a package for the
+# package manager in LINE_KEY. Without this check, a name could be an option (a
+# dash in front), a web address, a file or a group of packages. And
+# "apt install htop-" removes htop.
 # Sets: LINE_MISTAKE, when there is one.
 find_package_name_mistake() {
-  # In a variable, because Bash versions disagree on quotes after =~. The / and
-  # the : are for names such as my-tap/tools/fd and npm:prettier.
-  local name_pattern='^[A-Za-z0-9@][A-Za-z0-9@._+:/-]*$' package
+  local first_characters='A-Za-z0-9' package name_pattern
+  # The : is for names such as libc6:i386. The dash has to be the last one, or it
+  # would mean a range.
+  local other_characters='A-Za-z0-9._+:-'
   local -a packages
+  case "$LINE_KEY" in
+    # The / is for my-tap/tools/fd, and the @ for python@3.12.
+    brew | scoop | mise) other_characters='A-Za-z0-9@/._+:-' ;;
+    # npm also has names such as @vue/cli.
+    npm)
+      first_characters='A-Za-z0-9@'
+      other_characters='A-Za-z0-9@/._+:-'
+      ;;
+  esac
+  # In a variable, because Bash versions disagree on quotes after =~.
+  name_pattern="^[$first_characters][$other_characters]*\$"
   # read splits the names without filling in a * with file names.
   read -r -a packages <<<"$LINE_VALUE"
   for package in "${packages[@]}"; do
-    if [[ ! $package =~ $name_pattern ]]; then
+    if [[ ! $package =~ $name_pattern || $package == *- || $package == *://* ]]; then
       LINE_MISTAKE="\"$package\" can't be the name of a package; put only names there, with spaces between"
       return 0
     fi

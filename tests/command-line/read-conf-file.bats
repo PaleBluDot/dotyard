@@ -243,6 +243,38 @@ EOF
 6||tool||gui|true' "$output"
 }
 
+@test "conf file: which names a package can have depends on the package manager" {
+  # Checks one line of [[packages]]. Argument 1: the package manager. Argument 2:
+  # the name.
+  assert_name_accepted() {
+    printf '%s\n' '[[packages]]' "$1 = $2" >"$CONF_FILE"
+    read_test_file settings
+    assert_exit_code 0
+  }
+  assert_name_refused() {
+    printf '%s\n' '[[packages]]' "$1 = $2" >"$CONF_FILE"
+    assert_mistakes settings "2: \"$2\" can't be the name of a package; put only names there, with spaces between"
+  }
+
+  local manager
+  for manager in pacman yay paru apt dnf winget choco cargo; do
+    assert_name_accepted "$manager" "g++"
+    assert_name_refused "$manager" "htop-"
+    assert_name_refused "$manager" "@development"
+    assert_name_refused "$manager" "folder/htop"
+    assert_name_refused "$manager" "https://example.com/htop"
+  done
+  for manager in brew scoop npm; do
+    assert_name_accepted "$manager" "folder/htop"
+    assert_name_refused "$manager" "htop-"
+    assert_name_refused "$manager" "https://example.com/htop"
+  done
+  assert_name_accepted apt "libc6:i386"
+  assert_name_accepted brew "python@3.12"
+  assert_name_accepted npm "@vue/cli"
+  assert_name_refused brew "@vue/cli"
+}
+
 # ─── Changing a file ────────────────────────────────────────────────────
 
 @test "conf file: changing one value keeps every other line" {
