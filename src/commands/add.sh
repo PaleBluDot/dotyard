@@ -183,10 +183,8 @@ move_config_aside() {
 # Links the new tool, and sets ADD_RESULT.
 #   $1: the tool
 link_added_tool() {
-  # Read manifest.yml again, now that the tool is in it.
-  MANIFEST_LOADED=false
-  MANIFEST_TOOL_NAMES=""
-  load_manifest
+  # Now that the tool is in manifest.yml.
+  reload_manifest
   SOMETHING_CHANGED=false
   if set_up_tool "$1" tools; then
     ADD_RESULT=added

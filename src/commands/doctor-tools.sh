@@ -29,24 +29,24 @@ list_manifest_problems() {
 check_one_tool_quickly() {
   local tool="$1" package hook_note="" source destination
   local problem_count=0 link_count=0
-  if ! tool_is_used_here "$tool"; then
-    log debug "$tool: not used on ${PLATFORM:-this platform}"
-    return 0
-  fi
-  package="$(print_tool_package "$tool")"
-  if tool_has_hook "$tool"; then
-    set_tool_hook "$tool"
+  # First, also for a hook that isn't for this platform: a wrong name in its
+  # platforms line can be the reason that the tool isn't used here.
+  set_tool_hook "$tool"
+  if [[ -n $HOOK_PATH ]]; then
     hook_note=" hook=$(shorten_home_path "$HOOK_PATH")"
-  fi
-  log debug "$tool: package=${package:-<none>} command=$(print_tool_command "$tool")$hook_note"
-
-  if tool_has_hook "$tool"; then
     check_hook_contents "$HOOK_PATH"
     if [[ -n $HOOK_PROBLEM ]]; then
       log error "$tool: hook $(shorten_home_path "$HOOK_PATH"): $HOOK_PROBLEM"
       problem_count=$((problem_count + 1))
     fi
   fi
+  if ! tool_is_used_here "$tool"; then
+    log debug "$tool: not used on ${PLATFORM:-this platform}"
+    return "$problem_count"
+  fi
+  package="$(print_tool_package "$tool")"
+  log debug "$tool: package=${package:-<none>} command=$(print_tool_command "$tool")$hook_note"
+
   while IFS=$'\t' read -r source destination; do
     link_count=$((link_count + 1))
     log debug "$tool: link config/${source:-?} -> $(shown_destination_path "${destination:-?}")"

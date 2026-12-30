@@ -164,7 +164,7 @@ load_manifest() {
 }
 
 # Forgets everything about the tools and reads it again. For update, when the
-# new commits may have changed the files.
+# new commits may have changed the files, and for add, which changes manifest.yml.
 reload_manifest() {
   local variable_name
   # compgen -v prints the names of all variables that start with this.
