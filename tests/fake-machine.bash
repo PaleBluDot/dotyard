@@ -104,6 +104,8 @@ create_fake_machine() {
     ln -s "$TESTS_FOLDER/fake-commands/package-manager" "$FAKE_MACHINE/commands/$command_name"
   done
   ln -s "$TESTS_FOLDER/fake-commands/sudo" "$FAKE_MACHINE/commands/sudo"
+  # Without a release from fake-release.bash, dotyard has no release yet.
+  ln -s "$TESTS_FOLDER/fake-commands/curl-for-dotyard-releases" "$FAKE_MACHINE/commands/curl"
 
   copy_dotyard_to_test "$FAKE_MACHINE/program"
   create_dotfiles_repo "$DOTFILES_REPO"

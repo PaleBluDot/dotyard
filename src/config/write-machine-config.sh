@@ -37,6 +37,7 @@ ${1:-  # theme: starburst}
   # shell: zsh          # this machine's login shell: zsh, bash or fish (asked on the first run)
   # log_file: ~/.local/state/dotyard/dotyard.log
   # backup_suffix: .bak
+  # check_for_updates: false   # don't say when there is a new dotyard
 
 # Required here: unlink and the interactive screen never remove these
 # (unlink --force does, and takes the tool off this list).

@@ -30,14 +30,18 @@ add_command_folder_to_path() {
 }
 
 # Shows the version and stops the run when --version is on the command line.
-# Nothing is read or written for it, not even the log.
+# Nothing is written for it, not even the log. After self-update, --version says
+# which version to install, so then this does nothing.
 #   $@: the command line
 show_version_if_asked() {
   local argument
   for argument in "$@"; do
+    if [[ $argument == self-update ]]; then
+      return 0
+    fi
     if [[ $argument == --version ]]; then
       find_dotfiles_repo
-      echo "dotyard $(print_dotfiles_version)"
+      echo "dotyard $(print_dotyard_version)"
       exit 0
     fi
   done
@@ -48,7 +52,7 @@ show_version_if_asked() {
 #   $1: the command
 check_command_exists() {
   case "$1" in
-    interactive | link | unlink | update | wipe | status | doctor | help | add | remove | list) ;;
+    interactive | link | unlink | update | self-update | wipe | status | doctor | help | add | remove | list) ;;
     install | uninstall)
       log error "'$1' is gone: use 'dotyard link' (installs and links) or 'dotyard unlink' (removes and unlinks)"
       exit 2
@@ -119,6 +123,13 @@ main() {
   # From "curl ... | bash": install dotyard and stop.
   if [[ $RUNNING_FROM_FILE != true ]]; then
     install_dotyard
+    exit 0
+  fi
+  # self-update has nothing to do with the tools, so it doesn't read or write
+  # their settings. It also has to work when those are broken.
+  if [[ $COMMAND_NAME == self-update ]]; then
+    warn_unused_flags self-update
+    cmd_self_update "$@"
     exit 0
   fi
   prepare_command "$COMMAND_NAME"

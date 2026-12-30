@@ -10,23 +10,34 @@ configs into place, from a dotfiles repo you own.
 
 ## Install
 
-Linux and macOS. dotyard runs from a clone of this repo, until there are releases
-to download:
+Linux and macOS, once there is a release:
 
 ```bash
-git clone https://github.com/PaleBluDot/dotyard.git ~/.local/share/dotyard
-mkdir -p ~/.local/bin
-ln -s ~/.local/share/dotyard/dotyard ~/.local/bin/dotyard
+curl -fsSL https://github.com/PaleBluDot/dotyard/releases/latest/download/dotyard | bash
 ```
 
-`~/.local/bin` has to be on your `PATH`. To update dotyard later:
+This downloads the latest release, checks its checksum, puts it in
+`~/.local/share/dotyard` and links the command `~/.local/bin/dotyard`. It needs
+`curl` and `tar`. `~/.local/bin` has to be on your `PATH`; the installer tells you
+how if it isn't. It also replaces an older install that is a git clone, unless
+you changed something in there.
+
+**While this repo is private**, that link gives a 404. Log in with the
+[GitHub CLI](https://cli.github.com) (`gh auth login`), then run:
 
 ```bash
-git -C ~/.local/share/dotyard pull --ff-only
+gh release download --repo PaleBluDot/dotyard --pattern dotyard --output - | bash
 ```
 
-**While this repo is private**, log in with the
-[GitHub CLI](https://cli.github.com) and run `gh auth setup-git` first.
+To update dotyard later:
+
+```bash
+dotyard self-update            # --check only says whether there is a newer one
+```
+
+`dotyard update` is for your dotfiles repo, but it mentions a new dotyard at most
+once a day. To turn that off, set `check_for_updates` to `false` in your settings
+file (see [Files](#files)).
 
 ### Windows
 
@@ -72,6 +83,7 @@ dotyard unlink [tool…]   remove tools and their links
 dotyard add <tool…>      copy a config from ~/.config into your dotfiles repo
 dotyard remove <tool…>   take a tool out of your dotfiles repo
 dotyard update           bring this machine up to date with your dotfiles repo
+dotyard self-update      update dotyard itself
 dotyard status [tool]    what's installed and linked
 dotyard doctor [tool]    check the setup and fix what it can
 dotyard list <what>      list aliases, functions or tools

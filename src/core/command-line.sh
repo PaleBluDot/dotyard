@@ -12,13 +12,25 @@ COMMAND_ARGUMENTS=()
 #   $@: the command line
 read_command_line() {
   local argument
-  for argument in "$@"; do
+  while [[ $# -gt 0 ]]; do
+    argument="$1"
+    shift
     case "$argument" in
       --dry-run) DRY_RUN=true ;;
       --force) FORCE=true ;;
       --verbose) VERBOSE=true ;;
       --no-color) NO_COLOR_FLAG=true ;;
       --required) REQUIRED_FLAG=true ;;
+      --check) CHECK_ONLY=true ;;
+      --version)
+        # Only for self-update: main has already answered any other --version.
+        if [[ ! ${1:-} =~ $RELEASE_VERSION_PATTERN ]]; then
+          log error "--version needs a version like 1.2.3 (see: dotyard help self-update)"
+          exit 2
+        fi
+        WANTED_VERSION="$1"
+        shift
+        ;;
       -[!-]*) read_short_flags "$argument" ;;
       -*)
         log error "unknown flag: $argument (see: dotyard help)"
@@ -54,7 +66,7 @@ read_short_flags() {
 warn_unused_flags() {
   local command_name="$1"
   case "$command_name" in
-    link | unlink | update | wipe | doctor | interactive | add | remove) ;;
+    link | unlink | update | self-update | wipe | doctor | interactive | add | remove) ;;
     *)
       if [[ $DRY_RUN == true ]]; then
         log warn "--dry-run has no effect on '$command_name'"
@@ -71,5 +83,8 @@ warn_unused_flags() {
   esac
   if [[ $REQUIRED_FLAG == true && $command_name != link ]]; then
     log warn "--required has no effect on '$command_name' (only link)"
+  fi
+  if [[ $CHECK_ONLY == true && $command_name != self-update ]]; then
+    log warn "--check has no effect on '$command_name' (only self-update)"
   fi
 }
