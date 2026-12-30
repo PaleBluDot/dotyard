@@ -221,11 +221,7 @@ clone_dotfiles_repo() {
   log info "cloning $address into $(shorten_home_path "$INIT_FOLDER")"
   # gh uses the login that the user has there, so a private repo works too.
   if is_github_repo_name "$address" && gh auth token >/dev/null 2>&1; then
-    # gh starts git itself, so the two most important settings of safe_git go along in
-    # the environment. git before 2.31 doesn't read them there.
-    if GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null \
-      GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1="" \
-      run_cmd gh repo clone "$address" "$INIT_FOLDER"; then
+    if run_cmd safe_gh repo clone "$address" "$INIT_FOLDER"; then
       return 0
     fi
   else

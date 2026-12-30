@@ -176,7 +176,8 @@ make_pretend_git_clone() {
 #!/bin/bash
 if [[ " \$* " == *" clone "* ]]; then
   # The parent is the subshell that runs safe_git, and the parent of that is dotyard.
-  dotyard_process="\$(cut -d ' ' -f 4 "/proc/\$PPID/stat")"
+  # The ps of Alpine can't look up one process, but Linux has it in /proc too.
+  dotyard_process="\$({ ps -o ppid= -p "\$PPID" 2>/dev/null || cut -d ' ' -f 4 "/proc/\$PPID/stat"; } | tr -d ' ')"
   $1
 fi
 exec "$(command -v git)" "\$@"
@@ -185,11 +186,12 @@ EOF
 }
 
 @test "Ctrl-C while cloning removes the new empty folder, and init works again" {
-  skip_on_macos
   make_pretend_git_clone 'kill -s INT "$dotyard_process"; exit 128'
   run --separate-stderr dotyard init "$DOTFILES_REPO"
   assert_exit_code 130
   assert_contains "$stderr" "stopped by Ctrl-C"
+  # A command that the user can copy, not dotyard's own safe_git.
+  assert_contains "$stderr" "the last command was stopped: git clone -- $DOTFILES_REPO"
   assert_nothing_at "$FAKE_HOME/dotfiles"
 
   # An empty folder that was there before stays.
@@ -205,7 +207,6 @@ EOF
 }
 
 @test "Ctrl-C while cloning never removes a folder with something in it" {
-  skip_on_macos
   make_pretend_git_clone 'echo "half" >"${@: -1}/file"; kill -s INT "$dotyard_process"; exit 128'
   run --separate-stderr dotyard init "$DOTFILES_REPO"
   assert_exit_code 130
