@@ -95,7 +95,8 @@ replaced after you say y. The file from before dotyard is kept in
 A file with op:// references (e.g. ~/.ssh/config) is filled in from
 1Password, only again when its source in the repo changed; --force fills
 it in again anyway (for values changed in 1Password). A file of your own
-in its place is backed up first, after asking.
+in its place is backed up first, after asking. With --force there is no
+question and no backup.
 
 With no tool named, shell: in config.yml (zsh, bash or fish) is linked
 and required, and made the login shell with chsh when it isn't yet.

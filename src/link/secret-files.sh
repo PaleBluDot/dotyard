@@ -49,18 +49,22 @@ check_secret_file_can_be_written() {
   fi
 }
 
-# Backs up a real file of the user that is in the way, after asking, as link does
-# for every other config. A file that dotyard filled in, or an old link, needs no
-# backup.
+# Backs up a real file of the user that is in the way, or removes the user's own
+# link, after asking, as link does for every other config. A file that dotyard
+# filled in, or an old link to the source in the repo, is replaced without asking.
 #   $1: the tool
-#   $2: the destination, a path in the home folder
-# Exit code: 1 when the user's file was left alone.
+#   $2: the full path of the source
+#   $3: the destination, a path in the home folder
+# Exit code: 1 when the user's file or link was left alone.
 clear_the_way_for_secret_file() {
-  local destination_path="$HOME/$2"
-  if [[ ! -f $destination_path || -L $destination_path ]] || file_is_filled_in_by_dotyard "$destination_path"; then
-    return 0
+  local tool="$1" source_path="$2" destination_path="$HOME/$3"
+  if [[ -L $destination_path ]]; then
+    if ! link_points_to "$destination_path" "$source_path"; then
+      clear_away_other_link "$tool" "$3" || return 1
+    fi
+  elif [[ -f $destination_path ]] && ! file_is_filled_in_by_dotyard "$destination_path"; then
+    clear_away_file "$tool" "$3" || return 1
   fi
-  clear_away_file "$1" "$2"
 }
 
 # Writes the filled-in file: a header, then the content. It is written next to
@@ -105,13 +109,13 @@ create_file_with_secrets() {
   fi
   source_checksum="$(calculate_sha256 <"$source_path")"
   if [[ $FORCE != true ]] && filled_file_has_source "$destination_path" "$source_checksum"; then
-    log success "$tool: already up to date: $shown_destination (source unchanged; --force fills it in from 1Password again)"
+    log unchanged "$tool: already up to date: $shown_destination (source unchanged; --force fills it in from 1Password again)"
     return 0
   fi
   check_secret_file_can_be_written "$tool" "$3" || return 1
   SOMETHING_CHANGED=true
   if [[ $DRY_RUN == true ]]; then
-    clear_the_way_for_secret_file "$tool" "$3" || return 1
+    clear_the_way_for_secret_file "$tool" "$source_path" "$3" || return 1
     log info "dry run, would fill $shown_destination from $shown_source with op inject (owner-only)"
     return 0
   fi
@@ -134,17 +138,17 @@ create_file_with_secrets() {
   fi
   chmod 600 "$content_file"
 
-  # --force, but the values in 1Password are still the same.
+  # --force, but the values in 1Password are still the same. Compared as text,
+  # because small systems don't have cmp.
   if filled_file_has_source "$destination_path" "$source_checksum" &&
-    [[ $(tail -n "+$((GENERATED_HEADER_LINES + 1))" "$destination_path" | calculate_sha256) == "$(calculate_sha256 <"$content_file")" ]]; then
-    # Compared by checksum, because small systems don't have cmp.
+    [[ $(tail -n "+$((GENERATED_HEADER_LINES + 1))" "$destination_path") == "$(<"$content_file")" ]]; then
     rm -f "$content_file"
     SOMETHING_CHANGED=false
-    log success "$tool: already up to date: $shown_destination (filled in from 1Password)"
+    log unchanged "$tool: already up to date: $shown_destination (filled in from 1Password)"
     return 0
   fi
   # Only now, so that the user's file stays when op can't fill in the new one.
-  if ! clear_the_way_for_secret_file "$tool" "$3"; then
+  if ! clear_the_way_for_secret_file "$tool" "$source_path" "$3"; then
     rm -f "$content_file"
     return 1
   fi

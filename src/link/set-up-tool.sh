@@ -23,7 +23,8 @@ set_up_tool() {
   move_tool_to_config_list "$tool" "$config_list"
 }
 
-# Checks that a tool may be removed: a required tool only with --force.
+# Checks that a tool may be removed: a required tool may not. With --force the
+# check always passes.
 #   $1: the tool
 #   $2: the command that removes it, for the message: unlink or remove
 # Exit code: 1 when it may not, after saying why.

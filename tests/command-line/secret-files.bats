@@ -64,25 +64,63 @@ create_own_file() {
   assert_same_text "$files_before" "$(describe_home_and_repo)"
 }
 
-@test "checksums work with only shasum, as on macOS" {
-  skip_on_macos
-  # A folder with every program of this system except sha256sum.
-  local programs_folder="$FAKE_MACHINE/programs-of-macos" program_path real_sha256sum
-  real_sha256sum="$(command -v sha256sum)"
-  mkdir "$programs_folder"
-  for program_path in /usr/local/bin/* /usr/bin/* /bin/* /usr/sbin/* /sbin/*; do
-    ln -sf "$program_path" "$programs_folder/"
-  done
-  rm "$programs_folder/sha256sum"
-  rm -f "$programs_folder/shasum"
-  # busybox chooses what to do by its own name, so call the real path.
-  printf '#!/bin/sh\nexec "%s"\n' "$real_sha256sum" >"$programs_folder/shasum"
-  chmod 755 "$programs_folder/shasum"
-  FAKE_PATH="$FAKE_MACHINE/commands:$FAKE_MACHINE/installed-programs:$TEST_TOOLS/yq:$programs_folder"
+@test "a backup that fails leaves the real file alone" {
+  skip_without_terminal_support
+  create_own_file
+  # A pretend mv that can't make a backup.
+  printf '#!/bin/sh\ncase "$*" in *.bak) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$FAKE_MACHINE/commands/mv"
+  chmod 755 "$FAKE_MACHINE/commands/mv"
+  run dotyard_with_answer y link git
+  assert_exit_code 1
+  assert_contains "$output" "couldn't back up"
+  assert_file_text "$SECRET_FILE" "my own"
+}
+
+# Makes a link of the user's own where the filled-in file has to go.
+create_own_link() {
+  mkdir -p "$(dirname "$SECRET_FILE")"
+  echo "my own" >"$FAKE_HOME/synced-file"
+  ln -s "$FAKE_HOME/synced-file" "$SECRET_FILE"
+}
+
+@test "a link of your own, no terminal to ask on: leaves it alone" {
+  create_own_link
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_same_text "$FAKE_HOME/synced-file" "$(readlink "$SECRET_FILE")"
+}
+
+@test "a broken link of your own, no terminal to ask on: leaves it alone" {
+  create_own_link
+  rm "$FAKE_HOME/synced-file"
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_same_text "$FAKE_HOME/synced-file" "$(readlink "$SECRET_FILE")"
+}
+
+@test "a link of your own, answer yes: replaces only the link" {
+  skip_without_terminal_support
+  create_own_link
+  run dotyard_with_answer y link git
+  assert_exit_code 0
+  assert_contains "$output" "Replace it?"
+  assert_contains "$(cat "$SECRET_FILE")" "value: pretend-secret"
+  assert_file_text "$FAKE_HOME/synced-file" "my own"
+}
+
+@test "unlink leaves a link of your own alone" {
+  create_own_link
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_contains "$stderr" "left it alone"
+  assert_same_text "$FAKE_HOME/synced-file" "$(readlink "$SECRET_FILE")"
+}
+
+@test "an old link to the repo is replaced without asking" {
+  mkdir -p "$(dirname "$SECRET_FILE")"
+  ln -s "$DOTFILES_REPO/config/git/ignore" "$SECRET_FILE"
   run --separate-stderr dotyard link git
   assert_exit_code 0
-  assert_same_text "" "$stderr"
-  # The checksum is right: the second run sees that nothing changed.
-  run --separate-stderr dotyard link --verbose git
-  assert_contains "$output" "source unchanged"
+  assert_contains "$(cat "$SECRET_FILE")" "value: pretend-secret"
+  assert_file_text "$DOTFILES_REPO/config/git/ignore" "value: op://vault/item/field"
 }

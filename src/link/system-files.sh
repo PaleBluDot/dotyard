@@ -24,7 +24,7 @@ install_system_file() {
 
   case "$state" in
     copied)
-      log success "$tool: already in place: $destination_path (root-owned copy)"
+      log unchanged "$tool: already in place: $destination_path (root-owned copy)"
       # It can still be turned off.
       enable_systemd_unit "$tool" "$source" "$destination_path"
       return 0
@@ -35,7 +35,7 @@ install_system_file() {
       ;;
     differs)
       ask_to_replace_system_file "$tool" "$destination_path" || return 1
-      back_up_system_file "$destination_path"
+      back_up_system_file "$tool" "$destination_path" || return 1
       ;;
   esac
   copy_system_file "$tool" "$source" "$destination_path"
@@ -51,14 +51,14 @@ ask_to_replace_system_file() {
   if [[ $FORCE == true ]]; then
     return 0
   fi
-  if [[ $DRY_RUN == true ]]; then
-    log info "dry run, would ask: $destination_path differs from the repo. Replace it?"
-    return 0
-  fi
   # back_up_system_file never replaces an older backup, so say what is lost.
   backup_note="the old one is kept in $SYSTEM_BACKUP_DIR"
   if system_file_has_backup "$destination_path"; then
     backup_note="without a backup: $SYSTEM_BACKUP_DIR keeps the file from before dotyard"
+  fi
+  if [[ $DRY_RUN == true ]]; then
+    log info "dry run, would ask: $destination_path differs from the repo. Replace it ($backup_note)?"
+    return 0
   fi
   if ! ask_yes_or_no "$tool: $destination_path differs from the repo. Replace it ($backup_note)?"; then
     log warn "$tool: left $destination_path alone"
@@ -75,12 +75,25 @@ system_file_has_backup() {
 
 # Copies a system file to the backup folder. An older backup stays: that is the
 # file from before dotyard.
-#   $1: the full path of the file
+#   $1: the tool
+#   $2: the full path of the file
+# Exit code: 1 when there is no backup afterwards. The file must then stay.
 back_up_system_file() {
-  local destination_path="$1"
-  if ! system_file_has_backup "$destination_path"; then
-    run_cmd_as_root mkdir -p "$(dirname "$SYSTEM_BACKUP_DIR$destination_path")"
-    run_cmd_as_root cp -P "$destination_path" "$SYSTEM_BACKUP_DIR$destination_path"
+  local tool="$1" destination_path="$2" backup_path="$SYSTEM_BACKUP_DIR$2"
+  if system_file_has_backup "$destination_path"; then
+    return 0
+  fi
+  if ! run_cmd_as_root mkdir -p "$(dirname "$backup_path")"; then
+    log error "$tool: couldn't make the backup folder for $destination_path; left the file alone"
+    return 1
+  fi
+  # -p keeps the owner and permissions, for when unlink puts the file back. -P
+  # copies a link as a link.
+  if ! run_cmd_as_root cp -pP "$destination_path" "$backup_path"; then
+    # Half a backup would count as a good one in the next run.
+    run_cmd_as_root rm -f "$backup_path" || true
+    log error "$tool: couldn't back up $destination_path; left it alone"
+    return 1
   fi
 }
 
