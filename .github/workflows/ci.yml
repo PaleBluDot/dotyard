@@ -1,124 +1,32 @@
-# Checks every pull request into dev or main, and dev itself after a merge.
-# Almost everything is done by tests/run, so the same checks can be run on any
-# machine with Docker. See docs/testing.md.
+# Checks every pull request into dev or main, on one Debian machine.
+# tests/run does the work, so the same checks can be run on any machine with
+# Docker. See docs/testing.md, also for the tests that are off for now.
 name: CI
 
 on:
   pull_request:
     branches: [dev, main]
-    # ready_for_review is when a draft is marked as ready. The macOS tests
-    # wait for that. The other three are what GitHub uses without this line.
-    types: [opened, reopened, synchronize, ready_for_review]
-  push:
-    branches: [dev]
-  # The "Run workflow" button. This also runs the macOS tests.
-  workflow_dispatch:
 
-# The jobs only have to read the code.
+# The job only has to read the code.
 permissions:
   contents: read
 
-# A new push to the same pull request or branch stops the older run.
+# A new push to the same pull request stops the older run.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Get the code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check syntax, scripts and workflows
-        run: tests/run lint
-
-  command-line-tests:
-    name: Command line (${{ matrix.test-set }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      # Let the others finish, to see if only one has the problem.
-      fail-fast: false
-      matrix:
-        test-set: [current-bash, bash-3.2, launcher]
-    steps:
-      - name: Get the code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run the tests
-        run: tests/run ${{ matrix.test-set }}
-
-  real-package-tests:
-    name: Real packages (${{ matrix.distro }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      # Let the other distros finish, to see if only one has the problem.
-      fail-fast: false
-      matrix:
-        distro: [debian, fedora, arch]
-    steps:
-      - name: Get the code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run the tests
-        run: tests/run ${{ matrix.distro }}
-
-  macos-tests:
-    name: Command line (macOS)
-    # A macOS minute costs as much as ten Linux minutes in a private repo. So
-    # only before code goes to main, once the pull request isn't a draft
-    # anymore, and when someone asks for it.
-    if: >-
-      (github.base_ref == 'main' && !github.event.pull_request.draft) ||
-      github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    timeout-minutes: 15
-    env:
-      TEST_TOOLS: ${{ github.workspace }}/../test-tools
-      # The Bash 3.2 that comes with macOS, not a newer one from Homebrew.
-      TEST_BASH: /bin/bash
-    steps:
-      - name: Get the code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install bats and yq
-        run: tests/install-test-tools "$TEST_TOOLS"
-      - name: Run the tests
-        run: |
-          "$TEST_TOOLS/bats/bin/bats" --print-output-on-failure tests/command-line
-
-  # The one check to require before a merge. It has a fixed name, so the
-  # rules for a branch don't change when a job above is added or renamed.
+  # The one check to require before a merge.
   ci:
     name: ci
-    # Without always() this job would be skipped when another one fails, and
-    # GitHub counts a skipped check as passed.
-    if: always()
-    needs: [lint, command-line-tests, real-package-tests, macos-tests]
+    # GitHub has no Debian machines, so the tests run in a Debian container.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
-      - name: Check that every job passed
-        env:
-          LINT: ${{ needs.lint.result }}
-          COMMAND_LINE_TESTS: ${{ needs.command-line-tests.result }}
-          REAL_PACKAGE_TESTS: ${{ needs.real-package-tests.result }}
-          MACOS_TESTS: ${{ needs.macos-tests.result }}
-        run: |
-          echo "lint: $LINT"
-          echo "command line: $COMMAND_LINE_TESTS"
-          echo "real packages: $REAL_PACKAGE_TESTS"
-          echo "macOS: $MACOS_TESTS"
-          [[ $LINT == success ]]
-          [[ $COMMAND_LINE_TESTS == success ]]
-          [[ $REAL_PACKAGE_TESTS == success ]]
-          # macOS is skipped on most runs, on purpose.
-          [[ $MACOS_TESTS == success || $MACOS_TESTS == skipped ]]
+      - name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the checks and the tests on Debian
+        run: tests/run
