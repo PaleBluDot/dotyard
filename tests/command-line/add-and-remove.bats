@@ -316,19 +316,31 @@ exec /bin/cp "$@"'
   run --separate-stderr dotyard add bat
   assert_exit_code 130
   assert_file_text "$FAKE_HOME/.config/bat/config" "--style=plain"
-  assert_nothing_at "$DOTFILES_REPO/config/bat"
+  assert_repo_unchanged
+  # Nothing is in the way of a second try.
+  rm "$FAKE_MACHINE/commands/cp"
+  run --separate-stderr dotyard add bat
+  assert_exit_code 0
+  assert_file_text "$DOTFILES_REPO/config/bat/config" "--style=plain"
 }
 
-@test "Ctrl-C while add links loses nothing" {
-  local older_text
-  older_text="$(cat "$DOTFILES_REPO/config/fd/ignore")"
+@test "Ctrl-C while add --force links puts everything back" {
   create_fd_config
   replace_command ln 'exit 130'
   run --separate-stderr dotyard add --force fd
   assert_exit_code 130
-  assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own"
-  # In the repo or next to the config: one of the two has it.
-  assert_contains "$(cat "$DOTFILES_REPO/config/fd/ignore" "$FAKE_HOME/.config/fd.repo.bak/ignore" 2>/dev/null)" "$older_text"
+  assert_fd_was_not_added
+  assert_nothing_at "$FAKE_HOME/.config/fd.repo.bak"
+}
+
+@test "Ctrl-C when add has just made the link says where the config is" {
+  create_fd_config
+  replace_command ln '/bin/ln "$@"; exit 130'
+  run --separate-stderr dotyard add --force fd
+  assert_exit_code 130
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
+  assert_contains "$output$stderr" "~/.config/fd is a link now; what was there is at ~/.config/fd.bak"
+  assert_not_contains "$stderr" "couldn't put"
 }
 
 @test "add shows the lines for dotyard.conf when it can't write them, and finishes later" {

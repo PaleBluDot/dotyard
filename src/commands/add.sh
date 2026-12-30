@@ -114,10 +114,7 @@ add_one_tool() {
   if ! copy_config_into_repo "$tool" "$config_path" "$repo_path" ||
     ! move_aside "$tool" "$config_path" "$config_path$BACKUP_SUFFIX" ||
     ! create_symlink "$tool" "$repo_path" ".config/$tool"; then
-    # Ctrl-C must not stop this halfway. The last line ends that again.
-    trap '' INT TERM HUP PIPE
-    undo_copy_into_repo || true
-    put_back_what_was_moved || true
+    undo_unfinished_replacement
     # When the config couldn't go back, a message has said where it is.
     if [[ -e $config_path || -L $config_path ]]; then
       log error "$tool: not added; your config $(shorten_home_path "$config_path") is untouched"
@@ -125,6 +122,7 @@ add_one_tool() {
     return 0
   fi
   TOOL_TO_UNDO=""
+  forget_what_was_moved
   log warn "$tool: backed up $(shorten_home_path "$config_path") to $(shorten_home_path "$config_path$BACKUP_SUFFIX")"
   finish_added_tool "$tool"
 }
@@ -239,9 +237,9 @@ copy_config_into_repo() {
 # dotyard. The config itself is still in ~/.config, in its place or as a backup. Does
 # nothing when nothing was copied. When rm fails, it says itself what is left.
 #
-# The caller has to ignore signals first. A signal can come between any two steps, so
-# this looks at what is on the disk and not at which step was the last. It doesn't use
-# run_cmd, which would stop the run again after Ctrl-C.
+# Only undo_unfinished_replacement calls this, with signals ignored. A signal can come
+# between any two steps, so this looks at what is on the disk and not at which step was
+# the last. It doesn't use run_cmd, which would stop the run again after Ctrl-C.
 undo_copy_into_repo() {
   local tool="$TOOL_TO_UNDO" repo_path="$DOTYARD_REPO/config/$TOOL_TO_UNDO"
   TOOL_TO_UNDO=""

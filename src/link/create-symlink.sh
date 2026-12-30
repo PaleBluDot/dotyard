@@ -143,14 +143,18 @@ print_temporary_place() {
 
 # Puts back what was moved aside, because the new link or file couldn't be made.
 # Does nothing when nothing was moved.
-# Exit code: 1 when it couldn't, after saying where it is.
+# Exit code: 1 when it isn't back, after saying where it is.
 put_back_what_was_moved() {
   local moved_from="$MOVED_FROM" moved_to="$MOVED_TO" is_back=true
   if [[ -n $moved_to && (-e $moved_to || -L $moved_to) ]]; then
     # Never replace something that is there by now. Not with run_cmd, which prints
     # something first: the file goes back before any message. A dry run never gets
     # here, because it moves nothing.
-    if [[ -e $moved_from || -L $moved_from ]] || ! mv "$moved_to" "$moved_from"; then
+    if [[ -L $moved_from && -e $moved_from ]]; then
+      # Ctrl-C came when the new link was just made.
+      log warn "$(shorten_home_path "$moved_from") is a link now; what was there is at $(shorten_home_path "$moved_to")"
+      is_back=false
+    elif [[ -e $moved_from || -L $moved_from ]] || ! mv "$moved_to" "$moved_from"; then
       log error "couldn't put $(shorten_home_path "$moved_from") back; what was there is now at $(shorten_home_path "$moved_to")"
       is_back=false
     else
@@ -170,10 +174,14 @@ delete_what_was_moved() {
   forget_what_was_moved
 }
 
-# Ends a replacement: a signal just stops dotyard again.
+# Ends a replacement: a signal just stops dotyard again. During dotyard add, a signal
+# also has to undo the copy in the repo. Then add calls this again when it is done.
 forget_what_was_moved() {
   MOVED_FROM=""
   MOVED_TO=""
+  if [[ -n $TOOL_TO_UNDO ]]; then
+    return 0
+  fi
   REPLACEMENT_IN_PROGRESS=false
   trap - INT TERM HUP PIPE
 }
@@ -197,8 +205,9 @@ undo_replacement_and_stop() {
   exit "$1"
 }
 
-# Puts back what was moved aside and deletes a half-made file with secrets. Does
-# nothing without an unfinished replacement.
+# Puts back what was moved aside, takes the copy that dotyard add made out of the repo
+# again, and deletes a half-made file with secrets. Does nothing without an unfinished
+# replacement.
 undo_unfinished_replacement() {
   if [[ $REPLACEMENT_IN_PROGRESS != true ]]; then
     return 0
@@ -206,6 +215,8 @@ undo_unfinished_replacement() {
   # A second Ctrl-C must not stop this halfway, and neither must a message that
   # nobody can read any more.
   trap '' INT TERM HUP PIPE
+  # || true: a message that can't be printed must not stop the rest.
+  undo_copy_into_repo || true
   # This only prints something when it fails.
   remove_new_secret_file || true
   put_back_what_was_moved || true
