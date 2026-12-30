@@ -1,7 +1,7 @@
 # The wipe command: undoes everything dotyard set up on this machine.
 #
 # It first shows what will go, and asks to type the name of the machine. The
-# dotfiles repo, dotyard.conf and the log stay.
+# dotfiles repo, the repos in [[repos]], dotyard.conf and the log stay.
 
 # What went wrong during the wipe, with commas between. Set by wipe_one_tool.
 WIPE_PROBLEMS=""
@@ -10,6 +10,7 @@ WIPE_PROBLEMS=""
 #   $@: the tools used on this platform
 show_wipe_preview() {
   local tool packages_of_tool required_tools="" packages_to_remove=""
+  local fonts_to_remove own_repo_folder
   for tool in "$@"; do
     if tool_is_required "$tool"; then
       required_tools="${required_tools:+$required_tools }$tool"
@@ -20,13 +21,22 @@ show_wipe_preview() {
       packages_to_remove="${packages_to_remove:+$packages_to_remove, }$tool ($packages_of_tool)"
     fi
   done
+  fonts_to_remove="$(list_remembered_fonts | paste -sd ',' -)"
   print_always ""
   print_always "Wipe: undo everything dotyard set up on this machine"
   print_always "  unlink:  all $# tools used on ${PLATFORM:-this platform} (links and system copies; backups go back)"
   print_always "  remove:  packages that dotyard installed: ${packages_to_remove:-none}"
+  if [[ -n $fonts_to_remove ]]; then
+    print_always "  remove:  fonts that dotyard installed: ${fonts_to_remove//,/, }"
+  fi
   print_always "  keep:    required packages: ${required_tools:-none}"
   print_always "  remove:  dotyard's own link: ~/.local/bin/dotyard"
   print_always "  keep:    $(shorten_home_path "$DOTYARD_CONFIG"), everything in the repo, the log"
+  while IFS= read -r own_repo_folder; do
+    if [[ -e $own_repo_folder ]]; then
+      print_always "  keep:    your own repo in $(shorten_home_path "$own_repo_folder")"
+    fi
+  done <<<"$(list_own_repo_folders)"
   print_always ""
 }
 
@@ -72,6 +82,19 @@ wipe_one_tool() {
   fi
 }
 
+# Removes the fonts that dotyard installed. What failed is added to WIPE_PROBLEMS.
+wipe_fonts() {
+  local font_name
+  local -a font_names=()
+  while IFS= read -r font_name; do
+    font_names+=("$font_name")
+  done < <(list_remembered_fonts)
+  remove_fonts ${font_names[@]+"${font_names[@]}"}
+  if [[ -n $FAILED_FONTS ]]; then
+    WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$FAILED_FONTS"
+  fi
+}
+
 # Removes the link of the dotyard command, when it is this dotyard's link.
 remove_dotyard_link() {
   if [[ $(print_link_state "$DOTYARD_FOLDER/dotyard" "$DOTYARD_COMMAND_LINK") != linked ]]; then
@@ -110,6 +133,7 @@ cmd_wipe() {
   for tool in ${tools_used_here[@]+"${tools_used_here[@]}"}; do
     wipe_one_tool "$tool"
   done
+  wipe_fonts
   remove_dotyard_link
 
   print_result ""

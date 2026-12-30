@@ -55,6 +55,8 @@ CONF_MANIFEST_SECTIONS+=" clone"
 # Every section that dotyard.conf has of its own.
 CONF_SETTINGS_SECTIONS="settings"
 CONF_SETTINGS_SECTIONS+=" packages"
+CONF_SETTINGS_SECTIONS+=" fonts"
+CONF_SETTINGS_SECTIONS+=" repos"
 CONF_SETTINGS_SECTIONS+=" required"
 CONF_SETTINGS_SECTIONS+=" tools"
 
@@ -246,7 +248,7 @@ check_conf_value() {
 # Prints one line for each section and each value, with CONF_SEPARATOR between
 # these six parts:
 #   line number, tool, section, platform, key, value
-# The tool is empty in a manifest and in settings, packages, required and tools.
+# The tool is empty in a manifest and in the sections that dotyard.conf has of its own.
 # The platform is empty for every platform. In required and tools, the key is
 # the tool's name and the value is empty. Key and value are both empty on the
 # line of the section itself, so an empty section can be seen too.
@@ -258,7 +260,9 @@ check_conf_value() {
 read_conf_file() {
   local path="$1" file_kind="$2"
   local line line_number=0 section_label="" section_is_known=true
-  local seen_keys=$'\n' mistake exit_code=0
+  local seen_keys=$'\n' seen_repo_folders=$'\n' mistake exit_code=0
+  # expand_home_folder sets this. Nothing outside this function should see that.
+  local FULL_PATH
   CONF_FILE_LINES=""
   if [[ ! -f $path || ! -r $path ]]; then
     echo "$path: can't be read" >&2
@@ -288,6 +292,14 @@ read_conf_file() {
         find_line_mistake "$section_label"
         if [[ -z $LINE_MISTAKE && $seen_keys == *$'\n'"$section_label $LINE_KEY"$'\n'* ]]; then
           LINE_MISTAKE="$LINE_KEY is in $section_label twice; keep one of them"
+        fi
+        # Two repos can't be in one folder.
+        if [[ -z $LINE_MISTAKE && $SECTION_NAME == repos ]]; then
+          expand_home_folder "$LINE_VALUE"
+          if [[ $seen_repo_folders == *$'\n'"$FULL_PATH"$'\n'* ]]; then
+            LINE_MISTAKE="$LINE_VALUE is in $section_label twice; give each repo its own folder"
+          fi
+          seen_repo_folders+="$FULL_PATH"$'\n'
         fi
         mistake="$LINE_MISTAKE"
         if [[ -z $mistake ]]; then

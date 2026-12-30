@@ -622,3 +622,41 @@ make_pretend_chsh() {
   assert_contains "$output" "Looking at your tools..."
   assert_in_summary "install" "11: fd, starship, tool1, tool2, tool3, tool4, tool5, tool6, tool7, tool8 and 1 more"
 }
+
+@test "the summary lists new secrets with their files, and its yes counts for them" {
+  ln -s "$TESTS_FOLDER/fake-commands/op" "$FAKE_MACHINE/commands/op"
+  echo "value: op://vault/item/field" >"$DOTFILES_REPO/config/git/ignore"
+  use_pretend_gum "git" "keep" "keep"
+  run dotyard_with_answer n
+  assert_exit_code 0
+  assert_contains "$output" "  get from your password manager:"
+  assert_contains "$output" "    op://vault/item/field -> ~/.config/git/ignore"
+  assert_nothing_at "$FAKE_MACHINE/op-calls"
+  assert_nothing_at "$FAKE_HOME/.local/state/dotyard/used-secrets"
+
+  printf '%s\n' "git" "keep" "keep" >"$FAKE_MACHINE/gum-answers"
+  run dotyard_with_answer y
+  assert_exit_code 0
+  assert_same_text 1 "$(grep -c "\[y/N\]" <<<"$output")"
+  assert_contains "$(cat "$FAKE_HOME/.config/git/ignore")" "pretend-secret"
+
+  # A new secret in a file that is there already is in the summary too.
+  echo "value: op://vault/item/other" >"$DOTFILES_REPO/config/git/ignore"
+  printf '%s\n' "git" "keep" "keep" >"$FAKE_MACHINE/gum-answers"
+  run dotyard_with_answer n
+  assert_contains "$output" "    op://vault/item/other -> ~/.config/git/ignore"
+  assert_not_contains "$output" "op://vault/item/field"
+}
+
+@test "the summary names a file that waits for the setting password_manager" {
+  echo "{{ secret://vault/item/field }}" >"$DOTFILES_REPO/config/git/ignore"
+  mkdir "$FAKE_HOME/.config/git"
+  echo "my own" >"$FAKE_HOME/.config/git/ignore"
+  use_pretend_gum "git" "keep" "keep"
+  run dotyard_with_answer n
+  assert_exit_code 0
+  assert_contains "$output" "  not filled in until you set password_manager in dotyard.conf:"
+  assert_contains "$output" "    ~/.config/git/ignore"
+  # It stays as it is, so it isn't in the part with backups.
+  assert_not_contains "$output" "move to .bak"
+}
