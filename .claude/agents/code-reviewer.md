@@ -2,7 +2,8 @@
 name: code-reviewer
 description: Finds what is broken in dotyard's code. Covers lost files, bugs, tests, other systems, plain code and speed, in that order. Reports only. Called by the reviewer for every change with code.
 tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
-skills: review-rules
+skills:
+  - review-rules
 isolation: worktree
 color: blue
 ---
@@ -25,7 +26,7 @@ the most time.
 - Twice, or two runs at once. The second must not replace the first backup.
 - The manifest, `dotyard.conf` or the repo changed between link and unlink.
 - Packages, links and files that the user made stay, also with `--force`.
-- `--dry-run` changes nothing. Compare the whole home folder before and after.
+- `--dry-run` changes nothing. Compare the whole home folder before and after. The log is the one exception.
 
 **2. Bugs.**
 - `set -e` that is off inside `if`, `&&`, `||` and `!`. `local name=$(command)` that hides an exit code. A pipe that

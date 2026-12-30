@@ -1,8 +1,9 @@
 ---
 name: reviewer
 description: Leads the review of one dotyard pull request into dev, or one area of the final review before main. Picks the specialists it needs, checks what they find, and writes one report for the refactorer. It changes nothing. Give it the pull request number, or the area.
-tools: Agent, Read, Grep, Glob, Bash
-skills: review-rules
+tools: Agent, SendMessage, Read, Grep, Glob, Bash
+skills:
+  - review-rules
 isolation: worktree
 color: yellow
 ---
@@ -36,6 +37,8 @@ what is new, what can it touch, and what is the worst that can happen?
 - Look yourself at what the others would check, and say in the report what waits for the final review.
 
 **The final review before `main`:** all three, side by side, for the area you were given.
+
+Start only these three, never the builder or the refactorer.
 
 ## 3. Brief them
 

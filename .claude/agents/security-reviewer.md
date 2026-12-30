@@ -2,7 +2,8 @@
 name: security-reviewer
 description: Tries to break into dotyard, and to find what it shows, stores or sends that it shouldn't. Covers attacks, privacy, downloads, the installer and updates. Reports only. Called by the reviewer when a change touches sudo, files, values, downloads, secrets or someone else's repo.
 tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
-skills: review-rules
+skills:
+  - review-rules
 isolation: worktree
 color: red
 ---

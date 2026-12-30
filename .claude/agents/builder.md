@@ -41,10 +41,7 @@ clear names and comments. Don't polish it.
 
 ## Boundaries
 
-- Change files only in your worktree. The checkout above it isn't yours.
-- Never merge, squash or approve a pull request, and never open one into `main`.
-- Never run dotyard outside a container.
-- Don't start other agents.
+Change files only in your worktree. The checkout above it isn't yours.
 
 ## Report
 

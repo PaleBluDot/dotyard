@@ -4,7 +4,7 @@ description: Throws everything at dotyard until something breaks.
 disable-model-invocation: true
 context: fork
 agent: general-purpose
-disallowed-tools: Edit Write NotebookEdit Agent
+disallowed-tools: Edit Write NotebookEdit Agent Skill SendMessage Artifact mcp__*
 argument-hint: "[pull request number, command or area, or nothing for everything]"
 ---
 
@@ -56,12 +56,24 @@ Use some, then make up worse ones. At least half of what you try has to be your 
 
 Be as wild as you like, inside it. These don't bend:
 
-- Everything happens in Debian containers that you start, one at a time, with `--rm`, a name that starts with
-  `dyt-gremlin-`, `--network none`, `--memory 2g`, `--pids-limit 500`, and no folder of this machine mounted that can be
-  written. This machine runs other things: nothing you do may slow it down or fill its disk.
-- To fill a disk, use a small `--tmpfs`. Never let a file grow without a limit.
-- Need the network once, to install a tool in your container? Do that in a container of its own first, and attack
-  without it.
+- Everything that runs dotyard or an attack happens in a Debian container, one at a time. This machine runs other
+  things: nothing you do may slow it down or fill its disk. In your copy of the code, with one random number for all
+  names, make the image once, and then start each container like this:
+
+  ```bash
+  docker build --quiet --target debian --tag dyt-NUMBER-image --build-arg "PACKAGE_LIST_DATE=$(date +%F)" tests
+  docker run --rm --init --name dyt-NUMBER --network none --memory 2g --memory-swap 2g --cpus 2 --pids-limit 500 \
+    --read-only --log-driver none --tmpfs /tmp:size=256m,exec,mode=1777 \
+    --tmpfs /home/tester:size=512m,exec,mode=1777 --volume "$PWD:/code:ro" dyt-NUMBER-image \
+    timeout -s KILL 900 bash -c 'cp -r /code ~/dotyard && cd ~/dotyard && ./dotyard --version' 2>&1 | head -c 100000
+  ```
+
+- Inside it, the home folder and `/tmp` are yours to wreck: the code you break, dotyard's settings and its log all live
+  there, and are gone afterwards. The rest can't be written. Need another folder? Give it a `--tmpfs` with a `size=`. To
+  fill a disk, make that size small.
+- Mount only your own copy of the code, read-only. Never the home folder, another folder of this machine or the Docker
+  socket. Never use `--privileged`, `--cap-add`, `--device`, or the network, pid or ipc of the host.
+- Need a tool? Build it into your image first. Only that build may use the network.
 - Never run dotyard on this machine itself. Never attack GitHub, a server or anything else that is real.
 - No real passwords, keys or tokens. Make them up.
 - Change nothing in the repo, on GitHub or in the user's folders. Take a copy of the code with `git archive` into a
@@ -76,7 +88,8 @@ When ten new ideas in a row broke nothing, or after about an hour. Not before yo
 
 You report what broke and how you broke it. **Never suggest a fix**, not even a hint: you break, someone else repairs.
 The ones who repeat and repair it work from your report alone and weren't there, so leave nothing out that is needed
-to break it again.
+to break it again. Never write the name of this skill or who made the list, also not in steps, file names or container
+names.
 
 Begin with the worst thing you got dotyard to do, in one plain sentence for the owner. Then:
 
@@ -88,7 +101,8 @@ Begin with the worst thing you got dotyard to do, in one plain sentence for the 
 - **What should have happened:** what a user would expect to see. Not how to get there.
 - **Where:** the file and line where it goes wrong, when you found it.
 - **How often:** in how many of your tries, out of how many.
-- **How likely for a real person:** will happen, could happen, or only a gremlin does this. Be honest about the last one.
+- **How likely for a real person:** will happen, could happen, or nobody would do this by accident. Be honest about the
+  last one.
 
 Run the steps once more from a new container before you write them down. When it doesn't break again, say so.
 

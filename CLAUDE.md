@@ -40,9 +40,7 @@ and this file disagree, this file is newer.
   `${name,,}`.
 - Names say what something is or does: `install_missing_package`, not `do_pkg`.
   No `tmp`, `data`, `misc` or `helpers`. This goes for tests and scripts too.
-- Comment heavily and in plain words. Every file says what it is for. Every
-  function says what it does, its arguments, what it prints or sets, and its exit
-  codes. Say why wherever that isn't obvious.
+- Comment heavily, in plain words.
 - One function does one job. A list of things lives in one place.
 - `if some_function` and `some_function || ...` make Bash ignore errors inside the
   function. Check each step that matters with `|| return 1`.
@@ -63,13 +61,15 @@ docs say what works today.
   GitHub. dotyard has no GitHub downloader of its own.
 - **Wayland or X11** is found out by dotyard. Only the manifest knows the
   difference. The user never sets it or reads about it.
+- **Themes** leave dotyard. The script `theme-set` in the owner's dotfiles repo does
+  them, through a hook of the user's own. Add nothing for themes.
 - **`dotyard doctor` only shows** problems and changes nothing. `dotyard doctor fix`
   repairs what it can, and never guesses.
 - **An error in `dotyard.conf`:** every command says there is one and to run
   `dotyard doctor`. Only doctor shows the details.
 - **Help** is `-h` and `--help`. There is no `help` command.
-- **Nothing personal** is built in: no names, hosts, repo addresses or themes of one
-  user. dotyard only clones a repo that the user named.
+- **Nothing personal** is built in: no names, hosts or repo addresses of one user.
+  dotyard only clones a repo that the user named.
 - **The older `dotfiles` script** can be on the same machine. dotyard shares no file,
   folder, command or variable with it.
 
@@ -77,10 +77,14 @@ docs say what works today.
 
 - **Never run dotyard on the machine you work on**, not even with `--help` or
   `--dry-run`. It can write settings and a log. Use a container.
-- One Debian container at a time, for a quick check of what you changed. Name it
-  `dyt-` and your task, and start it with `--rm`.
-- GitHub Actions runs the full suite on every pull request. Don't run it yourself.
+- Each agent runs one Debian container at a time, for a quick check of what it
+  changed. Name it `dyt-` and your task, and start it with `--rm`.
+- GitHub Actions runs `lint`, `current-bash` and `debian` on every pull request. Don't
+  run those yourself. Bash 3.2, Fedora, Arch and macOS are not tested: say so when
+  your change could matter there.
 - Remove only containers and images you made. Never use a Docker prune command.
+- All agents share one scratchpad. Make your own folder in it with
+  `mktemp -d -p <scratchpad>`, and delete nothing outside it.
 - Install nothing on the machine itself.
 - Say plainly what failed and what you didn't test.
 
@@ -90,8 +94,8 @@ docs say what works today.
   thing. Split big changes by area, so that nothing has to wait for them.
 - Commit, push or open a pull request only when the owner asks, or when your task
   says so.
-- **Never complete a pull request on your own.** Only the owner decides that, and
-  only for the one they name. It is always a squash, never a merge commit.
+- **Never approve or complete a pull request on your own.** Only the owner decides
+  that, and only for the one they name. It is always a squash, never a merge commit.
 - A pull request from `dev` into `main` is the owner's alone. Completing it
   publishes a release.
 - Conventional Commits, in commits and pull request titles. Commits are signed.
@@ -111,20 +115,11 @@ docs say what works today.
 4. It is squashed into `dev`, once the checks pass.
 
 The refactorer never runs without a report from the reviewer, and neither starts
-while the pull request is still being built. The owner types `/finish-pr` and a
-number to run steps 2 to 4.
+while the pull request is still being built.
 
-A list of ways in which dotyard broke never goes straight to the builder. The reviewer
-repeats and sorts them first, and the owner picks what is fixed. They start this with
-`/fix-breaks`.
-
-Reviews happen at two checkpoints:
-
-- **Every pull request into `dev`:** `code-reviewer`, and `security-reviewer` when the change
-  touches sudo, the user's files, downloads or someone else's repo. Harm is cheapest to fix
-  here.
-- **Before `dev` goes into `main`:** all three, for one area of the code at a time. The owner
-  starts this with `/final-review`.
+The owner starts `/finish-pr` (steps 2 to 4 for one pull request), `/final-review`
+(everything, before `dev` goes into `main`) and `/fix-breaks` (sorts a list of breaks
+and fixes what the owner picks).
 
 When simple to use and simple code don't agree, simple to use wins.
 
@@ -132,15 +127,6 @@ Subagents work in Claude Code's own worktrees, in `.claude/worktrees/`. Remove e
 one when its work is pushed. Run at most four subagents at once. The specialists of a
 review count too.
 
-### Split the work so that nothing waits
-
-A worktree keeps the files of two agents apart while they work. It doesn't help when both
-change the same lines: then one pull request has to be fitted to the other. So plan first:
-
-- **No two running tasks change the same file.** List the files of a new task, and compare
-  them with every running task and open pull request, before you start it.
-- **Give each agent its own files by name**, and the ones it may not touch.
-- **Shared parts go first, alone.** When several tasks need the same new function, build that
-  one, put it in `dev`, and then start the others side by side.
-- **When two tasks need the same file**, make them one task, or run them one after the other.
-- When every task has to change the same file, that file is the problem. Split it.
+**No two running tasks change the same file.** Compare a new task with every running task
+and open pull request first, and give each agent its own files by name. Shared parts go into
+`dev` first, alone.

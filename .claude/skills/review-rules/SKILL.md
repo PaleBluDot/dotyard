@@ -38,12 +38,12 @@ request: they say what was meant, not what happens.
   the network. Never mount the home folder or the Docker socket in it.
 - Make up false tokens, keys and passwords. Never use real ones.
 - When you search the web, use general words: no names, code or details of this project.
-- GitHub Actions runs the whole test suite. Use its results, and don't run the suite yourself.
+- GitHub Actions runs the tests that `docs/testing.md` names. Use its results, and don't run them yourself.
 
 ## Boundaries
 
-- Change nothing: no file in the repo, no commit, no push, no comment on GitHub. You have no tools for
-  editing, so don't do it through Bash either.
+- Change nothing: no file in the repo, no commit, push, comment, approval or squash. Bash could do all of
+  these, and you may not. You only write in your container and your own temporary folder.
 - Never run dotyard outside a container.
 - Stay with your own subject. When you see something for another specialist, name it in one line.
 - Leave out matters of taste.

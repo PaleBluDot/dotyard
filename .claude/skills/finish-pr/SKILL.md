@@ -42,6 +42,8 @@ failed or missing check.
 
 ## 5. Squash into dev
 
+- Right before the squash, look again: it is open, its base is `dev`, and its newest commit is the one
+  that was checked. Otherwise stop.
 - Always a squash, with the exact commit that was checked, through
   `gh api -X PUT repos/{owner}/{repo}/pulls/NUMBER/merge` with `merge_method=squash` and
   `sha`.

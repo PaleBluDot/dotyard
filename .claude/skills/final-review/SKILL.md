@@ -19,13 +19,15 @@ still open.
 
 1. Installing and removing: `src/packages`, `src/link`, `src/backup`
 2. Settings and manifests: `src/config`, `manifests`
-3. Getting dotyard itself: `src/setup`, `bootstrap.ps1`, `scripts`, `packaging`, `.github`
-4. What the user sees: `src/ui`, `src/commands`, `src/theme`, `src/core`, `docs`, `README.md`
+3. Getting and testing dotyard: `src/setup`, `bootstrap.ps1`, `scripts`, `packaging`, `.github`, `tests`
+4. What the user sees: `src/ui`, `src/commands`, `src/theme`, `src/core`, `src/main.sh`, `src/modules.list`, the
+   `dotyard` launcher, `docs`, `README.md`
 
 For each area, in this order:
 1. Start the `reviewer` for the final review of that area. It calls all three specialists. That makes four
    agents, so start no other one until its report is in.
-2. Give the report to the `refactorer`, as one small pull request into `dev`.
+2. Start the `refactorer` with the area and the whole report. It opens one small pull request into `dev`. Wait
+   until every check on its newest commit passes.
 3. After a critical or high finding, let the specialist who found it look at the fix.
 4. Ask the owner before you squash the pull request, unless they said that you may.
 5. Tell the owner in a few lines what was found, and what is fixed.
