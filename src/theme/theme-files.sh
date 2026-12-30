@@ -89,7 +89,8 @@ theme_template_is_used() {
     if [[ $tool == /* && -e $tool ]]; then
       return 0
     fi
-    if [[ -n $tool && $tool != /* ]] && command -v "$tool" >/dev/null 2>&1; then
+    # type -P only finds programs. command -v would also find dotyard's functions.
+    if [[ -n $tool && $tool != /* ]] && type -P "$tool" >/dev/null; then
       return 0
     fi
   done

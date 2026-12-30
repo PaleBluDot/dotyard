@@ -35,6 +35,36 @@ print_vscode_settings_for_theme() {
   fi
 }
 
+# Says whether the theme may be written in a settings.json. A link is fine when it
+# leads to a file in the editor's own folder or in the dotfiles repo. Through any
+# other link, dotyard would change a file that isn't VS Code's.
+#   $1: the settings.json
+# Exit code: 1 when it may not, also for a link to a missing file.
+vscode_settings_can_get_theme() {
+  local settings_file="$1" real_file="$1" link_target editor_folder
+  if [[ ! -L $settings_file ]]; then
+    return 0
+  fi
+  # -e follows links, so this is a link to nothing, or links in a circle.
+  if [[ ! -e $settings_file ]]; then
+    return 1
+  fi
+  # A link can lead to another link.
+  while [[ -L $real_file ]]; do
+    link_target="$(readlink "$real_file")"
+    case "$link_target" in
+      /*) real_file="$link_target" ;;
+      # A relative link starts at the folder it is in.
+      *) real_file="$(dirname "$real_file")/$link_target" ;;
+    esac
+  done
+  # The links in the folders above it.
+  real_file="$(resolve_symlinks "$real_file")"
+  # Code, the folder above User/settings.json.
+  editor_folder="$(resolve_symlinks "$(dirname "$(dirname "$settings_file")")")"
+  [[ $real_file == "$editor_folder/"* ]] || is_inside_dotfiles_repo "$real_file"
+}
+
 # Writes the colour theme into a settings.json. The file can have comments, so
 # it is changed as text: the old value is replaced, or a new line goes after the
 # first {. The rest stays as it is.
@@ -104,7 +134,9 @@ set_theme_in_vscode_editor() {
       print_theme_warning "VS Code: installing $extension with $editor_command failed"
     fi
   fi
-  if ! write_vscode_color_theme "$settings_file" "$color_theme"; then
+  if ! vscode_settings_can_get_theme "$settings_file"; then
+    print_theme_warning "VS Code: $settings_file is a link to a missing file, or to a file outside VS Code's folder and your dotfiles repo, so the theme isn't written in it"
+  elif ! write_vscode_color_theme "$settings_file" "$color_theme"; then
     print_theme_warning "VS Code: can't write $settings_file"
   fi
 }
