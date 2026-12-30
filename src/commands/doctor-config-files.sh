@@ -8,6 +8,7 @@ MANIFEST_IS_VALID=false
 # Exit code: 1 when it can't be read.
 print_yaml_error() {
   # Keeps only the errors: stderr goes to the output, stdout nowhere.
+  # shellcheck disable=SC2069
   yq eval '.' "$1" 2>&1 >/dev/null
 }
 
