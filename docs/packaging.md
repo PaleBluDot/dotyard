@@ -76,6 +76,14 @@ the repo is private.
 | Homebrew | `bin/dotyard` in Homebrew's folder | `share/dotyard/` in Homebrew's folder |
 | Scoop | Scoop's folder for dotyard | The same folder |
 
+dotyard finds the two folders next to its own program or in `../share/dotyard`.
+From that, and from Homebrew's and Scoop's folder names, it also knows that it
+came from a package. `dotyard self-update` then changes nothing and names the
+package manager's command, and `dotyard doctor` doesn't link `~/.local/bin/dotyard`.
+
+The apt and dnf commands it names only work once there is a package repo. Until
+then, install the newer `.deb` or `.rpm` file the same way as the first one.
+
 `completions/` and `man/` aren't packaged yet, because they don't exist yet.
 Add them to every recipe when they do.
 

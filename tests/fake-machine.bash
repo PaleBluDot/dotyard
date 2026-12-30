@@ -60,7 +60,7 @@ create_dotfiles_repo() {
   git init --quiet --template= "$repo_folder"
   git -C "$repo_folder" add .
   commit_in_repo "$repo_folder" "feat: first test commit"
-  # dotyard shows the repo's newest tag. Without one it asks GitHub.
+  # dotyard update uses the repo's tags to say which release a pull brought.
   git -C "$repo_folder" tag v1.2.3
 }
 
@@ -106,6 +106,8 @@ create_fake_machine() {
     ln -s "$TESTS_FOLDER/fake-commands/package-manager" "$FAKE_MACHINE/commands/$command_name"
   done
   ln -s "$TESTS_FOLDER/fake-commands/sudo" "$FAKE_MACHINE/commands/sudo"
+  # Without a release from fake-release.bash, dotyard has no release yet.
+  ln -s "$TESTS_FOLDER/fake-commands/curl-for-dotyard-releases" "$FAKE_MACHINE/commands/curl"
   # Every test gets this one, so that none can write to a real journal.
   ln -s "$TESTS_FOLDER/fake-commands/logger" "$FAKE_MACHINE/commands/logger"
 

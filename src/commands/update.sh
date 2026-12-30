@@ -49,7 +49,7 @@ print_new_release() {
     return 0
   fi
   print_always ""
-  print_always "dotfiles ${old_release:-?} → $new_release"
+  print_always "dotfiles repo: ${old_release:-?} → $new_release"
   print_changelog "$COMMIT_BEFORE_PULL" HEAD
 }
 
@@ -116,6 +116,8 @@ cmd_update() {
     log error "${DOTYARD_REPO:-the dotfiles repo} isn't a git repo; nothing to pull"
     exit 1
   fi
+  # Runs in the background, next to the pull.
+  start_new_version_check
   pull_dotfiles_repo || exit 1
 
   require_manifest
@@ -138,6 +140,7 @@ cmd_update() {
   render_theme_if_changed
   print_next_steps
   print_new_release
+  announce_new_version
   if [[ -n $failed_tools ]]; then
     exit 1
   fi

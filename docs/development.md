@@ -74,6 +74,12 @@ the `src/` file when dotyard runs from a clone.
    overview.
 4. In `src/core/command-line.sh`, add it to the flags it supports.
 
+## Use the files that ship with dotyard
+
+`print_shipped_files_folder` prints the folder that has `manifests/` and `hooks/`,
+for a clone, a release and a package. When they aren't there, it prints an error
+and returns 1, so only call it when a command needs them.
+
 ## The Windows installer
 
 `bootstrap.ps1` has to work in Windows PowerShell 5.1 and PowerShell 7. It is

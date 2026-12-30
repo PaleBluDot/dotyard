@@ -210,8 +210,12 @@ show_help_for_update() {
 dotyard update [-d] [-v] [--force]
 
 Brings this machine up to date with the latest changes in the dotfiles
-repo. When the update brings a new release, it ends with the
-version change and what's new in it.
+repo. When that brings a new release of the dotfiles repo, it ends with
+the version change and what's new in it.
+
+It also says when there is a newer dotyard, at most once a day; that one
+comes with "dotyard self-update". Setting check_for_updates to false in
+your settings file turns this off ("dotyard help" shows where that is).
 
   -d       show what's coming in and change nothing
   -v       show every step, including each hook as it runs
@@ -220,6 +224,31 @@ version change and what's new in it.
 Examples:
   dotyard update
   dotyard update -d
+EOF
+}
+
+# Shows the help for dotyard self-update.
+show_help_for_self_update() {
+  cat <<'EOF'
+dotyard self-update [--check] [--version X.Y.Z] [-d] [-v]
+
+Update dotyard itself to its latest release on GitHub. The download is
+checked against its SHA-256 checksum, and the old version stays when
+anything goes wrong. If you changed something in dotyard's own folder, the
+old folder is kept next to it, and self-update says where.
+
+Only for a dotyard installed with the curl line from the README. From a
+package or a clone it changes nothing, and says which command to use.
+"dotyard update" is for your dotfiles repo.
+
+  --check          only say whether there is a newer version
+  --version X.Y.Z  install that version, also when it is older
+  -d               show what would happen, change nothing
+  -v               show every step
+
+Examples:
+  dotyard self-update --check
+  dotyard self-update --version 1.2.3
 EOF
 }
 
@@ -347,7 +376,7 @@ show_help_for_help() {
 dotyard help [command]
 
 Show the overview, or help for one command:
-  link, unlink, interactive, update, wipe, status, doctor, list, backup,
-  restore, help
+  link, unlink, interactive, update, self-update, wipe, status, doctor, list,
+  backup, restore, help
 EOF
 }
