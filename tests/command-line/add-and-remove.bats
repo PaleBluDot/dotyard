@@ -61,7 +61,7 @@ create_older_bat_backup() {
 @test "add stops at an older .bak and changes nothing" {
   create_bat_config
   create_older_bat_backup
-  # The first run writes config.yml. This is about the run after it.
+  # The first run writes dotyard.conf. This is about the run after it.
   dotyard link git
   local files_before
   files_before="$(describe_home_and_repo)"
@@ -165,7 +165,7 @@ exit 1'
   create_bat_config
   dotyard add bat
   dotyard link git
-  sed -e 's/^required: .*/required: [bat]/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
+  awk '{ print } $0 == "[[required]]" { print "bat" }' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
   cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard remove bat
   assert_exit_code 1

@@ -9,7 +9,7 @@ load ../fake-machine
 setup() {
   create_fake_machine
   BACKUP="$FAKE_MACHINE/drive/laptop"
-  BACKUP_LIST="$DOTFILES_REPO/config/dotyard/backup.yml"
+  BACKUP_LIST="$DOTFILES_REPO/config/dotyard/backup.conf"
   mkdir -p "$FAKE_MACHINE/drive" "$FAKE_HOME/.ssh/keys" "$(dirname "$BACKUP_LIST")"
   echo "secret key" >"$FAKE_HOME/.ssh/keys/my key"
   chmod 600 "$FAKE_HOME/.ssh/keys/my key"
@@ -19,10 +19,8 @@ setup() {
   chmod 500 "$FAKE_HOME/.ssh/keys"
   chmod 700 "$FAKE_HOME/.ssh"
   cat >"$BACKUP_LIST" <<'EOF'
-tools:
-  ssh:
-    paths:
-      - ~/.ssh
+[[ssh]]
+path = ~/.ssh
 EOF
 }
 
@@ -112,10 +110,9 @@ write_new_checksums() {
 @test "a dry run of backup changes nothing and never calls sudo" {
   touch "$FAKE_MACHINE/sudo-is-forbidden"
   cat >>"$BACKUP_LIST" <<'EOF'
-  system:
-    paths: [/etc/passwd]
-    commands:
-      dump.sql: touch "$HOME/command-was-run"
+[[system]]
+path = /etc/passwd
+command.dump.sql = touch "$HOME/command-was-run"
 EOF
   local files_before
   files_before="$(describe_home_and_repo)"
@@ -227,11 +224,9 @@ EOF
   echo "private" >"$DOTFILES_REPO/config/git/private"
   ln -s "$DOTFILES_REPO/config/git" "$FAKE_HOME/.config/git"
   cat >"$BACKUP_LIST" <<'EOF'
-tools:
-  git:
-    paths:
-      - $HOME/.config/git/private
-      - $HOME/.config/git/ignore
+[[git]]
+path = $HOME/.config/git/private
+path = $HOME/.config/git/ignore
 EOF
   dotyard backup "$BACKUP"
   rm "$DOTFILES_REPO/config/git/private"
@@ -249,8 +244,8 @@ EOF
   mkdir "$FAKE_MACHINE/other"
   echo "outside" >"$FAKE_MACHINE/other/file"
   cat >>"$BACKUP_LIST" <<EOF
-  other:
-    paths: [$FAKE_MACHINE/other]
+[[other]]
+path = $FAKE_MACHINE/other
 EOF
   dotyard backup "$BACKUP"
   rm -r "$FAKE_MACHINE/other"
@@ -262,19 +257,16 @@ EOF
   assert_file_text "$FAKE_HOME/.ssh/keys/my key" "secret key"
 }
 
-@test "the output of commands is saved, also of a command with several lines" {
+@test "the output of commands is saved, also with a = in the command" {
   cat >>"$BACKUP_LIST" <<'EOF'
-  database:
-    commands:
-      dump.sql: echo "my dump"
-      two-lines.txt: |
-        echo one
-        echo two
+[[database]]
+command.dump.sql = echo "my dump"
+command.two-lines.txt = first = 1 2>/dev/null; printf 'one = 1\ntwo\n'
 EOF
   run --separate-stderr dotyard backup "$BACKUP"
   assert_exit_code 0
   assert_file_text "$BACKUP/commands/database/dump.sql" "my dump"
-  assert_file_text "$BACKUP/commands/database/two-lines.txt" "$(printf 'one\ntwo')"
+  assert_file_text "$BACKUP/commands/database/two-lines.txt" "$(printf 'one = 1\ntwo')"
   assert_contains "$(cat "$BACKUP/RESTORE.md")" "commands/database/dump.sql"
   # The output can hold passwords, so it isn't logged.
   assert_not_contains "$(cat "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "my dump"
@@ -282,9 +274,8 @@ EOF
 
 @test "a command that fails makes the backup incomplete, but the rest is there" {
   cat >>"$BACKUP_LIST" <<'EOF'
-  database:
-    commands:
-      dump.sql: echo half; false | cat
+[[database]]
+command.dump.sql = echo half; false | cat
 EOF
   run --separate-stderr dotyard backup "$BACKUP"
   assert_exit_code 1
@@ -298,12 +289,12 @@ EOF
 
 @test "an entry for other machines is left out" {
   cat >>"$BACKUP_LIST" <<EOF
-  here:
-    machines: [some-other-one, $(uname -n | cut -d. -f1)]
-    paths: [~/.config]
-  elsewhere:
-    machines: [not-$(uname -n | cut -d. -f1)]
-    paths: [~/.local]
+[[here]]
+machines = some-other-one $(uname -n | cut -d. -f1)
+path = ~/.config
+[[elsewhere]]
+path = ~/.local
+machines = not-$(uname -n | cut -d. -f1)
 EOF
   run --separate-stderr dotyard backup "$BACKUP" --dry-run
   assert_exit_code 0
@@ -313,8 +304,8 @@ EOF
 
 @test "a path that isn't there gives a warning" {
   cat >>"$BACKUP_LIST" <<'EOF'
-  gone:
-    paths: [~/.gone]
+[[gone]]
+path = ~/.gone
 EOF
   run --separate-stderr dotyard backup "$BACKUP"
   assert_exit_code 0
@@ -375,19 +366,19 @@ EOF
   assert_nothing_at "$BACKUP"
 }
 
-@test "wrong paths and names in backup.yml are refused" {
+@test "wrong paths and names in backup.conf are refused" {
   local wrong_entry
-  for wrong_entry in "{paths: [relative/path]}" "{paths: [~/a/../../b]}" \
-    "{commands: {../dump: echo hi}}" "{machines: 5, paths: [~/.ssh]}"; do
-    printf 'tools:\n  wrong: %s\n' "$wrong_entry" >"$BACKUP_LIST"
+  for wrong_entry in "path = relative/path" "path = ~/a/../../b" "~/.ssh" \
+    "command.../dump = echo hi" "machine = laptop" "[[../wrong]]" "[[wrong]]"; do
+    printf '[[wrong]]\npath = ~/.ssh\n%s\n' "$wrong_entry" >"$BACKUP_LIST"
     run --separate-stderr dotyard backup "$BACKUP"
     assert_exit_code 1
-    assert_contains "$stderr" "backup.yml"
+    assert_contains "$stderr" "backup.conf"
     assert_nothing_at "$BACKUP"
   done
 }
 
-@test "no backup.yml, or no folder named" {
+@test "no backup.conf, or no folder named" {
   run --separate-stderr dotyard backup
   assert_exit_code 2
   run --separate-stderr dotyard restore
@@ -395,5 +386,5 @@ EOF
   rm "$BACKUP_LIST"
   run --separate-stderr dotyard backup "$BACKUP"
   assert_exit_code 1
-  assert_contains "$stderr" "config/dotyard/backup.yml"
+  assert_contains "$stderr" "config/dotyard/backup.conf"
 }

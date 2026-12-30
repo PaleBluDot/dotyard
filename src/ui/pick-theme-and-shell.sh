@@ -36,7 +36,7 @@ pick_theme() {
 }
 
 # Prints the shells that can be chosen here, one per line. Nothing when the
-# question isn't asked: on Windows, and when config.yml has an answer already.
+# question isn't asked: on Windows, and when dotyard.conf has an answer already.
 # --force asks again.
 list_shells_to_pick() {
   local shell_name
@@ -53,7 +53,7 @@ list_shells_to_pick() {
   done
 }
 
-# Prints the shell that the list starts on: the one in config.yml, or else the
+# Prints the shell that the list starts on: the one in dotyard.conf, or else the
 # login shell, or else zsh.
 #   $1: the login shell
 #   $2 and on: the shells in the list

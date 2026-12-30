@@ -42,7 +42,7 @@ DRY_RUN=false         # -d, --dry-run: only show what would happen
 FORCE=false           # --force: no questions, no backups
 VERBOSE=false         # -v, --verbose: show every step
 NO_COLOR_FLAG=false   # --no-color: the banner without colour
-REQUIRED_FLAG=false   # --required: link adds the tools to required: in config.yml
+REQUIRED_FLAG=false   # --required: link adds the tools to [[required]] in dotyard.conf
 CHECK_ONLY=false      # --check: self-update only says whether there is a newer dotyard
 WANTED_VERSION=""     # --version X.Y.Z after self-update: the version to install
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
-# The reader of .conf files, scripts/lib/read-conf-file.sh. Unlike the other
-# tests, these call its functions directly: no dotyard command uses it yet.
+# The reader of .conf files, src/config/read-conf-file.sh. Unlike the other
+# tests, these call its functions directly: scripts/check-manifests uses them too.
 
 load ../fake-machine
 
@@ -16,7 +16,7 @@ setup() {
 run_reader() {
   # shellcheck disable=SC2016  # the other Bash fills these in
   "$TEST_BASH" -c 'set -euo pipefail; source "$1"; shift; "$@"' \
-    reader "$PROJECT_FOLDER/scripts/lib/read-conf-file.sh" "$@"
+    reader "$PROJECT_FOLDER/src/config/read-conf-file.sh" "$@"
 }
 
 # Reads CONF_FILE with "run", and puts a | between the parts of each line.
@@ -38,7 +38,7 @@ assert_mistakes() {
 print_expanded_path() {
   # shellcheck disable=SC2016  # the other Bash fills these in
   HOME=/home/someone "$TEST_BASH" -c 'set -euo pipefail; source "$1"; expand_home_folder "$2"; echo "$FULL_PATH"' \
-    reader "$PROJECT_FOLDER/scripts/lib/read-conf-file.sh" "$1"
+    reader "$PROJECT_FOLDER/src/config/read-conf-file.sh" "$1"
 }
 
 # ─── Reading ────────────────────────────────────────────────────────────
@@ -384,4 +384,44 @@ fd'
   # The temporary file is gone.
   assert_same_text 'test.conf
 test.conf.new' "$(ls "$FAKE_MACHINE")"
+}
+
+@test "conf file: wrong values in dotyard.conf are mistakes" {
+  cat >"$CONF_FILE" <<'EOF'
+[[settings]]
+check_for_updates = no
+[[hooks]]
+bash = off
+cspell = on
+[[fd.tool]]
+gui = false
+EOF
+  assert_mistakes settings '2: check_for_updates must be true or false
+5: cspell in [[hooks]] must be off, or left out
+7: gui must be true, or left out'
+}
+
+@test "conf file: writing what the reader would refuse changes nothing" {
+  local file_text='[[settings]]
+theme = starburst'
+  printf '%s\n' "$file_text" >"$CONF_FILE"
+  # Checks one refused value. Arguments: the section, the key and the value.
+  assert_value_refused() {
+    run --separate-stderr run_reader set_conf_value "$CONF_FILE" "$@"
+    assert_exit_code 1
+    assert_contains "$stderr" "can't write"
+    assert_file_text "$CONF_FILE" "$file_text"
+  }
+  assert_value_refused settings colour red
+  assert_value_refused settings check_for_updates maybe
+  assert_value_refused setting theme red
+  assert_value_refused fd.links folder "~/fd"
+  assert_value_refused hooks bash on
+  assert_value_refused fd.tool gui false
+  assert_value_refused tools bat yes
+  run --separate-stderr run_reader set_conf_names "$CONF_FILE" settings bat
+  assert_exit_code 1
+  assert_file_text "$CONF_FILE" "$file_text"
+  run_reader set_conf_value "$CONF_FILE" settings check_for_updates false
+  assert_contains "$(cat "$CONF_FILE")" "check_for_updates = false"
 }

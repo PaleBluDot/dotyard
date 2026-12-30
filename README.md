@@ -93,7 +93,7 @@ dotyard status [tool]    what's installed and linked
 dotyard doctor [tool]    check the setup and fix what it can
 dotyard list <what>      list aliases, functions or tools
 dotyard wipe             undo everything dotyard set up here
-dotyard backup <folder>  copy the files listed in your backup.yml to a folder
+dotyard backup <folder>  copy the files listed in your backup.conf to a folder
 dotyard restore <folder> put the files of a backup back
 ```
 
@@ -105,7 +105,7 @@ questions and the backups. `dotyard help <command>` has the details.
 
 | What | Where |
 |---|---|
-| Your settings and tools | `~/.config/dotyard/config.yml` |
+| Your settings and tools | `~/.config/dotyard/dotyard.conf` |
 | Log | `~/.local/state/dotyard/dotyard.log` |
 | Backups of system files | `/var/lib/dotyard/backup` |
 

@@ -1,4 +1,4 @@
-# Makes the login shell match shell: under settings: in config.yml.
+# Makes the login shell match the shell setting in dotyard.conf.
 
 # The shells that can be chosen, with spaces between.
 SUPPORTED_SHELLS="zsh bash fish"
@@ -20,7 +20,7 @@ print_login_shell() {
   echo "${shell_path##*/}"
 }
 
-# Makes the shell in config.yml the login shell. chsh does that, and asks for
+# Makes the shell in dotyard.conf the login shell. chsh does that, and asks for
 # the user's password. What the user has to do by hand goes to NEXT_STEPS.
 # Exit code: 1 when the login shell wasn't changed.
 change_login_shell() {
@@ -31,7 +31,7 @@ change_login_shell() {
     return 0
   fi
   if [[ " $SUPPORTED_SHELLS " != *" $wanted_shell "* ]]; then
-    log warn "settings.shell: $wanted_shell isn't one of: $SUPPORTED_SHELLS; login shell left as it is"
+    log warn "dotyard.conf: shell: $wanted_shell isn't one of: $SUPPORTED_SHELLS; login shell left as it is"
     return 1
   fi
   if [[ $(print_login_shell) == "$wanted_shell" ]]; then

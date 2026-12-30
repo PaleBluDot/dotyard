@@ -129,15 +129,15 @@ teardown() {
   echo 'background = "#000000"' >"$theme_folder/colors.toml"
   touch "$DOTFILES_REPO/config/theme/tools"
   dotyard link git
-  assert_contains "$(cat "$JOURNAL")" "user.notice -- link: new machine: wrote ~/.config/dotyard/config.yml"
-  sed -e 's/^  # theme:.*/  theme: test-theme/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
+  assert_contains "$(cat "$JOURNAL")" "user.notice -- link: new machine: wrote ~/.config/dotyard/dotyard.conf"
+  sed -e 's/^# theme = .*/theme = test-theme/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
   cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
   dotyard link git
   assert_contains "$(cat "$JOURNAL")" "user.notice -- link: theme: rendered"
 
   mkdir "$FAKE_MACHINE/drive" "$FAKE_HOME/.config/bat"
   echo "--style=plain" >"$FAKE_HOME/.config/bat/config"
-  printf 'tools:\n  bat:\n    paths: [~/.config/bat]\n' >"$DOTFILES_REPO/config/dotyard/backup.yml"
+  printf '[[bat]]\npath = ~/.config/bat\n' >"$DOTFILES_REPO/config/dotyard/backup.conf"
   dotyard backup "$FAKE_MACHINE/drive/laptop"
   assert_contains "$(cat "$JOURNAL")" "user.notice -- backup: backup made"
   dotyard restore "$FAKE_MACHINE/drive/laptop"

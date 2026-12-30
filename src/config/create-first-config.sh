@@ -1,30 +1,22 @@
-# Writes the first config.yml from what the machine already used.
+# Writes the first dotyard.conf from what the machine already used.
 #
-# It takes the tools and settings from the old dotfiles script's config.yml, or
-# from the even older config.yaml in the dotfiles repo. Those files are only
-# read. A new machine gets empty lists.
+# It takes the tools and settings from the first of these that is there:
+#   ~/.config/dotyard/config.yml    from an older dotyard
+#   ~/.config/dotfiles/config.yml   from the old dotfiles script
+#   config/dotfiles/config.yaml     in the dotfiles repo, even older
+# Those files are only read, and stay as they are. A new machine gets empty lists.
 
-# Set by find_old_config: the old tools and settings as lines of "required",
-# "tools" or "setting", a name, and for a setting its value, with tabs between.
-OLD_CONFIG_RECORDS=""
-
-# Set by find_old_config: where they come from, for messages. Empty when there
-# is no old config.
+# Set by find_old_config: where the old tools and settings come from, for
+# messages. Empty when there is no old config.
 OLD_CONFIG_ORIGIN=""
 
-# Set by sort_old_config_records.
+# true when they come from an older dotyard. Set by find_old_config.
+OLD_CONFIG_IS_FROM_DOTYARD=false
+
+# Set by sort_old_config_records. Every line in them ends in a newline.
 IMPORTED_REQUIRED_TOOLS=""   # one per line
 IMPORTED_OTHER_TOOLS=""      # one per line
-IMPORTED_SETTINGS=""         # lines for settings:, such as "  theme: my-theme"
-
-# Prints the records of the old dotfiles script's config.yml. Nothing when the
-# file can't be read.
-#   $1: the file
-read_dotfiles_script_config() {
-  yq eval '(.required // [] | .[] | "required\t" + (. | tostring)),
-    (.tools // [] | .[] | "tools\t" + (. | tostring)),
-    (.settings // {} | to_entries | .[] | select((.value | tag) != "!!null") | "setting\t" + .key + "\t" + (.value | tostring))' "$1" 2>/dev/null || true
-}
+IMPORTED_SETTINGS=""         # lines for [[settings]], such as "theme = my-theme"
 
 # Prints the records of an old config.yaml, which had enabled: (used here) and
 # locked: (required) for each tool. Nothing when it can't be read.
@@ -43,19 +35,34 @@ find_commit_that_deleted_config_yaml() {
   fi
 }
 
-# Looks for an old config and sets OLD_CONFIG_RECORDS and OLD_CONFIG_ORIGIN.
+# Looks for an old config and sets OLD_CONFIG_RECORDS (see read-old-config.sh),
+# OLD_CONFIG_ORIGIN and OLD_CONFIG_IS_FROM_DOTYARD. Stops the run with exit code
+# 1 when there is one that can't be read: with a new dotyard.conf in place, it
+# would never be looked at again.
 find_old_config() {
+  local dotyard_config_yml="$CONFIG_DIR/config.yml"
   local dotfiles_script_config="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/config.yml"
   local old_config_yaml="$DOTYARD_REPO/config/dotfiles/config.yaml" old_text deleting_commit
+  local old_config_file
   OLD_CONFIG_RECORDS=""
   OLD_CONFIG_ORIGIN=""
+  OLD_CONFIG_IS_FROM_DOTYARD=false
 
-  # First choice: the config of the dotfiles script.
-  if [[ -f $dotfiles_script_config ]]; then
-    OLD_CONFIG_RECORDS="$(read_dotfiles_script_config "$dotfiles_script_config")"
-    OLD_CONFIG_ORIGIN="$(shorten_home_path "$dotfiles_script_config")"
+  for old_config_file in "$dotyard_config_yml" "$dotfiles_script_config"; do
+    if [[ ! -f $old_config_file ]]; then
+      continue
+    fi
+    OLD_CONFIG_ORIGIN="$(shorten_home_path "$old_config_file")"
+    if [[ ! -r $old_config_file ]]; then
+      log error "can't read $OLD_CONFIG_ORIGIN, which has your tools and settings; make it readable, or move it away to start without it"
+      exit 1
+    fi
+    if [[ $old_config_file == "$dotyard_config_yml" ]]; then
+      OLD_CONFIG_IS_FROM_DOTYARD=true
+    fi
+    read_old_config_file "$old_config_file"
     return 0
-  fi
+  done
 
   # Then config.yaml in the repo.
   if [[ -f $old_config_yaml ]]; then
@@ -73,9 +80,10 @@ find_old_config() {
   fi
 }
 
-# Sorts OLD_CONFIG_RECORDS into the three IMPORTED variables.
+# Sorts OLD_CONFIG_RECORDS into the three IMPORTED variables, and says what it
+# leaves out.
 sort_old_config_records() {
-  local record kind name value
+  local record kind name value tools_left_out=""
   IMPORTED_REQUIRED_TOOLS=""
   IMPORTED_OTHER_TOOLS=""
   IMPORTED_SETTINGS=""
@@ -83,21 +91,37 @@ sort_old_config_records() {
     [[ -n $record ]] || continue
     IFS=$'\t' read -r kind name value <<<"$record"
     if [[ $kind == setting ]]; then
-      # Not log_file: that is the dotfiles script's own log.
-      if [[ $name != log_file ]]; then
-        IMPORTED_SETTINGS+="  $name: $value"$'\n'
-      fi
-    elif tool_exists "$name" && tool_is_used_here "$name"; then
-      # Tools that are gone or not for this platform are left out.
-      if [[ $kind == required ]]; then
-        IMPORTED_REQUIRED_TOOLS+="$name"$'\n'
-      else
-        IMPORTED_OTHER_TOOLS+="$name"$'\n'
-      fi
+      import_old_setting "$name" "$value"
+    elif ! tool_exists "$name" || ! tool_is_used_here "$name"; then
+      # Tools that are gone or not for this platform.
+      tools_left_out+=" $name"
+    elif [[ $kind == required ]]; then
+      IMPORTED_REQUIRED_TOOLS+="$name"$'\n'
+    else
+      IMPORTED_OTHER_TOOLS+="$name"$'\n'
     fi
   done <<<"$OLD_CONFIG_RECORDS"
-  # The new config.yml adds the last newline itself.
-  IMPORTED_SETTINGS="${IMPORTED_SETTINGS%$'\n'}"
+  if [[ -n $tools_left_out ]]; then
+    log info "$OLD_CONFIG_ORIGIN: left out, not a tool on this machine:$tools_left_out"
+  fi
+}
+
+# Adds a setting to IMPORTED_SETTINGS, unless dotyard.conf can't have it.
+#   $1: the name
+#   $2: the value
+import_old_setting() {
+  local name="$1" value="$2"
+  # The dotfiles script's log is its own. Both writing to one file would mix them.
+  if [[ $name == log_file && $OLD_CONFIG_IS_FROM_DOTYARD != true ]]; then
+    return 0
+  fi
+  if ! check_conf_value settings "$name" "$value"; then
+    log warn "$OLD_CONFIG_ORIGIN: skipped the setting $name: $LINE_MISTAKE"
+  elif [[ $'\n'$IMPORTED_SETTINGS == *$'\n'"$name = "* ]]; then
+    log warn "$OLD_CONFIG_ORIGIN: skipped the second $name setting"
+  else
+    IMPORTED_SETTINGS+="$name = $value"$'\n'
+  fi
 }
 
 # Prints how many tools were found, for messages: "1 required, 4 other tools".
@@ -109,30 +133,32 @@ describe_imported_tools() {
   echo "$required_count required, $other_count other tools"
 }
 
-# Makes the imported tools and settings count for this run. A dry run needs
-# this, because it has written no file to read them from.
+# Makes the imported tools and settings count for this run, also when no file was
+# written to read them from.
 use_imported_config() {
   local settings_line
   MACHINE_CONFIG_LOADED=true
   REQUIRED_TOOL_NAMES="$IMPORTED_REQUIRED_TOOLS"
   OTHER_TOOL_NAMES="$IMPORTED_OTHER_TOOLS"
   while IFS= read -r settings_line; do
-    if [[ $settings_line =~ ^\ \ ([A-Za-z0-9_]+):\ (.*)$ ]]; then
-      keep_setting "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    split_conf_line "$settings_line"
+    if [[ $LINE_KIND == value ]]; then
+      keep_setting "$LINE_KEY" "$LINE_VALUE"
     fi
   done <<<"$IMPORTED_SETTINGS"
 }
 
-# Writes config.yml when there is none yet. After this,
+# Writes dotyard.conf when there is none yet. After this,
 # match_config_to_installed_tools takes off what isn't installed here.
 create_first_config() {
-  local shown_config_file
+  local shown_config_file old_file_note=""
   if [[ -z $DOTYARD_REPO || -f $DOTYARD_CONFIG ]]; then
     return 0
   fi
-  shown_config_file="$(shorten_home_path "$CONFIG_DIR")/config.yml"
+  shown_config_file="$(shorten_home_path "$DOTYARD_CONFIG")"
   find_old_config
   sort_old_config_records
+  use_imported_config
 
   if [[ $DRY_RUN == true ]]; then
     if [[ -n $OLD_CONFIG_ORIGIN ]]; then
@@ -140,17 +166,17 @@ create_first_config() {
     else
       log info "dry run, would write an empty $shown_config_file (new machine)"
     fi
-    use_imported_config
     return 0
   fi
 
-  mkdir -p "$CONFIG_DIR"
-  print_new_config "$IMPORTED_SETTINGS" >"$DOTYARD_CONFIG"
+  # It has shown an error when this fails. The run goes on with what was read.
+  create_config_file "$IMPORTED_SETTINGS" "$IMPORTED_REQUIRED_TOOLS" "$IMPORTED_OTHER_TOOLS" || return 0
+  if [[ $OLD_CONFIG_IS_FROM_DOTYARD == true ]]; then
+    old_file_note="; the old file is still there, but dotyard doesn't read it any more"
+  fi
   if [[ -n $OLD_CONFIG_ORIGIN ]]; then
-    write_config_tool_lists "$IMPORTED_REQUIRED_TOOLS" "$IMPORTED_OTHER_TOOLS" || return 0
-    log success "wrote $shown_config_file from $OLD_CONFIG_ORIGIN ($(describe_imported_tools))"
+    log success "wrote $shown_config_file from $OLD_CONFIG_ORIGIN ($(describe_imported_tools))$old_file_note"
   else
     log success "new machine: wrote $shown_config_file (the tools installed here go in it); pick more with: dotyard (or dotyard link <tool>)"
   fi
-  use_imported_config
 }

@@ -83,7 +83,7 @@ set_fake_machine_paths() {
   COMMAND_LOG="$FAKE_MACHINE/command-log"
   # What the pretend logger was called with, one line per call.
   JOURNAL="$FAKE_MACHINE/journal"
-  DOTYARD_CONFIG_FILE="$FAKE_HOME/.config/dotyard/config.yml"
+  DOTYARD_CONFIG_FILE="$FAKE_HOME/.config/dotyard/dotyard.conf"
 
   # The pretend commands come first, so they hide the real ones.
   FAKE_PATH="$FAKE_MACHINE/commands:$FAKE_MACHINE/installed-programs"
@@ -232,10 +232,13 @@ assert_repo_unchanged() {
   assert_same_text "" "$(git -C "$DOTFILES_REPO" status --porcelain)"
 }
 
-# Prints the names in one list of dotyard's config.yml, with a space between.
+# Prints the names in one list of dotyard's dotyard.conf, with a space between.
 # Argument 1: the list, tools or required.
 tools_in_config() {
-  "$TEST_TOOLS/yq/yq" eval ".$1 | join(\" \")" "$DOTYARD_CONFIG_FILE"
+  awk -v section="[[$1]]" '
+    /^\[\[/ { in_section = ($0 == section); next }
+    in_section && NF && !/^#/ { printf "%s%s", separator, $0; separator = " " }
+  ' "$DOTYARD_CONFIG_FILE"
 }
 
 # Prints one line for every file, folder and link in the home and the repo,

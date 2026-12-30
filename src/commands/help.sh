@@ -41,14 +41,14 @@ Usage: dotyard [command] [tool...] [flags]
 Commands:
   add <tool...>         adopt a ~/.config/<tool> folder into the repo
   remove <tool...>      undo add, restore the old config, and remove the repo copy
-  link [tool...]        install tools and link their configs (no tool = config.yml)
+  link [tool...]        install tools and link their configs (no tool = dotyard.conf)
   unlink [tool...]      remove tools and their links (no tool = pick from a list)
   update                pull the repo, run the hooks, show what changed
   self-update           update dotyard itself (--check: only look)
   wipe                  undo everything dotyard set up here (for re-testing)
   status [tool]         what's installed and linked
   doctor [tool]         check (and fix) what dotyard needs
-  backup <folder>       copy the files listed in backup.yml to a folder
+  backup <folder>       copy the files listed in backup.conf to a folder
   restore <folder>      put the files of a backup back
   list <type>           names only: aliases, functions or tools
   help [command]        this overview, or help for one command
@@ -58,7 +58,7 @@ Flags (work anywhere on the line):
   -v, --verbose         show every step
   --force               no questions, no backups (link, update, interactive);
                         unlink, remove: also required tools
-  --required            link: add the tools to required: in config.yml
+  --required            link: add the tools to [[required]] in dotyard.conf
   --no-color            the banner without colour (interactive, update)
   --version             print "dotyard <version>" and stop; in a clone of
                         dotyard's repo, the version git describes

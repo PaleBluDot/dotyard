@@ -1,51 +1,68 @@
-# Reads config.yml, the file that says what this machine uses.
+# Reads dotyard.conf, the file that says what this machine uses.
 #
 # It holds the tools of this machine, which of them are required, and the
-# settings. write-machine-config.sh changes the file.
+# settings. write-machine-config.sh changes the file. Its sections that change
+# the manifest of a tool, and [[hooks]], aren't used here.
 #
 # A setting is kept in a variable SETTING_<name>, with an = sign in front of the
 # value to tell an empty value from none.
 
-# true once config.yml has been read, or when there is nothing to read.
+# true once dotyard.conf has been read, or when there is nothing to read.
 MACHINE_CONFIG_LOADED=false
 
-# The names in the two lists of config.yml, one per line, each ending in a
-# newline. REQUIRED_TOOL_NAMES is required:, OTHER_TOOL_NAMES is tools:.
+# What is wrong in dotyard.conf, one mistake per line, such as
+# "dotyard.conf:3: unknown key colour in [[settings]]". Empty when nothing is.
+MACHINE_CONFIG_MISTAKES=""
+
+# The names in the two lists of dotyard.conf, one per line, each ending in a
+# newline. REQUIRED_TOOL_NAMES is [[required]], OTHER_TOOL_NAMES is [[tools]].
 REQUIRED_TOOL_NAMES=""
 OTHER_TOOL_NAMES=""
 
-# Reads config.yml, if that wasn't done yet. A file that isn't there is the same
-# as an empty one. Warns when the file can't be read.
+# Reads dotyard.conf, if that wasn't done yet. A file that isn't there is the same
+# as an empty one. The lines without a mistake count, also when others have one.
 load_machine_config() {
   if [[ $MACHINE_CONFIG_LOADED == true ]]; then
     return 0
   fi
   MACHINE_CONFIG_LOADED=true
+  MACHINE_CONFIG_MISTAKES=""
   REQUIRED_TOOL_NAMES=""
   OTHER_TOOL_NAMES=""
-  if [[ ! -f $DOTYARD_CONFIG ]] || ! command -v yq >/dev/null 2>&1; then
+  if [[ ! -f $DOTYARD_CONFIG ]]; then
     return 0
   fi
 
-  # One line for each setting and each tool, with tabs between the fields.
-  local records record kind name value
-  if ! records="$(query_yaml '(.settings // {} | to_entries | .[] | select((.value | tag) != "!!null") | "setting\t" + .key + "\t" + (.value | tostring)),
-    (.required // [] | .[] | "required\t" + (. | tostring)),
-    (.tools // [] | .[] | "tools\t" + (. | tostring))' "$DOTYARD_CONFIG" 2>/dev/null)"; then
-    log warn "$(shorten_home_path "$DOTYARD_CONFIG") can't be read; run: dotyard doctor"
-    return 0
-  fi
+  # Only the mistakes: those are on standard error.
+  MACHINE_CONFIG_MISTAKES="$(read_conf_file "$DOTYARD_CONFIG" settings 2>&1 >/dev/null)" || true
+  MACHINE_CONFIG_MISTAKES="${MACHINE_CONFIG_MISTAKES//"$DOTYARD_CONFIG"/dotyard.conf}"
 
-  while IFS= read -r record; do
-    [[ -n $record ]] || continue
-    record="${record//$'\t'/$FIELD_SEPARATOR}"
-    IFS="$FIELD_SEPARATOR" read -r kind name value <<<"$record"
-    case "$kind" in
-      setting) keep_setting "$name" "$value" ;;
-      required) REQUIRED_TOOL_NAMES+="$name"$'\n' ;;
-      tools) OTHER_TOOL_NAMES+="$name"$'\n' ;;
+  # Then the lines without one. The _ parts aren't needed here.
+  local section key value
+  while IFS="$CONF_SEPARATOR" read -r _ _ section _ key value; do
+    # The line of the [[section]] itself has no key.
+    [[ -n $key ]] || continue
+    case "$section" in
+      settings) keep_setting "$key" "$value" ;;
+      required) REQUIRED_TOOL_NAMES+="$key"$'\n' ;;
+      tools) OTHER_TOOL_NAMES+="$key"$'\n' ;;
     esac
-  done <<<"$records"
+  done < <(read_conf_file "$DOTYARD_CONFIG" settings 2>/dev/null || true)
+}
+
+# Stops the run with exit code 1 when dotyard.conf has a mistake in it, and shows
+# them all. For commands that change something: a required tool on a line that
+# can't be read would otherwise be removed.
+stop_at_config_mistakes() {
+  local mistake
+  if [[ -z $MACHINE_CONFIG_MISTAKES ]]; then
+    return 0
+  fi
+  while IFS= read -r mistake; do
+    log error "$mistake"
+  done <<<"$MACHINE_CONFIG_MISTAKES"
+  log error "nothing changed; correct $(shorten_home_path "$DOTYARD_CONFIG") first"
+  exit 1
 }
 
 # Keeps a setting for the rest of this run. A name that can't be part of a
@@ -75,14 +92,14 @@ tool_is_required() {
   is_line_in_list "$1" "$REQUIRED_TOOL_NAMES"
 }
 
-# Says whether a tool is in one of the two lists of config.yml.
+# Says whether a tool is in one of the two lists of dotyard.conf.
 #   $1: the tool
 tool_is_in_config() {
   load_machine_config
   is_line_in_list "$1" "$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES"
 }
 
-# Prints the list of config.yml a tool is in: required, tools, or - for none.
+# Prints the list of dotyard.conf a tool is in: required, tools, or - for none.
 #   $1: the tool
 print_config_list_of_tool() {
   if tool_is_required "$1"; then
@@ -94,7 +111,7 @@ print_config_list_of_tool() {
   fi
 }
 
-# Prints the tools in config.yml that exist and are used on this platform, one
+# Prints the tools in dotyard.conf that exist and are used on this platform, one
 # per line, in the order of manifest.yml.
 list_config_tools() {
   local tool

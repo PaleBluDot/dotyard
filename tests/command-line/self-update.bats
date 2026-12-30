@@ -343,11 +343,11 @@ wait_for_version_check() {
   assert_not_contains "$output$stderr" "GitHub"
 }
 
-@test "check_for_updates: false turns the daily check off" {
+@test "check_for_updates = false turns the daily check off" {
   create_dotfiles_origin
   start_with_installed_release 1.0.0
   mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
-  printf 'settings:\n  check_for_updates: false\nrequired: []\ntools: []\n' >"$DOTYARD_CONFIG_FILE"
+  printf '[[settings]]\ncheck_for_updates = false\n' >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard update
   assert_exit_code 0
   assert_not_contains "$(cat "$COMMAND_LOG")" "releases/latest"

@@ -62,7 +62,8 @@ setup() {
 
 - Test through the command line, and check files, output and exit codes. Don't
   call dotyard's own functions: then its code can change without the tests.
-  Only `read-conf-file.bats` does, because no command uses that reader yet.
+  Only `read-conf-file.bats` does, because `scripts/check-manifests` uses that
+  reader too.
 - Use the `assert_` functions, not `[[ ... ]]`. In Bash 3.2 a `[[ ... ]]` that is
   false doesn't stop a test, unless it is the last line.
 - `dotyard` runs without a terminal. `dotyard_with_answer y link git` runs it on

@@ -15,7 +15,7 @@ Adopt an existing tool config from ~/.config/<tool> into the dotfiles repo:
      and links mapping.
   4. Backs up ~/.config/<tool> to <tool>.bak (or deletes with --force).
      An older <tool>.bak is never replaced: add stops before it starts.
-  5. Links the tool into place and registers it in config.yml (tools:).
+  5. Links the tool into place and adds it to [[tools]] in dotyard.conf.
 
   -d  show what would happen, change nothing
   -v  show every step
@@ -35,12 +35,12 @@ dotyard remove <tool...> [-d] [-v] [--force]
 Reverse dotyard add without removing the installed package:
   1. Removes the repo symlink at ~/.config/<tool>.
   2. Restores ~/.config/<tool>.bak when it exists.
-  3. Removes the tool from config.yml and manifest.yml.
+  3. Removes the tool from dotyard.conf and manifest.yml.
   4. Removes config/<tool> from the repo.
 
 The live config must still be a link into this repo. Without --force, a
 missing backup stops the removal so the old config is not lost, and a
-required tool (required: in config.yml) is kept.
+required tool ([[required]] in dotyard.conf) is kept.
 
   -d  show what would happen, change nothing
   -v  show every step
@@ -59,9 +59,9 @@ dotyard link [tool...] [--required] [-d] [-v] [--force]
 
 Install tools and link their configs: install the package if it's missing
 (neither its command nor the package manager finds it), link every config,
-clone its repos, run its hook, and add it to config.yml (tools:).
-No tool = every tool in config.yml. --required adds the named tools to
-required: instead (unlink and the interactive screen keep those).
+clone its repos, run its hook, and add it to [[tools]] in dotyard.conf.
+No tool = every tool in dotyard.conf. --required adds the named tools to
+[[required]] instead (unlink and the interactive screen keep those).
 
 Order: priority: high first, then the required tools, then the rest.
 A tool with nothing to install here (~ in manifest.yml, or no package:) is
@@ -98,7 +98,7 @@ it in again anyway (for values changed in 1Password). A file of your own
 in its place is backed up first, after asking. With --force there is no
 question and no backup.
 
-With no tool named, shell: in config.yml (zsh, bash or fish) is linked
+With no tool named, the shell in dotyard.conf (zsh, bash or fish) is linked
 and required, and made the login shell with chsh when it isn't yet.
 
 Things to do by hand (apps to download) are listed under "Next steps" at
@@ -108,7 +108,7 @@ the end.
   -v  also show the package manager's output and ls -l of each link
   --force  no questions, no backups: replace files and folders, and fill
            in 1Password files again
-  --required  add the named tools to required: in config.yml
+  --required  add the named tools to [[required]] in dotyard.conf
 
 Examples:
   dotyard link -dv nvim fd
@@ -123,18 +123,18 @@ dotyard unlink [tool...] [-d] [-v] [--force]
 
 Remove tools: the package, then its clones (only real clones of the repo
 manifest.yml names), then the config links (backups are put back), then
-the tool comes off config.yml. Doesn't ask before removing the package.
+the tool comes off dotyard.conf. Doesn't ask before removing the package.
 Hook steps aren't undone.
 
-  dotyard unlink             interactive: pick from the tools in config.yml
+  dotyard unlink             interactive: pick from the tools in dotyard.conf
   dotyard unlink cowsay      that tool
 
 Removes the package only (pacman -R, apt remove, ...), never its
-dependencies. If removing fails, the tool stays linked and in config.yml.
+dependencies. If removing fails, the tool stays linked and in dotyard.conf.
 A tool with nothing to install here is just unlinked.
 
-A required tool (required: in config.yml) isn't removed; --force removes
-it and takes it off required:.
+A required tool ([[required]] in dotyard.conf) isn't removed; --force removes
+it and takes it off [[required]].
 
   -d  show what would happen, change nothing
   -v  show every step
@@ -151,14 +151,14 @@ show_help_for_interactive() {
 dotyard [-d] [-v] [--force]
 
 Interactive setup, four steps:
-  1. every tool used on this platform, the ones in config.yml switched on.
+  1. every tool used on this platform, the ones in dotyard.conf switched on.
      Switched on = link (install + link), switched off = unlink (unlink +
      remove the package). Required tools can't be switched off here.
   2. which of the picked tools are required on this machine.
   3. the theme (config/omarchy/themes; theme-set switches to it after the
      tools are set up; keeping the current one changes nothing).
   4. the login shell: zsh, bash or fish, starting on the current one. Asked
-     once: saved as shell: in config.yml, linked, required here, and set
+     once: saved as shell in dotyard.conf, linked, required here, and set
      with chsh (asks for your password). --force asks again. Not on
      Windows.
 
@@ -182,11 +182,11 @@ dotyard wipe [-d] [-v]
 Undo everything dotyard set up on this machine, to test it again from
 scratch:
   - every tool used here: remove its clones, its links and system copies
-    (backups are put back), and for the tools in config.yml its package
+    (backups are put back), and for the tools in dotyard.conf its package
     (not the required ones)
   - then dotyard's own link (~/.local/bin/dotyard)
 
-Kept: required packages, config.yml (so "dotyard link" sets up the
+Kept: required packages, dotyard.conf (so "dotyard link" sets up the
 same tools again), and everything the repo tracks: no tracked file is
 changed or removed (a gitignored clone inside it is removed with its
 tool). The log stays too. Hook steps aren't undone. A package others
@@ -214,8 +214,8 @@ repo. When that brings a new release of the dotfiles repo, it ends with
 the version change and what's new in it.
 
 It also says when there is a newer dotyard, at most once a day; that one
-comes with "dotyard self-update". Setting check_for_updates to false in
-your settings file turns this off ("dotyard help" shows where that is).
+comes with "dotyard self-update". The line check_for_updates = false under
+[[settings]] in dotyard.conf turns this off.
 
   -d       show what's coming in and change nothing
   -v       show every step, including each hook as it runs
@@ -258,12 +258,12 @@ show_help_for_status() {
 dotyard status [tool] [-v]
 
   dotyard status          every tool used here: CONFIG (required, tools
-                           or - for not in config.yml), INSTALLED, LINKED
+                           or - for not in dotyard.conf), INSTALLED, LINKED
   dotyard status nvim   one tool: package, command, where it's installed,
                            version, its hook, and each link (source,
                            symlink, problem)
 
-Changes nothing, not even config.yml: a tool installed or removed outside
+Changes nothing, not even dotyard.conf: a tool installed or removed outside
 dotyard shows up there after the next link, unlink or doctor.
 
 Example:
@@ -279,9 +279,9 @@ dotyard doctor [tool] [-d] [-v]
 Check that everything dotyard needs is in place, and fix what it can:
   OS and package manager, git, yq (installs either when missing; on
   Debian/Ubuntu yq comes from its GitHub release, checksum-verified),
-  manifest.yml and config.yml, the dotyard command link, PATH, and every
+  manifest.yml and dotyard.conf, the dotyard command link, PATH, and every
   tool in manifest.yml (platform names, link sources, hooks). It also
-  makes config.yml match the tools that are installed.
+  makes dotyard.conf match the tools that are installed.
 
   dotyard doctor          everything above
   dotyard doctor nvim     one tool: OS, yq and manifest.yml (git too when
@@ -305,7 +305,7 @@ show_help_for_backup() {
   cat <<'EOF'
 dotyard backup <folder> [-d]
 
-Copy the files listed in config/dotyard/backup.yml, in your dotfiles repo, to
+Copy the files listed in config/dotyard/backup.conf, in your dotfiles repo, to
 a new or empty folder, with their permissions and owners. Also saves the
 output of the commands listed there, such as database dumps, and writes
 checksums (SHA256SUMS) and a guide (RESTORE.md). dotyard's own settings folder

@@ -21,7 +21,7 @@ setup() {
   assert_repo_unchanged
 }
 
-@test "unlink removes the package and takes the tool off config.yml" {
+@test "unlink removes the package and takes the tool off dotyard.conf" {
   dotyard link fd starship
   run --separate-stderr dotyard unlink fd
   assert_exit_code 0

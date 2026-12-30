@@ -1,6 +1,6 @@
 # The list to pick from for dotyard unlink without a tool name.
 
-# Shows the tools in config.yml and removes the ones that are picked. Required
+# Shows the tools in dotyard.conf and removes the ones that are picked. Required
 # tools aren't in the list.
 # Exit code: 1 when a tool failed.
 unlink_picked_tools() {
@@ -21,7 +21,7 @@ unlink_picked_tools() {
 
   print_always ""
   if [[ ${#removable_tools[@]} -eq 0 ]]; then
-    print_always "No tools in config.yml to unlink${required_tools:+ (required: $required_tools)}."
+    print_always "No tools in dotyard.conf to unlink${required_tools:+ (required: $required_tools)}."
     return 0
   fi
   if can_use_gum; then
@@ -67,7 +67,7 @@ pick_tools_to_unlink_by_number() {
   local required_tools="$1" tool number=0
   shift
   PICKED_NUMBERS=()
-  print_always "Tools in config.yml:"
+  print_always "Tools in dotyard.conf:"
   for tool in "$@"; do
     number=$((number + 1))
     print_always "$(printf '  %2d) %-16s %s' "$number" "$tool" "$(describe_tool_state "$tool")")"

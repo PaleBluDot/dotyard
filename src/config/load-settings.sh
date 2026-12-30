@@ -5,14 +5,14 @@
 #                                     package, links and clones
 #   config/dotfiles/hooks/<tool>.sh   in the dotfiles repo: extra steps for one
 #                                     tool (optional)
-#   ~/.config/dotyard/config.yml      what this machine uses: its settings and
+#   ~/.config/dotyard/dotyard.conf    what this machine uses: its settings and
 #                                     tools
 
 # Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"
 
 # The theme for machines without Omarchy. Empty: no theme is applied until the
-# user picks one, on the setup screen or in config.yml.
+# user picks one, on the setup screen or in dotyard.conf.
 THEME=""
 
 # Prints the answer to a question about a YAML file. Uses mikefarah's yq.
@@ -27,7 +27,7 @@ manifest_can_be_read() {
   [[ -n $DOTYARD_TOOLS && -f $DOTYARD_TOOLS ]] && command -v yq >/dev/null 2>&1
 }
 
-# Reads manifest.yml, the hooks and config.yml, and applies the settings. Does
+# Reads manifest.yml, the hooks and dotyard.conf, and applies the settings. Does
 # nothing when manifest.yml can't be read yet.
 #
 # Call this directly, not inside $(...). That would be a separate process, and
@@ -39,14 +39,27 @@ load_settings() {
   load_manifest
   # Asked once here, so that every $(...) after this has the answer already.
   has_graphical_interface || true
-  # help, list and status only read, so they don't make a config.yml.
+  # help, list and status only read, so they don't make a dotyard.conf.
   case "$COMMAND_NAME" in
     help | list | status) ;;
     *) create_first_config ;;
   esac
   load_machine_config
+  case "$COMMAND_NAME" in
+    # These don't need the file.
+    help | list) ;;
+    # doctor shows the mistakes as failed checks.
+    doctor) ;;
+    # status changes nothing, so it can go on with the lines that are fine.
+    status)
+      if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
+        log warn "dotyard.conf has mistakes in it, so this can be incomplete; run: dotyard doctor"
+      fi
+      ;;
+    *) stop_at_config_mistakes ;;
+  esac
 
-  # A setting that isn't in config.yml keeps its default.
+  # A setting that isn't in dotyard.conf keeps its default.
   local value
   value="$(print_setting theme)"
   THEME="${value:-$THEME}"
@@ -59,9 +72,8 @@ load_settings() {
 # Changes LOG_FILE to the log_file setting, when it is set and can be written.
 use_log_file_setting() {
   local wanted_log_file
-  wanted_log_file="$(print_setting log_file)"
-  # In YAML a ~ is just a character. Turn one at the start into the home folder.
-  wanted_log_file="${wanted_log_file/#\~/$HOME}"
+  expand_home_folder "$(print_setting log_file)"
+  wanted_log_file="$FULL_PATH"
   if [[ -z $wanted_log_file || $wanted_log_file == "$LOG_FILE" ]]; then
     return 0
   fi
@@ -74,7 +86,7 @@ use_log_file_setting() {
 }
 
 # Stops the run with exit code 1 when the tools can't be read, and says what to
-# do. For commands that need them. config.yml may be missing: that is normal on
+# do. For commands that need them. dotyard.conf may be missing: that is normal on
 # a new machine.
 require_manifest() {
   if [[ -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
