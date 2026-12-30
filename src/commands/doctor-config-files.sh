@@ -37,21 +37,10 @@ check_manifest() {
     return 0
   fi
   MANIFEST_IS_VALID=true
-  report_passed_check "manifest.yml: valid YAML, $(grep -c . <<<"$MANIFEST_TOOL_NAMES") tools, $(count_hooks) hooks ($DOTYARD_TOOLS)"
+  report_passed_check "manifest.yml: valid YAML, $(grep -c . <<<"$MANIFEST_TOOL_NAMES") tools ($DOTYARD_TOOLS)"
   if [[ -f $DOTYARD_REPO/config/dotfiles/config.yaml ]]; then
     log warn "config/dotfiles/config.yaml is the old layout; manifest.yml replaced it (#51). Delete it once dotyard.conf is written"
   fi
-}
-
-# Prints how many hooks the dotfiles repo has.
-count_hooks() {
-  local hook_path hook_count=0
-  for hook_path in "$HOOKS_DIR"/*.sh; do
-    if [[ -f $hook_path ]]; then
-      hook_count=$((hook_count + 1))
-    fi
-  done
-  echo "$hook_count"
 }
 
 # Checks that dotyard.conf is there and can be read, and that its tools exist.
@@ -117,7 +106,7 @@ warn_about_tools_in_config() {
     fi
   done <<<"$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES"
   if [[ -n $unknown_tools ]]; then
-    log warn "dotyard.conf: not tools (not in manifest.yml or hooks/): $unknown_tools"
+    log warn "dotyard.conf: not tools (not in manifest.yml, and no hook has the name): $unknown_tools"
   fi
   if [[ -n $unused_tools ]]; then
     log warn "dotyard.conf: not used on ${PLATFORM:-this platform}, skipped: $unused_tools"

@@ -2,7 +2,7 @@
 #
 # dotyard can be a clone of its repo, a release that the curl line from the
 # README installed, a package, or a dotyard file on its own. That decides how it
-# is updated, and where manifests/ and hooks/ are. Everything here needs
+# is updated, and where manifests/ is. Everything here needs
 # DOTYARD_FOLDER, which find_dotfiles_repo sets.
 
 # Prints how this dotyard was installed:
@@ -55,11 +55,11 @@ print_package_update_command() {
   esac
 }
 
-# Prints the folder with the files that ship with dotyard, manifests/ and
-# hooks/. In a clone, a release and Scoop they are next to the dotyard file. The
-# other packages have them in ../share/dotyard.
-# Exit code: 1, after an error message, when they aren't there. Call this only
-# when the files are needed: a dotyard file on its own works without them.
+# Prints the folder with the files that ship with dotyard, manifests/.
+# In a clone, a release and Scoop it is next to the dotyard file. The other
+# packages have it in ../share/dotyard.
+# Exit code: 1, after an error message, when it isn't there. Call this only
+# when it is needed: a dotyard file on its own works without it.
 print_shipped_files_folder() {
   if [[ -n $DOTYARD_FOLDER && -d $DOTYARD_FOLDER/manifests ]]; then
     echo "$DOTYARD_FOLDER"
@@ -67,7 +67,7 @@ print_shipped_files_folder() {
     # Through cd, so the path has no .. in it.
     (cd "$DOTYARD_FOLDER/../share/dotyard" && pwd -P)
   else
-    log error "dotyard's own manifests/ and hooks/ aren't next to ${DOTYARD_FOLDER:-it} or in ../share/dotyard; install dotyard again (see the README)"
+    log error "dotyard's own manifests/ isn't next to ${DOTYARD_FOLDER:-it} or in ../share/dotyard; install dotyard again (see the README)"
     return 1
   fi
 }

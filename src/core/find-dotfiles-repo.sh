@@ -77,16 +77,16 @@ find_dotfiles_repo() {
     search_dotfiles_repo
   fi
 
-  # In the repo: the list of all tools, manifest.yml, and the hooks.
+  # In the repo: the list of all tools, manifest.yml.
   DOTYARD_TOOLS=""
-  HOOKS_DIR=""
   if [[ -n $DOTYARD_REPO ]]; then
     DOTYARD_TOOLS="$DOTYARD_REPO/config/dotfiles/manifest.yml"
-    HOOKS_DIR="$DOTYARD_REPO/config/dotfiles/hooks"
   fi
-  # Outside the repo, never committed: what this machine uses, dotyard.conf.
+  # Outside the repo, never committed: what this machine uses, dotyard.conf, and
+  # the user's hooks.
   CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotyard"
   DOTYARD_CONFIG="$CONFIG_DIR/dotyard.conf"
+  HOOKS_DIR="$CONFIG_DIR/hooks"
 
   # Exported for the hooks.
   export DOTYARD_REPO DOTYARD_CONFIG

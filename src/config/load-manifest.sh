@@ -8,7 +8,6 @@
 #   MANIFEST_tool_<tool>_PRIORITY             "high" when the tool goes first
 #   MANIFEST_tool_<tool>_NEEDS_GRAPHICAL_INTERFACE   "1" for gui: true
 #   MANIFEST_tool_<tool>_HAS_PACKAGE          "1" when it has package:
-#   MANIFEST_tool_<tool>_HAS_HOOK             "1" when hooks/<tool>.sh exists
 #   MANIFEST_tool_<tool>_PACKAGE_<platform>   "=" and the package name, or names
 #                                             with spaces between. Only "=" means
 #                                             there is nothing to install.
@@ -16,7 +15,8 @@
 #   MANIFEST_tool_<tool>_LINKS                lines of: source, platform and
 #                                             destination
 #   MANIFEST_tool_<tool>_CLONES               lines of: repo and destination
-# <platform> is "all" when the manifest doesn't name one.
+# <platform> is "all" when the manifest doesn't name one. find-hooks.sh adds
+# variables for the tool's hook.
 
 # true once manifest.yml has been read.
 MANIFEST_LOADED=false
@@ -145,32 +145,6 @@ keep_manifest_record() {
   esac
 }
 
-# Finds the hooks and keeps which tools have one. A hook without an entry in
-# manifest.yml is a tool of its own.
-load_hook_names() {
-  local hook_path tool high_priority_hooks
-  if [[ -z $HOOKS_DIR || ! -d $HOOKS_DIR ]]; then
-    return 0
-  fi
-  # A hook can have a line PRIORITY=high. One grep for all hooks is faster.
-  high_priority_hooks="$(grep -l '^PRIORITY=high' "$HOOKS_DIR"/*.sh 2>/dev/null)" || true
-  for hook_path in "$HOOKS_DIR"/*.sh; do
-    # Without any hook, the loop gets the pattern itself.
-    [[ -f $hook_path ]] || continue
-    # Only the file name, without .sh.
-    tool="${hook_path##*/}"
-    tool="${tool%.sh}"
-    set_tool_variable_prefix "$tool"
-    printf -v "${TOOL_VARIABLE_PREFIX}_HAS_HOOK" '1'
-    if is_line_in_list "$hook_path" "$high_priority_hooks"; then
-      printf -v "${TOOL_VARIABLE_PREFIX}_PRIORITY" 'high'
-    fi
-    if ! tool_exists "$tool"; then
-      MANIFEST_TOOL_NAMES+="$tool"$'\n'
-    fi
-  done
-}
-
 # Reads manifest.yml and the hooks, if that wasn't done yet. When yq can't read
 # the file, MANIFEST_LOADED stays false and nothing is kept.
 load_manifest() {
@@ -190,7 +164,7 @@ load_manifest() {
 }
 
 # Forgets everything about the tools and reads it again. For update, when the
-# new commits may have changed the files.
+# new commits may have changed the files, and for add, which changes manifest.yml.
 reload_manifest() {
   local variable_name
   # compgen -v prints the names of all variables that start with this.

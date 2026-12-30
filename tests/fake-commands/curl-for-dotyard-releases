@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # A pretend curl, so the command-line tests need no network. fake-machine.bash
-# links it as curl; the hook tests use the one called curl. It only knows the
+# links it as curl. It only knows the
 # addresses of dotyard's own releases, and serves them from the folder releases/
 # of the fake machine. fake-release.bash fills that folder.
 #

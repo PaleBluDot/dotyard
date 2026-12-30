@@ -24,7 +24,7 @@ class Dotyard < Formula
   # README by itself.
   def install
     bin.install "dotyard"
-    pkgshare.install "manifests", "hooks"
+    pkgshare.install "manifests"
     man1.install "man/dotyard.1"
     bash_completion.install "completions/dotyard.bash" => "dotyard"
     zsh_completion.install "completions/_dotyard"
@@ -35,6 +35,5 @@ class Dotyard < Formula
   test do
     assert_match "dotyard #{version}", shell_output("#{bin}/dotyard --version")
     assert_path_exists pkgshare/"manifests"
-    assert_path_exists pkgshare/"hooks"
   end
 end
