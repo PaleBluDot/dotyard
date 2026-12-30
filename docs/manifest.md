@@ -6,7 +6,7 @@ the defaults are wrong. Your own settings and changes go in
 [`dotyard.conf`](#your-own-settings-dotyardconf), in the same format.
 
 > The `dotyard` script doesn't read the manifests yet. In `dotyard.conf` it uses
-> `[[settings]]`, `[[required]]` and `[[tools]]`. The rest of this page is the format
+> `[[settings]]`, `[[packages]]`, `[[required]]` and `[[tools]]`. The rest of this page is the format
 > it will follow.
 
 ## The defaults
@@ -216,6 +216,11 @@ shell = zsh
 log_file = ~/.local/state/dotyard/dotyard.log
 backup_suffix = .bak
 
+[[packages]]
+# Packages without a config.
+pacman = htop jq
+brew = htop jq
+
 [[required]]
 # unlink and the setup screen never remove these.
 git
@@ -247,12 +252,39 @@ Every section can be left out.
 | | `log_file`: where the log goes |
 | | `backup_suffix`: the ending of backups, normally `.bak` |
 | | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
+| `[[packages]]` | Package manager = the packages to install that [aren't a tool](#packages-with-no-config) |
 | `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
 | `[[tools]]` | One tool name on each line: the other tools used here |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
 
 Only `[[required]]` and `[[tools]]` take names without ` = `, and they take
 nothing else.
+
+### Packages with no config
+
+`[[packages]]` is for packages you want on this machine that have no config in your
+dotfiles repo. It has one line for each package manager, with spaces between the
+packages:
+
+```ini
+[[packages]]
+pacman = htop jq
+yay = some-aur-package
+```
+
+- `dotyard link` without a tool installs the missing ones, after the tools. With
+  `-d` it only shows them.
+- Lines for package managers that this machine doesn't have are skipped.
+- For now, only the system's own package manager (`pacman`, `apt`, `dnf`, `brew` or
+  `winget`) and `yay` on Arch can install them. For another one that is on the
+  machine, dotyard warns and skips the line.
+- `dotyard unlink` and `dotyard wipe` never remove them. A package you take off the
+  list stays installed.
+- A name that starts with a dash or has odd characters in it is a mistake.
+
+`dotyard doctor` lists the packages you installed by hand that belong to no tool and
+aren't here yet, with the line to add. It never adds them itself. On Debian and
+Ubuntu, that list can also have packages that the system's installer put there.
 
 ### Change a manifest
 

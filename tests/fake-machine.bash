@@ -103,7 +103,7 @@ create_fake_machine() {
   touch "$COMMAND_LOG" "$FAKE_MACHINE/old-variables-log" "$JOURNAL"
 
   local command_name
-  for command_name in apt apt-cache dpkg dpkg-query brew; do
+  for command_name in apt apt-cache apt-mark dpkg dpkg-query brew; do
     ln -s "$TESTS_FOLDER/fake-commands/package-manager" "$FAKE_MACHINE/commands/$command_name"
   done
   ln -s "$TESTS_FOLDER/fake-commands/sudo" "$FAKE_MACHINE/commands/sudo"

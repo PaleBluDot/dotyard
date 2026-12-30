@@ -89,7 +89,7 @@ split_section_name() {
   local file_kind="$1" remaining_name="$2" last_word
   SECTION_TOOL="" SECTION_NAME="" SECTION_PLATFORM=""
 
-  if [[ $file_kind == settings ]] && list_has_word "settings required tools" "$remaining_name"; then
+  if [[ $file_kind == settings ]] && list_has_word "settings packages required tools" "$remaining_name"; then
     SECTION_NAME="$remaining_name"
     return 0
   fi
@@ -128,7 +128,7 @@ is_known_conf_key() {
   local section="$1" key="$2"
   case "$section" in
     tool) list_has_word "platforms priority gui command" "$key" ;;
-    package | command) list_has_word "$CONF_PACKAGE_MANAGERS" "$key" ;;
+    package | command | packages) list_has_word "$CONF_PACKAGE_MANAGERS" "$key" ;;
     settings) list_has_word "theme shell log_file backup_suffix check_for_updates" "$key" ;;
     link | clone) ;; # the keys are paths and repos: anything
   esac
@@ -175,7 +175,26 @@ find_value_mistake() {
         LINE_MISTAKE="check_for_updates must be true or false"
       fi
       ;;
+    "packages "*) find_package_name_mistake ;;
   esac
+}
+
+# Looks for something in LINE_VALUE that can't be the name of a package. A name
+# that starts with a dash would be read as an option by the package manager.
+# Sets: LINE_MISTAKE, when there is one.
+find_package_name_mistake() {
+  # In a variable, because Bash versions disagree on quotes after =~. The / and
+  # the : are for names such as my-tap/tools/fd and npm:prettier.
+  local name_pattern='^[A-Za-z0-9@][A-Za-z0-9@._+:/-]*$' package
+  local -a packages
+  # read splits the names without filling in a * with file names.
+  read -r -a packages <<<"$LINE_VALUE"
+  for package in "${packages[@]}"; do
+    if [[ ! $package =~ $name_pattern ]]; then
+      LINE_MISTAKE="\"$package\" can't be the name of a package; put only names there, with spaces between"
+      return 0
+    fi
+  done
 }
 
 # Checks that a line "key = value" can be in a section of dotyard.conf, so that
@@ -207,7 +226,7 @@ check_conf_value() {
 # Prints one line for each section and each value, with CONF_SEPARATOR between
 # these six parts:
 #   line number, tool, section, platform, key, value
-# The tool is empty in a manifest and in settings, required and tools.
+# The tool is empty in a manifest and in settings, packages, required and tools.
 # The platform is empty for every platform. In required and tools, the key is
 # the tool's name and the value is empty. Key and value are both empty on the
 # line of the section itself, so an empty section can be seen too.
