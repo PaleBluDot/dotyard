@@ -174,7 +174,7 @@ pull_dotfiles_repo() {
 cmd_update() {
   local tool failed_tools=""
   if ! command -v git >/dev/null 2>&1; then
-    log error "git isn't installed; run: dotyard doctor"
+    log error "git isn't installed; run: dotyard doctor fix"
     exit 1
   fi
   require_dotfiles_repo

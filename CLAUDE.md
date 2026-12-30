@@ -82,9 +82,11 @@ docs say what works today.
   `--dry-run`. It can write settings and a log. Use a container.
 - Each agent runs one Debian container at a time, for a quick check of what it
   changed. Name it `dyt-` and your task, and start it with `--rm`.
-- GitHub Actions runs `lint`, `current-bash` and `debian` on every pull request. Don't
-  run those yourself. Bash 3.2, Fedora, Arch and macOS are not tested: say so when
-  your change could matter there.
+- Before you report a change, run shellcheck and the test files that use it. GitHub
+  Actions only runs `lint` on a pull request into `dev`. All tests run on the one from
+  `dev` into `main`, after every change that goes into `dev`: don't run them all yourself.
+  Bash 3.2, Fedora, Arch and macOS are not tested: say so when your change could matter
+  there.
 - Remove only containers and images you made. Never use a Docker prune command.
 - All agents share one scratchpad. Make your own folder in it with
   `mktemp -d -p <scratchpad>`, and delete nothing outside it.
@@ -110,32 +112,44 @@ docs say what works today.
 
 ## How a change gets into dev
 
-1. **`builder`** builds it, fast, and opens the pull request.
-2. **`reviewer`** leads the review. It calls the specialists the change needs:
-   `security-reviewer`, `code-reviewer` and `experience-reviewer`. It writes one report. None of
+1. **`builder`** builds a small piece, fast, and tests it. It doesn't commit yet.
+2. **`code-reviewer`** reads every change before it is committed, however small, also a
+   fix. The lead, which is the main conversation, starts it. When it finds something, the
+   builder or refactorer fixes that, and it reads the fix too. Only then is it committed
+   and pushed, and the pull request opened if there is none. Only bringing `dev` in without
+   conflicts needs no look.
+3. **`reviewer`** leads the review of the pull request. It calls the specialists the change needs:
+   `security-reviewer`, `code-reviewer` and `usability-reviewer`. It writes one report. None of
    them changes anything.
-3. **`refactorer`** fixes and simplifies from that report, on the same branch.
-4. It is squashed into `dev`, once the checks pass.
+4. **`refactorer`** fixes and simplifies from that report, on the same branch.
+   Each of its commits goes through step 2 first.
+5. It is squashed into `dev`, once the checks pass. Then the full tests run on the pull
+   request into `main`. When one fails, fixing it comes first.
 
 The refactorer never runs without a report from the reviewer, and neither starts
 while the pull request is still being built.
 
-The owner starts `/finish-pr` (steps 2 to 4 for one pull request), `/final-review`
+The owner starts `/finish-pr` (steps 3 to 5 for one pull request), `/final-review`
 (everything, before `dev` goes into `main`) and `/fix-breaks` (sorts a list of breaks
 and fixes what the owner picks).
 
 When simple to use and simple code don't agree, simple to use wins.
 
 Subagents work in Claude Code's own worktrees, in `.claude/worktrees/`. Remove each
-one when its work is pushed. Run at most four subagents at once. The specialists of a
-review count too.
+one when its work is pushed. Run at most five subagents at once, and at
+most four that build or refactor. **The fifth place is only for a review agent**:
+`reviewer` or one of its specialists. Specialists count too, so start a `reviewer` only
+when there is room for the whole review. Together with its specialists it takes two or
+three places for a pull request, and four for the final review. A `code-reviewer` that looks before a commit goes first. An agent that has
+reported and stopped takes no place.
 
 **Never stop everything to wait for one job.** A running task, a review or a pull request
 only holds back work that changes the same files. Everything else goes on.
 
-- Each time a task starts or ends, look for free work, and start it until four subagents
-  run or nothing is left that can start safely. A review of one pull request is no reason
-  to leave the other places empty.
+- Each time a task starts or ends, look for free work, and start it until the
+  places are full, or nothing is left that can start safely. A review of one pull request
+  is no reason to leave the other places empty. Only the fifth place stays empty when
+  there is nothing to review.
 - Work smart, so that there are no merge conflicts: **no two running tasks change the same
   file.** Compare a new task with every running task and open pull request first, and give
   each agent its own files by name. Adding a line in another place of a plain list, such as

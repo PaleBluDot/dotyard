@@ -71,8 +71,46 @@ check_signing_config_can_be_written() {
   fi
 }
 
-# Writes local.gitconfig when it is missing or wrong, and sets
-# GIT_SIGNING_METHOD.
+# Says whether local.gitconfig may be written: it isn't there, or it is exactly what
+# dotyard wrote before. Anything else has lines of the user in it, and can be the only
+# copy, because git ignores this file.
+#   $1: the full path of local.gitconfig
+signing_config_may_be_replaced() {
+  local file_text program_path
+  if [[ ! -e $1 ]]; then
+    return 0
+  fi
+  file_text="$(cat "$1" 2>/dev/null)" || return 1
+  if [[ $file_text == "$(print_agent_signing_config)" ]]; then
+    return 0
+  fi
+  # The path of 1Password's program can be another one than now. It is the end of the file:
+  # with a line of the user after it, the text here has a line break in it.
+  program_path="${file_text##*program = }"
+  [[ $program_path != *$'\n'* && ($program_path == */op-ssh-sign || $program_path == */op-ssh-sign.exe) &&
+    $file_text == "$(print_op_signing_config "$program_path")" ]]
+}
+
+# For a local.gitconfig of the user's own: says which lines to add for signing through
+# 1Password. Says nothing when the file has a signing program that is there, or when
+# this machine signs through the ssh-agent, which needs no lines.
+#   $1: the full path of local.gitconfig
+#   $2: the same path for messages
+explain_own_signing_config() {
+  local program_path own_program
+  program_path="$(print_op_ssh_sign_path)"
+  # -C: the folder that dotyard runs in can be a repo that git can't open.
+  own_program="$(safe_git -C "$DOTYARD_REPO" config --file "$1" gpg.ssh.program 2>/dev/null)" || own_program=""
+  if [[ -z $program_path || -x $own_program ]]; then
+    log debug "git signing: $2 is the user's own; left it alone"
+    return 0
+  fi
+  # git also reads a section and its key on one line.
+  log warn "git signing: $2 in the dotfiles repo has lines of your own, so dotyard leaves it alone; to sign with 1Password, add this line to it: [gpg \"ssh\"] program = $program_path"
+}
+
+# Writes local.gitconfig when it is missing or has an older text of dotyard in it, and
+# sets GIT_SIGNING_METHOD. A file with lines of the user stays as it is.
 # Exit code: 1 when this machine can't sign, or when the file must not or can't be
 # written.
 set_up_git_signing() {
@@ -95,6 +133,10 @@ set_up_git_signing() {
   if [[ -f $config_file && $(cat "$config_file") == "$signing_config" ]]; then
     log debug "git signing: $shown_file is up to date"
     return 0
+  fi
+  if ! signing_config_may_be_replaced "$config_file"; then
+    explain_own_signing_config "$config_file" "$shown_file"
+    return 1
   fi
   if [[ $DRY_RUN == true ]]; then
     log info "dry run, would write $shown_file ($GIT_SIGNING_METHOD)"

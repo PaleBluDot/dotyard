@@ -20,6 +20,7 @@ print_quoted() {
 print_choices_command() {
   case "$1" in
     tools) echo "dotyard list tools 2>/dev/null" ;;
+    fix-and-tools) echo "echo fix; dotyard list tools 2>/dev/null" ;;
     # A link in ~/.config was already added, so only real folders.
     config-folders) echo "find ~/.config/ -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sed 's|.*/||'" ;;
     *) echo "printf '%s\\n' $1" ;;

@@ -45,13 +45,13 @@ is_fd_installed() {
   command -v fd >/dev/null || command -v fdfind >/dev/null
 }
 
-@test "doctor on a new machine installs yq" {
-  # Without the test's own yq, so dotyard has to get one.
-  FAKE_PATH="${FAKE_PATH/"$TEST_TOOLS/yq:"/}"
+@test "doctor fix on a new machine makes the dotyard command" {
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 0
+  assert_contains "$output" "no problems left"
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_contains "$output" "all checks passed"
-  assert_contains "$output" "mikefarah"
 }
 
 @test "link installs a missing package and links its config" {
@@ -108,9 +108,32 @@ is_fd_installed() {
   assert_same_text "$files_before" "$(describe_home_and_repo)"
 }
 
-@test "a package removed without dotyard comes off dotyard.conf" {
+@test "doctor fix installs a package that is missing" {
+  dotyard unlink fd
+  run is_fd_installed
+  assert_exit_code 1
+  # The user puts it back by hand.
+  sed 's/^\[\[tools\]\]$/&\
+fd/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
+  cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 0
+  is_fd_installed
+}
+
+@test "doctor fix leaves a package that was removed without dotyard" {
   remove_fd_without_dotyard
-  run --separate-stderr dotyard doctor git
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 1
+  assert_contains "$stderr" "to install it again: dotyard link fd, to stop using it: dotyard unlink fd"
+  run is_fd_installed
+  assert_exit_code 1
+}
+
+@test "a package removed without dotyard comes off dotyard.conf" {
+  run --separate-stderr dotyard link git
   assert_exit_code 0
   assert_contains "$output" "took off (not installed any more): fd"
   assert_same_text "" "$(tools_in_config tools)"

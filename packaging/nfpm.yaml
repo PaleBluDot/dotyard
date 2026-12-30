@@ -17,12 +17,7 @@ section: utils
 priority: optional
 maintainer: PaleBluDot <PaleBluDot@users.noreply.github.com>
 homepage: https://github.com/PaleBluDot/dotyard
-# The first line is the short summary.
-description: |-
-  install, link and manage the tools in your dotfiles repo
-  dotyard also needs yq version 4 by Mike Farah. The yq package in Debian and
-  Ubuntu is a different program. If yq is missing there, "dotyard doctor"
-  downloads the right one and checks its checksum.
+description: install, link and manage the tools in your dotfiles repo
 # There is no "license" line because dotyard has no license yet.
 
 contents:
@@ -61,18 +56,15 @@ contents:
 # it, but dotyard works without it: gum only makes the setup screens nicer.
 overrides:
   deb:
-    # No yq here, because Debian's is the wrong program (see the description).
     depends:
       - bash (>= 3.2)
       - git
     recommends:
       - gum
   rpm:
-    # Fedora's yq is the right one.
     depends:
       - bash >= 3.2
       - git
-      - yq >= 4
     recommends:
       - gum
 

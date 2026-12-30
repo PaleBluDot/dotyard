@@ -10,10 +10,8 @@ class Dotyard < Formula
   sha256 "@SHA256@"
   # There is no "license" line because dotyard has no license yet.
 
-  # Homebrew's gum is always recent enough, and its yq is the right one
-  # (mikefarah's).
+  # Homebrew's gum is always recent enough.
   depends_on "gum"
-  depends_on "yq"
 
   # On a Mac, the system's own Bash 3.2 and git are enough. On Linux,
   # Homebrew installs its own.

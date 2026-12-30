@@ -37,7 +37,7 @@ exists in their own images, or for a GitHub-hosted runner.
 | `tests/fixtures/dotfiles/` | A dotfiles repo with three tools: git, starship and fd |
 | `tests/fixtures/manifests/` | Manifests with a mix of links for those tools. `use-manifests.bats` uses the shipped ones |
 | `tests/Dockerfile` | The images |
-| `tests/install-test-tools` | Downloads bats and yq in fixed versions, and checks them |
+| `tests/install-test-tools` | Downloads bats in a fixed version, and checks it |
 | `tests/require-container.bash` | Refuses to run anywhere else |
 
 ## Add a test
@@ -64,7 +64,8 @@ setup() {
 - Test through the command line, and check files, output and exit codes. Don't
   call dotyard's own functions: then its code can change without the tests.
   Only `read-conf-file.bats` does, because `scripts/check-manifests` uses that
-  reader too, and tests that go through every command use `list_commands`.
+  reader too, `password-manager.bats`, for functions that no command uses yet, and
+  tests that go through every command, which use `list_commands`.
 - Use the `assert_` functions, not `[[ ... ]]`. In Bash 3.2 a `[[ ... ]]` that is
   false doesn't stop a test, unless it is the last line.
 - `dotyard` runs without a terminal. `dotyard_with_answer y link git` runs it on
@@ -75,9 +76,16 @@ setup() {
 
 ## On GitHub
 
-`.github/workflows/ci.yml` runs `tests/run` on every pull request into `dev` or
-`main`, on one Debian machine: `lint`, `current-bash` and `debian`. The job is
-called `ci`, and that is the one to require before a merge.
+`.github/workflows/ci.yml` runs on one Debian machine:
+
+| Pull request into | What runs |
+|---|---|
+| `dev` | Only `lint`, which is quick |
+| `main` | Everything: `lint`, `current-bash` and `debian` |
+
+The pull request from `dev` into `main` gets a new full run after every change that
+goes into `dev`. So look at that run after each one: a test that broke shows there.
+The job is called `ci`, and that is the one to require before a merge.
 
 Off for now: Bash 3.2, `launcher`, Fedora and Arch, which still run when you
 name them, and macOS. So a mistake that only shows up there isn't found on

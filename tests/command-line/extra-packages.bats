@@ -271,12 +271,19 @@ EOF
 
 # ─── Doctor's notes ─────────────────────────────────────────────────────
 
+# Repairs what doctor calls a problem, such as a link that isn't there yet. The notes
+# aren't problems, so with only those doctor ends with 0.
+repair_everything_else() {
+  dotyard doctor fix --force
+}
+
 @test "doctor lists packages installed by hand, with the line to add" {
   write_config_with_packages "$SYSTEM_MANAGER = htop"
   dotyard link
   install_by_hand jq tree
   local config_before
   config_before="$(cat "$DOTYARD_CONFIG_FILE")"
+  repair_everything_else
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   # git belongs to a tool, and htop is in dotyard.conf.
@@ -296,6 +303,7 @@ EOF
   skip_on_macos
   write_config_with_packages "apt = jq:amd64"
   install_by_hand jq
+  repair_everything_else
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_not_contains "$output" "installed by hand"
@@ -305,6 +313,7 @@ EOF
   skip_on_macos
   write_config_with_packages
   "$FAKE_MACHINE/commands/brew" install my-formula
+  repair_everything_else
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_not_contains "$output" "my-formula"
@@ -313,6 +322,7 @@ EOF
 @test "doctor shows ten of many packages, and all of them with -v" {
   write_config_with_packages
   install_by_hand p01 p02 p03 p04 p05 p06 p07 p08 p09 p10 p11 p12
+  repair_everything_else
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_contains "$output" ": 12 (p01, p02, p03, p04, p05, p06, p07, p08, p09, p10 and 2 more)"
@@ -332,6 +342,7 @@ EOF
   describe_package login-basics required admin ""
   describe_package linux-image optional kernel ""
   describe_package ubuntu-desktop optional universe/metapackages ""
+  repair_everything_else
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_contains "$output" "aren't in dotyard.conf: 2 (g++, my-app)"
@@ -342,6 +353,7 @@ EOF
   printf '%s\n' "*.key" "cache/" >"$DOTFILES_REPO/.gitignore"
   touch "$DOTFILES_REPO/config/git/one.key" "$DOTFILES_REPO/config/git/two.key" \
     "$DOTFILES_REPO/config/fd/cache/file"
+  repair_everything_else
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_contains "$output" "a reinstall would lose them: 3 (config/fd/cache, config/git/one.key, config/git/two.key)"
@@ -371,6 +383,7 @@ EOF
   mkdir -p "$DOTFILES_REPO/config/dotyard"
   echo "*.key" >"$DOTFILES_REPO/.gitignore"
   touch "$DOTFILES_REPO/one.key"
+  repair_everything_else
   local wrong_path
   for wrong_path in "one.key" "$DOTFILES_REPO/config/.." "$DOTFILES_REPO/./one.key"; do
     printf '%s\n' "[[git]]" "path = $wrong_path" >"$DOTFILES_REPO/config/dotyard/backup.conf"
@@ -388,6 +401,7 @@ EOF
   mkdir -p "$DOTFILES_REPO/config/dotyard"
   touch "$DOTFILES_REPO/config/dotyard/backup.conf"
   chmod 000 "$DOTFILES_REPO/config/dotyard/backup.conf"
+  repair_everything_else
   run --separate-stderr dotyard doctor
   assert_contains "$stderr" "can't tell which ignored files have a backup"
   rm -f "$DOTFILES_REPO/config/dotyard/backup.conf"
@@ -399,6 +413,7 @@ EOF
 @test "doctor shows control characters in a file name as ?" {
   echo "*.key" >"$DOTFILES_REPO/.gitignore"
   touch "$DOTFILES_REPO/"$'a\e[31m\npath = b.key'
+  repair_everything_else
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_contains "$output" "a reinstall would lose them: 1 (a?[31m?path = b.key)"
@@ -416,6 +431,7 @@ EOF
   # git prints a folder with only ignored files in it, and then those files too.
   mkdir -p "$DOTFILES_REPO/keys/old"
   touch "$DOTFILES_REPO/keys/one.key" "$DOTFILES_REPO/keys/old/two.key" "$DOTFILES_REPO/keys.key"
+  repair_everything_else
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_contains "$output" "a reinstall would lose them: 2 (keys.key, keys)"
