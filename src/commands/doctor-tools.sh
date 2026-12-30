@@ -53,12 +53,12 @@ check_one_tool_quickly() {
     if [[ -e $(config_source_path "$source") ]]; then
       continue
     fi
-    # Only a warning when this machine doesn't have the tool in config.yml.
+    # Only a warning when this machine doesn't have the tool in dotyard.conf.
     if tool_is_in_config "$tool"; then
       log error "$tool: link source config/$source doesn't exist"
       problem_count=$((problem_count + 1))
     else
-      log warn "$tool: link source config/$source doesn't exist (not in config.yml)"
+      log warn "$tool: link source config/$source doesn't exist (not in dotyard.conf)"
     fi
   done < <(list_tool_links "$tool")
   if [[ $link_count -eq 0 ]]; then
@@ -182,7 +182,7 @@ check_links_of_tool() {
       if tool_is_in_config "$tool"; then
         report_failed_check "$tool: link source config/$source doesn't exist"
       else
-        log warn "$tool: link source config/$source doesn't exist (not in config.yml)"
+        log warn "$tool: link source config/$source doesn't exist (not in dotyard.conf)"
       fi
       continue
     fi
@@ -194,7 +194,7 @@ check_links_of_tool() {
     elif tool_is_in_config "$tool"; then
       log warn "$link_text: $state_text (dotyard link $tool fixes it)"
     else
-      log info "$link_text: $state_text (not in config.yml)"
+      log info "$link_text: $state_text (not in dotyard.conf)"
     fi
   done < <(list_tool_links "$tool")
   if [[ $link_count -eq 0 ]]; then

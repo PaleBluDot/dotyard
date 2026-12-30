@@ -180,8 +180,8 @@ EOF
   assert_mistakes manifest '1: early comes before the first [[section]]
 3: unknown key version in [[tool]]
 4: "just words" must be a [[section]], a "key = value" or a # comment
-5: "gui =" must be a [[section]], a "key = value" or a # comment
-6: "gui=true" must be a [[section]], a "key = value" or a # comment
+5: the = in "gui =" needs a space on both sides, and a value after it
+6: the = in "gui=true" needs a space on both sides, and a value after it
 8: gui is in [[tool]] twice
 9: a [[section]] needs two brackets on both sides
 11: unknown key zypper in [[package]]
@@ -204,6 +204,7 @@ bat
 bat = yes
 git zsh
 bat
+git # mine
 [[link]]
 [[.link]]
 EOF
@@ -212,8 +213,9 @@ EOF
 6: [[tools]] takes one tool name on each line, and nothing else
 7: [[tools]] takes one tool name on each line, and nothing else
 8: bat is in [[tools]] twice
-9: unknown section [[link]]
-10: unknown section [[.link]]'
+9: a comment needs its own line, not one after a tool name
+10: unknown section [[link]]
+11: unknown section [[.link]]'
 }
 
 @test "conf file: only ~ and \$HOME at the start become the home folder" {
@@ -244,7 +246,7 @@ EOF
 # ─── Changing a file ────────────────────────────────────────────────────
 
 @test "conf file: changing one value keeps every other line" {
-  printf '# mine\n[[settings]]\n  # theme = old\ntheme = starburst\n\n[[bat.link]]\ntheme = ~/bat' >"$CONF_FILE"
+  printf '# mine\n[[settings]]\n  # theme = old\ntheme = starburst\n\n[[fd.link]]\ntheme = ~/fd' >"$CONF_FILE"
   run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme 'a & b \ c'
   assert_exit_code 0
   assert_file_text "$CONF_FILE" '# mine
@@ -252,8 +254,8 @@ EOF
   # theme = old
 theme = a & b \ c
 
-[[bat.link]]
-theme = ~/bat'
+[[fd.link]]
+theme = ~/fd'
 }
 
 @test "conf file: a new value goes under its section, or in a new one" {
@@ -384,4 +386,43 @@ fd'
   # The temporary file is gone.
   assert_same_text 'test.conf
 test.conf.new' "$(ls "$FAKE_MACHINE")"
+}
+
+@test "conf file: wrong values in dotyard.conf are mistakes" {
+  cat >"$CONF_FILE" <<'EOF'
+[[settings]]
+check_for_updates = no
+[[hooks]]
+bash = off
+[[fd.tool]]
+gui = false
+EOF
+  assert_mistakes settings '2: check_for_updates must be true or false
+3: unknown section [[hooks]]
+6: gui must be true, or left out'
+}
+
+@test "conf file: writing what the reader would refuse changes nothing" {
+  local file_text='[[settings]]
+theme = starburst'
+  printf '%s\n' "$file_text" >"$CONF_FILE"
+  # Checks one refused value. Arguments: the section, the key and the value.
+  assert_value_refused() {
+    run --separate-stderr run_reader set_conf_value "$CONF_FILE" "$@"
+    assert_exit_code 1
+    assert_contains "$stderr" "can't write"
+    assert_file_text "$CONF_FILE" "$file_text"
+  }
+  assert_value_refused settings colour red
+  assert_value_refused settings check_for_updates maybe
+  assert_value_refused setting theme red
+  assert_value_refused fd.links folder "~/fd"
+  assert_value_refused hooks bash off
+  assert_value_refused fd.tool gui false
+  assert_value_refused tools bat yes
+  run --separate-stderr run_reader set_conf_names "$CONF_FILE" settings bat
+  assert_exit_code 1
+  assert_file_text "$CONF_FILE" "$file_text"
+  run_reader set_conf_value "$CONF_FILE" settings check_for_updates false
+  assert_contains "$(cat "$CONF_FILE")" "check_for_updates = false"
 }

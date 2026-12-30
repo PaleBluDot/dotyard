@@ -39,7 +39,7 @@ create_new_commit_on_origin() {
   assert_same_text "$commit_before" "$(git -C "$DOTFILES_REPO" rev-parse HEAD)"
 }
 
-@test "update runs the hooks of the tools in config.yml, and no others" {
+@test "update runs the hooks of the tools in dotyard.conf, and no others" {
   local hooks_folder="$FAKE_HOME/.config/dotyard/hooks" tool
   dotyard link git
   mkdir -p "$hooks_folder"

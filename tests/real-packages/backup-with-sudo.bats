@@ -30,14 +30,12 @@ setup() {
   sudo chown test-service:test-service "$SYSTEM_FOLDER/service"
   sudo chmod 4750 "$SYSTEM_FOLDER/service"
   echo "my own" >"$FAKE_HOME/.my-own"
-  cat >"$DOTFILES_REPO/config/dotyard/backup.yml" <<EOF
-tools:
-  service:
-    paths:
-      - $SYSTEM_FOLDER/secret
-      - $SYSTEM_FOLDER/service
-  mine:
-    paths: [~/.my-own]
+  cat >"$DOTFILES_REPO/config/dotyard/backup.conf" <<EOF
+[[service]]
+path = $SYSTEM_FOLDER/secret
+path = $SYSTEM_FOLDER/service
+[[mine]]
+path = ~/.my-own
 EOF
 }
 

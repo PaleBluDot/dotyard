@@ -98,7 +98,7 @@ is_fd_installed() {
 @test "status shows the tool as installed and linked" {
   run --separate-stderr dotyard status fd
   assert_exit_code 0
-  assert_contains "$output" "tools (config.yml)"
+  assert_contains "$output" "tools (dotyard.conf)"
   assert_contains "$output" "version:"
   assert_not_contains "$output" "problem:"
   assert_not_contains "$output" "installed:  no"
@@ -112,7 +112,7 @@ is_fd_installed() {
   assert_same_text "$files_before" "$(describe_home_and_repo)"
 }
 
-@test "a package removed without dotyard comes off config.yml" {
+@test "a package removed without dotyard comes off dotyard.conf" {
   remove_fd_without_dotyard
   run --separate-stderr dotyard doctor git
   assert_exit_code 0

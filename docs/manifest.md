@@ -5,8 +5,9 @@ dotyard ships one per tool, in `manifests/<tool>.conf`, and only for tools where
 the defaults are wrong. Your own settings and changes go in
 [`dotyard.conf`](#your-own-settings-dotyardconf), in the same format.
 
-> The `dotyard` script doesn't read these files yet. It still uses
-> `~/.config/dotyard/config.yml`. This page is the format it will follow.
+> The `dotyard` script doesn't read the manifests yet. In `dotyard.conf` it uses
+> `[[settings]]`, `[[required]]` and `[[tools]]`. The rest of this page is the format
+> it will follow.
 
 ## The defaults
 
@@ -245,6 +246,7 @@ Every section can be left out.
 | | `shell`: the login shell, `zsh`, `bash` or `fish` |
 | | `log_file`: where the log goes |
 | | `backup_suffix`: the ending of backups, normally `.bak` |
+| | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
 | `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
 | `[[tools]]` | One tool name on each line: the other tools used here |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
@@ -270,6 +272,24 @@ stay:
 A tool's name can have dots in it. dotyard takes the section off the end, and
 the rest is the name: `[[chromium-flags.conf.link.mac]]` is the `link.mac` section
 of `chromium-flags.conf`.
+
+### The first one
+
+When there is no `dotyard.conf`, the first command that changes something writes
+one. The tools and settings come from the first of these that is there:
+
+1. `~/.config/dotyard/config.yml`, from an older dotyard
+2. `~/.config/dotfiles/config.yml`, from the old dotfiles script. Its `log_file`
+   is left out
+3. `config/dotfiles/config.yaml` in your dotfiles repo, or in its git history
+
+That file is only read, and stays where it is. dotyard names the lines, settings
+and tools it couldn't use.
+
+### When there is a mistake in it
+
+dotyard shows the line and changes nothing until you correct it. `dotyard status`
+and `dotyard doctor` still work.
 
 ### What dotyard writes in it
 

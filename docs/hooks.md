@@ -59,7 +59,7 @@ package and links. So check first, and do nothing when there is nothing to do.
 ## What dotyard checks before it runs one
 
 - **You picked the tool.** You named it, chose it on the setup screen, or it is in
-  `config.yml`. dotyard never adds a tool with a hook to that file by itself.
+  `dotyard.conf`. dotyard never adds a tool with a hook to that file by itself.
 - **It is yours.** The file belongs to you, and nobody else can write to it, to its
   folder or to `~/.config/dotyard`. A group that can write counts too, also the
   one with your own name.
