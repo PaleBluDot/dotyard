@@ -174,6 +174,35 @@ assert_archive_refused() {
   assert_archive_refused "config/fd/plugin (a submodule)" fd
 }
 
+# git add would only commit that the config is gone.
+@test "archive refuses when git would ignore the config in archive/" {
+  dotyard link fd
+  # The second rule only takes another file back in.
+  printf '/archive/*\n!/archive/other\n' >"$DOTFILES_REPO/.gitignore"
+  assert_archive_refused "archive/fd/ignore (git would ignore it there; change the rule .gitignore:1:/archive/*)" fd
+  # A name that git puts quotes around.
+  touch "$DOTFILES_REPO/config/fd/"$'tab\there'
+  printf 'archive/**/tab*\n' >"$DOTFILES_REPO/.gitignore"
+  assert_archive_refused ".gitignore:1:archive/**/tab*" fd
+  # This rule doesn't count, because the next one takes everything back in.
+  printf '/archive/*\n!/archive/fd\n' >"$DOTFILES_REPO/.gitignore"
+  run --separate-stderr dotyard archive --force fd
+  assert_exit_code 0
+}
+
+@test "archive refuses when git would ignore the config on its way back" {
+  dotyard link fd
+  # git has this file already, so the rule does nothing until it is added again.
+  echo "/config/fd/" >"$DOTFILES_REPO/.gitignore"
+  assert_archive_refused "config/fd/ignore (git would ignore it there; change the rule .gitignore:1:/config/fd/)" fd
+  # The same when the rule is new and the tool is in the archive.
+  rm "$DOTFILES_REPO/.gitignore"
+  dotyard archive --force fd
+  echo "/config/fd/" >"$DOTFILES_REPO/.gitignore"
+  assert_archive_refused ".gitignore:1:/config/fd/" fd
+  assert_not_contains "$output$stderr" "mv "
+}
+
 @test "archive refuses links to folders" {
   dotyard link fd
   ln -s fd "$DOTFILES_REPO/config/other-name"

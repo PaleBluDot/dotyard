@@ -47,9 +47,18 @@ cmd_archive() {
 # Without this the message would be that the tool is unknown.
 #   $@: the tools
 stop_at_archived_tool() {
-  local tool
+  local tool ignored_places
   for tool in "$@"; do
     if tool_is_archived "$tool"; then
+      if ! ignored_places="$(list_places_git_would_ignore "$tool" archive config)"; then
+        log error "$tool: already archived, and git can't say which files it would keep in config/$tool"
+        exit 1
+      fi
+      if [[ -n $ignored_places ]]; then
+        log error "$tool: already archived. Before you bring it back, change the ignore rules that fit its place in config/:"
+        show_file_names "$ignored_places"
+        exit 1
+      fi
       log error "$tool: already archived. To bring it back:"
       print_bring_back_command "$tool" >&2
       exit 1
@@ -139,10 +148,12 @@ show_file_names() {
 list_what_cannot_be_archived() {
   local tool="$1" config_path="$DOTYARD_REPO/config/$1" other_path
   list_changed_system_files "$tool"
+  # git can't say anything about a path behind a link.
   if [[ -L $DOTYARD_REPO/archive ]]; then
     echo "archive (a link)"
+    return 0
   fi
-  # git doesn't look behind a link, so it can't say more about this one.
+  # git doesn't look behind a link, so it can't say more about this one either.
   if [[ -L $config_path ]]; then
     echo "config/$tool (a link)"
     return 0
@@ -165,6 +176,32 @@ list_what_cannot_be_archived() {
   # Mode 160000 is a submodule. Its path is also in .gitmodules.
   git -C "$DOTYARD_REPO" ls-files --stage -- "config/$tool" |
     sed -n 's/^160000 [0-9a-f]* [0-3][[:space:]]\(.*\)$/\1 (a submodule)/p' || return 1
+  # The place it goes to, and the place it is in now for when it is brought back:
+  # git can have a file that a rule fits, but wouldn't add it again.
+  list_places_git_would_ignore "$tool" config archive || return 1
+  list_places_git_would_ignore "$tool" config config || return 1
+}
+
+# Prints where git would ignore the files of a tool after a move, with the ignore
+# rule: its file, line and text. git add would then only commit that the files are
+# gone, and the user's other machines would lose them. One rule can fit every file,
+# so this prints only the first file for each rule.
+#   $1: the tool
+#   $2: the folder the tool is in now: config or archive
+#   $3: the folder it would be in
+# Exit code: not 0 when git failed.
+list_places_git_would_ignore() {
+  local tool="$1" folder_now="$2" new_folder="$3"
+  # --no-index: also look at the rules for a file that git has already. Exit code 1
+  # of check-ignore only means that no rule fits. git puts a quote in front of a
+  # name with special characters, so sed has to expect one.
+  git -C "$DOTYARD_REPO" ls-files --cached --others --exclude-standard -- "$folder_now/$tool" |
+    sed "s|^\(\"\{0,1\}\)$folder_now/|\1$new_folder/|" |
+    { git -C "$DOTYARD_REPO" check-ignore --no-index --verbose --stdin || [[ $? -eq 1 ]]; } |
+    awk -F '\t' '
+      # A rule that starts with ! takes the file back in.
+      $1 ~ /^[^:]*:[0-9]+:!/ { next }
+      !seen[$1]++ { print $NF " (git would ignore it there; change the rule " $1 ")" }'
 }
 
 # Prints the files in a tool's config that git doesn't have, one per line, as paths
