@@ -36,6 +36,11 @@ ${settings_lines}# Take the # off a line to use it.
 #
 # Without this, dotyard says when there is a new version.
 # check_for_updates = false
+#
+# Where the secrets in your config files come from: 1password or none.
+# password_manager = 1password
+# Stay signed in to it until shutdown, instead of only for one run.
+# keep_password_session = true
 
 [[packages]]
 # Packages without a config, which "dotyard link" installs too. One line for each

@@ -1,6 +1,7 @@
-# Fills in config files that have secrets from 1Password.
+# Puts config files with secrets in their place.
 #
-# The file in the repo has references such as op://vault/item/field. dotyard
+# The file in the repo has references such as {{ secret://vault/item/field }}, and
+# passwords/fill-in-secrets.sh gets the values from the password manager. dotyard
 # writes a copy with the real values outside the repo, which only the user can
 # read. It is never a link: the values must not get into the repo.
 
@@ -30,14 +31,32 @@ remove_new_secret_file() {
   return 1
 }
 
-# Says whether a file is one that dotyard filled in, and not the user's own.
+# Says whether a file is one that dotyard filled in, and not the user's own. dotyard may
+# replace such a file without asking, so a file that somebody changed at the top is the
+# user's own.
 #   $1: the full path of the file
 file_is_filled_in_by_dotyard() {
   local file_path="$1" first_line=""
-  [[ -f $file_path && ! -L $file_path && -r $file_path ]] || return 1
+  [[ ! -L $file_path && -f $file_path && -r $file_path ]] || return 1
   # read fails on a last line without a newline, but still reads it.
   IFS= read -r first_line <"$file_path" || true
   [[ $first_line == "$GENERATED_FILE_LINE" ]]
+}
+
+# Says whether a file has something of the header that dotyard puts above real secrets.
+# Also when the file is a link, has another name now, or was changed at the top.
+#   $1: the full path of the file
+file_has_header_of_secret_file() {
+  local file_path="$1" line="" line_count=0
+  [[ -f $file_path && -r $file_path ]] || return 1
+  # The header is 5 lines. The rest is for lines that somebody put above it.
+  while [[ $line_count -lt 20 ]] && { IFS= read -r line || [[ -n $line ]]; }; do
+    if [[ $line == *"$GENERATED_FILE_LINE"* || $line == *"# Source-SHA256: "* ]]; then
+      return 0
+    fi
+    line_count=$((line_count + 1))
+  done <"$file_path"
+  return 1
 }
 
 # Says whether a file was filled in from this version of its source.
@@ -51,14 +70,12 @@ filled_file_has_source() {
 
 # Checks that a file with secrets can and may be written.
 #   $1: the tool
-#   $2: the destination, a path in the home folder
+#   $2: the full path of the source
+#   $3: the destination, a path in the home folder
 # Exit code: 1 when it can't, after saying why.
 check_secret_file_can_be_written() {
-  local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
-  if ! command -v op >/dev/null 2>&1; then
-    log warn "$tool: $shown_destination needs the 1Password CLI (op) to fill in its op:// references; skipped"
-    return 1
-  fi
+  local tool="$1" destination_path="$HOME/$3" shown_destination="~/$3"
+  check_managers_for_file "$2" "$tool: $shown_destination" || return 1
   if is_inside_dotfiles_repo "$(dirname "$destination_path")"; then
     log error "$tool: $shown_destination is inside the repo; not writing secrets there"
     return 1
@@ -104,7 +121,7 @@ write_filled_file() {
     umask 077
     {
       printf '%s\n' "$GENERATED_FILE_LINE" \
-        "# Source: $(shorten_home_path "$source_path") (op:// references filled in by op inject)" \
+        "# Source: $(shorten_home_path "$source_path") (its references are filled in from your password manager)" \
         "# Source-SHA256: $source_checksum" \
         "# Edit the source, then run: dotyard link $tool" \
         "# Generated: $(current_timestamp)" &&
@@ -116,9 +133,9 @@ write_filled_file() {
   fi
 }
 
-# Fills in a config file from 1Password. Does nothing when it was filled in from
-# the same source before, so that 1Password doesn't have to be unlocked for
-# every run. --force does it again, for values that changed in 1Password.
+# Fills in a config file from the password manager. Does nothing when it was filled in
+# from the same source before, so that the manager doesn't have to be unlocked for
+# every run. --force does it again, for values that changed in the manager.
 #   $1: the tool
 #   $2: the full path of the source
 #   $3: the destination, a path in the home folder
@@ -136,19 +153,25 @@ create_file_with_secrets() {
   fi
   source_checksum="$(calculate_sha256 <"$source_path")"
   if [[ $FORCE != true ]] && filled_file_has_source "$destination_path" "$source_checksum"; then
-    log unchanged "$tool: already up to date: $shown_destination (source unchanged; --force fills it in from 1Password again)"
+    log unchanged "$tool: already up to date: $shown_destination (source unchanged; --force fills it in from your password manager again)"
     return 0
   fi
-  check_secret_file_can_be_written "$tool" "$3" || return 1
+  # Before the sign-in, so that a wrong reference never costs a password. The message
+  # doesn't have the reference, because it also goes to the system's journal.
+  if ! read_file_with_references "$source_path"; then
+    log error "$tool: $shown_source: $REFERENCE_PROBLEM; left $shown_destination alone"
+    return 1
+  fi
+  check_secret_file_can_be_written "$tool" "$source_path" "$3" || return 1
+  check_secrets_are_allowed "$tool" "$source_path" "$3" || return 1
   SOMETHING_CHANGED=true
   if [[ $DRY_RUN == true ]]; then
     clear_the_way_for_secret_file "$tool" "$source_path" "$3" || return 1
-    log info "dry run, would fill $shown_destination from $shown_source with op inject (owner-only)"
+    log info "dry run, would fill $shown_destination from $shown_source with its secrets (owner-only)"
     return 0
   fi
 
-  # When signing in fails, op inject says what is wrong.
-  sign_in_to_one_password_once || true
+  sign_in_to_managers_for_file "$source_path"
   if ! replace_secret_file "$tool" "$source_path" "$3" "$source_checksum"; then
     remove_new_secret_file || true
     put_back_what_was_moved || true
@@ -177,31 +200,31 @@ replace_secret_file() {
     log error "$tool: couldn't make a file in $(shorten_home_path "$(dirname "$destination_path")")"
     return 1
   fi
-  log info "running: op inject -i $shown_source -o $shown_destination"
+  log info "$tool: getting the secrets for $shown_destination"
   # Keeps only the errors: stderr goes to the variable, stdout nowhere.
-  if ! error_text="$(op inject -f -i "$source_path" -o "$NEW_SECRET_FILE" 2>&1 >/dev/null)"; then
-    log error "$tool: op inject failed for $shown_destination (is 1Password unlocked?)"
-    # Not in the message above: that also goes to the system's journal, and op's
-    # own words can have the names of vaults and items.
+  if ! error_text="$(fill_in_secrets "$source_path" "$NEW_SECRET_FILE" 2>&1 >/dev/null)"; then
+    log error "$tool: couldn't get the secrets for $shown_destination (is your password manager unlocked?)"
+    # Not in the message above: that also goes to the system's journal, and the reason
+    # can have the names of vaults and items.
     printf '%s\n' "$error_text" >&2
     write_to_log_file "DEBUG" "  > $error_text"
     return 1
   fi
-  # op can have made the file again.
+  # The manager's program can have made the file again.
   if ! chmod 600 "$NEW_SECRET_FILE"; then
     log error "$tool: couldn't make the new $shown_destination readable only by you"
     return 1
   fi
 
-  # --force, but the values in 1Password are still the same. Compared as text,
+  # --force, but the values in the manager are still the same. Compared as text,
   # because small systems don't have cmp.
   if filled_file_has_source "$destination_path" "$source_checksum" &&
     [[ $(tail -n "+$((GENERATED_HEADER_LINES + 1))" "$destination_path") == "$(<"$NEW_SECRET_FILE")" ]]; then
     SOMETHING_CHANGED=false
-    log unchanged "$tool: already up to date: $shown_destination (filled in from 1Password)"
+    log unchanged "$tool: already up to date: $shown_destination (filled in from your password manager)"
     return 0
   fi
-  # Only now, so that the user's file stays when op can't fill in the new one.
+  # Only now, so that the user's file stays when the new one can't be filled in.
   clear_the_way_for_secret_file "$tool" "$source_path" "$3" || return 1
   if [[ -L $destination_path ]]; then
     log info "$tool: replacing the symlink $shown_destination with the filled-in file"

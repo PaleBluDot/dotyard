@@ -15,7 +15,7 @@
 #   differs         something else is there: a changed file, or a link
 #   folder          a folder is in the way
 #   missing         there is nothing
-# For a file filled in from 1Password:
+# For a file filled in from a password manager:
 #   injected        the file is there, and dotyard filled it in
 #   file            a file that dotyard didn't fill in is in the way
 #   symlink         an old link to the config in the repo is still in its place
@@ -159,8 +159,8 @@ describe_link_state() {
   case "$1" in
     copied) echo "copied (root-owned)" ;;
     differs) echo "differs from the repo; dotyard link copies it again" ;;
-    injected) echo "filled in from 1Password" ;;
-    symlink) echo "still a symlink; dotyard link fills it in from 1Password" ;;
+    injected) echo "filled in from your password manager" ;;
+    symlink) echo "still a symlink; dotyard link fills it in from your password manager" ;;
     linked) echo "linked" ;;
     linked-parent) echo "linked (through a linked parent folder)" ;;
     elsewhere) echo "links somewhere else: $(readlink "$2")" ;;

@@ -17,9 +17,15 @@ CONF_SETTINGS+=" shell"
 CONF_SETTINGS+=" log_file"
 CONF_SETTINGS+=" backup_suffix"
 CONF_SETTINGS+=" check_for_updates"
+CONF_SETTINGS+=" password_manager"
+CONF_SETTINGS+=" keep_password_session"
 
 # Every login shell that dotyard can set.
 CONF_SHELLS="zsh bash fish"
+
+# Every password manager that dotyard knows, with a space between. How to add one is in
+# src/passwords/password-manager.sh.
+PASSWORD_MANAGERS="1password"
 
 # Checks one line of [[settings]], with the function for its key.
 # Argument 1: the section in brackets, for the message.
@@ -75,5 +81,19 @@ check_setting_backup_suffix() {
 check_setting_check_for_updates() {
   if [[ $LINE_VALUE != true && $LINE_VALUE != false ]]; then
     LINE_MISTAKE="check_for_updates must be true or false"
+  fi
+}
+
+# password_manager: none, or one of the managers that dotyard knows.
+check_setting_password_manager() {
+  if ! list_has_word "none $PASSWORD_MANAGERS" "$LINE_VALUE"; then
+    LINE_MISTAKE="password_manager must be one of: none $PASSWORD_MANAGERS"
+  fi
+}
+
+# keep_password_session: true or false.
+check_setting_keep_password_session() {
+  if [[ $LINE_VALUE != true && $LINE_VALUE != false ]]; then
+    LINE_MISTAKE="keep_password_session must be true or false"
   fi
 }
