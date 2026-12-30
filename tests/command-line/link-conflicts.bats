@@ -1,0 +1,122 @@
+#!/usr/bin/env bats
+#
+# What dotyard link does with something that is already in the way. One test
+# for every row of the table in docs/plan.md, "Conflicts when linking", and
+# for --force. The git tool is used because git is really installed.
+
+load ../fake-machine
+
+setup() {
+  create_fake_machine
+}
+
+@test "nothing in the way: links it and adds the tool to config.yml" {
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
+  assert_linked_to_repo "$FAKE_HOME/.config/git/ignore" git/ignore
+  assert_same_text "git" "$(tools_in_config tools)"
+  assert_repo_unchanged
+}
+
+@test "already our link: says so and changes nothing" {
+  dotyard link git
+  local files_before
+  files_before="$(describe_home_and_repo)"
+  run --separate-stderr dotyard link git -v
+  assert_exit_code 0
+  assert_contains "$output" "already linked"
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+}
+
+@test "a real file, answer yes: keeps it as .bak and links" {
+  skip_without_terminal_support
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  run dotyard_with_answer y link git
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.gitconfig.bak" "my own"
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
+}
+
+@test "a real file, answer no: leaves it alone" {
+  skip_without_terminal_support
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  run dotyard_with_answer n link git
+  assert_exit_code 1
+  assert_file_text "$FAKE_HOME/.gitconfig" "my own"
+  assert_nothing_at "$FAKE_HOME/.gitconfig.bak"
+}
+
+@test "a real file, no terminal to ask on: leaves it alone" {
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_file_text "$FAKE_HOME/.gitconfig" "my own"
+}
+
+@test "a real file and an older .bak: leaves both alone" {
+  skip_without_terminal_support
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  echo "older" >"$FAKE_HOME/.gitconfig.bak"
+  run dotyard_with_answer y link git
+  assert_exit_code 1
+  assert_file_text "$FAKE_HOME/.gitconfig" "my own"
+  assert_file_text "$FAKE_HOME/.gitconfig.bak" "older"
+}
+
+@test "a real folder: warns and leaves it alone" {
+  mkdir "$FAKE_HOME/.config/fd"
+  echo "my own" >"$FAKE_HOME/.config/fd/ignore"
+  run --separate-stderr dotyard link fd
+  assert_exit_code 1
+  assert_contains "$stderr" "real folder"
+  assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own"
+}
+
+@test "a link to somewhere else, answer yes: replaces it" {
+  skip_without_terminal_support
+  echo "my own" >"$FAKE_HOME/other-gitconfig"
+  ln -s "$FAKE_HOME/other-gitconfig" "$FAKE_HOME/.gitconfig"
+  run dotyard_with_answer y link git
+  assert_exit_code 0
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
+  # Only the link is replaced, not the file it pointed to.
+  assert_file_text "$FAKE_HOME/other-gitconfig" "my own"
+}
+
+@test "a link to somewhere else, no terminal to ask on: leaves it alone" {
+  ln -s /somewhere/else "$FAKE_HOME/.gitconfig"
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_same_text "/somewhere/else" "$(readlink "$FAKE_HOME/.gitconfig")"
+}
+
+@test "--force replaces a file, a folder and a link without a backup" {
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  mkdir "$FAKE_HOME/.config/fd"
+  ln -s /somewhere/else "$FAKE_HOME/.config/starship.toml"
+  run --separate-stderr dotyard link --force git fd starship
+  assert_exit_code 0
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
+  assert_linked_to_repo "$FAKE_HOME/.config/starship.toml" starship/starship.toml
+  assert_nothing_at "$FAKE_HOME/.gitconfig.bak"
+  assert_nothing_at "$FAKE_HOME/.config/fd.bak"
+  assert_repo_unchanged
+}
+
+@test "--force never replaces a file of the repo, reached through a linked folder" {
+  # ~/.config/git/ignore is really the repo's config/fd/ignore here.
+  ln -s "$DOTFILES_REPO/config/fd" "$FAKE_HOME/.config/git"
+  run --separate-stderr dotyard link --force git
+  assert_exit_code 1
+  assert_contains "$stderr" "inside the repo"
+  assert_repo_unchanged
+}
+
+@test "a repo without themes links without a theme warning" {
+  skip "bug: settings.theme defaults to starburst, a personal theme, so every link warns that it doesn't exist"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_not_contains "$stderr" "theme"
+}

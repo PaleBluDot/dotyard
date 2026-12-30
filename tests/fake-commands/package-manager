@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+#
+# A pretend package manager, so the command-line tests install nothing and
+# need no network. fake-machine.bash links it as apt, apt-cache, dpkg,
+# dpkg-query and brew. It only knows the calls dotyard makes.
+#
+# "Installing" a package makes a file in installed-packages/ and a small
+# program in installed-programs/. Removing it deletes both. Every call is
+# written to command-log, for tests that check what was run.
+
+set -euo pipefail
+
+# This file runs through a link in <fake machine>/commands/.
+FAKE_MACHINE="$(cd "$(dirname "$0")/.." && pwd)"
+COMMAND_NAME="$(basename "$0")"
+readonly FAKE_MACHINE COMMAND_NAME
+
+# Prints the program a package brings. Only fd has another name on Debian.
+# Argument 1: the package name.
+program_of_package() {
+  case "$1" in
+    fd-find) echo "fdfind" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# Pretends to install a package.
+# Argument 1: the package name.
+install_package() {
+  local program_path
+  program_path="$FAKE_MACHINE/installed-programs/$(program_of_package "$1")"
+  touch "$FAKE_MACHINE/installed-packages/$1"
+  printf '#!/bin/sh\necho "pretend program 1.0"\n' >"$program_path"
+  chmod 755 "$program_path"
+}
+
+# Pretends to remove a package.
+# Argument 1: the package name.
+remove_package() {
+  rm -f "$FAKE_MACHINE/installed-packages/$1"
+  rm -f "$FAKE_MACHINE/installed-programs/$(program_of_package "$1")"
+}
+
+# Checks whether a package was installed with install_package.
+# Argument 1: the package name.
+# Exit code: 0 when it was, 1 when it wasn't.
+is_package_installed() {
+  [[ -f $FAKE_MACHINE/installed-packages/$1 ]]
+}
+
+echo "$COMMAND_NAME $*" >>"$FAKE_MACHINE/command-log"
+# Names of the old dotfiles script's variables that reached this program.
+# There must be none: see old-dotfiles-script.bats.
+env | grep '^DOTFILES' >>"$FAKE_MACHINE/old-variables-log" || true
+
+# The package name is always the last word of the call.
+package_name="${*: -1}"
+
+case "$COMMAND_NAME $*" in
+  "apt "*" update") ;;
+  "apt "*" install "* | "brew install "*) install_package "$package_name" ;;
+  "apt "*" remove "* | "brew uninstall "*) remove_package "$package_name" ;;
+  "dpkg-query "*)
+    is_package_installed "$package_name" || exit 1
+    echo "install ok installed 1.0"
+    ;;
+  "brew list --versions "*)
+    is_package_installed "$package_name" || exit 1
+    echo "$package_name 1.0"
+    ;;
+  "apt-cache policy "*) echo "  Candidate: 1.0" ;;
+  "brew info "*) echo "==> $package_name: stable 1.0 (bottled)" ;;
+  # dpkg and the other brew calls ask which package owns a program: none.
+  *) exit 1 ;;
+esac

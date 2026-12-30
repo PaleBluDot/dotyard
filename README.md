@@ -69,7 +69,8 @@ questions and the backups. `dotyard help <command>` has the details.
 ## Development
 
 The code is in `src/`, as small files that are combined into one for releases. See
-[docs/development.md](docs/development.md).
+[docs/development.md](docs/development.md), and
+[docs/testing.md](docs/testing.md) for the tests.
 
 ## License
 

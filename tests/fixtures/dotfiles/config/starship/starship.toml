@@ -1,0 +1,2 @@
+# Test file: a starship config with one harmless setting.
+add_newline = false
