@@ -28,6 +28,7 @@ cmd_link() {
       explain_skipped_tool "$tool" "$#"
       continue
     fi
+    WORK_IN_PROGRESS="$tool"
     # Nothing to do gives one line per tool instead of one for every link.
     hold_success_messages
     if ! set_up_tool "$tool" "$config_list"; then
@@ -38,8 +39,10 @@ cmd_link() {
     finish_held_messages "$tool"
     if [[ $SOMETHING_CHANGED == true ]]; then
       changed_tools="${changed_tools:+$changed_tools, }$(print_tool_with_version "$tool")"
+      FINISHED_WORK="$changed_tools"
     fi
   done
+  WORK_IN_PROGRESS=""
 
   render_theme_if_changed
   if [[ $# -eq 0 ]]; then

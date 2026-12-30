@@ -9,7 +9,12 @@
 # Removing it deletes them. Every call is written to command-log, for tests that check what
 # was run.
 #
-# A package called no-such-package can't be installed.
+# These packages act in another way:
+#   no-such-package       can't be installed
+#   other-name-package    installs nothing with this name, and reports no error
+#   ctrl-c-package        Ctrl-C reaches dotyard too, and the package manager ends
+#                         with an exit code of its own, as apt does
+#   ctrl-c-alone-package  only the package manager gets the Ctrl-C
 
 set -euo pipefail
 
@@ -89,6 +94,14 @@ package_name="${*: -1}"
 case "$COMMAND_NAME $*" in
   "apt "*" update") ;;
   *" install "*" no-such-package" | "brew install no-such-package") exit 1 ;;
+  *" install "*other-name-package) ;;
+  *" install "*ctrl-c-package)
+    kill -s INT "$PPID"
+    exit 100
+    ;;
+  *" install "*ctrl-c-alone-package)
+    kill -s INT "$$"
+    ;;
   "apt "*" install "* | "brew install "*) install_package "$package_name" ;;
   "apt "*" remove "* | "brew uninstall "*) remove_package "$package_name" ;;
   # Only the call for all packages ends in \n instead of a package.

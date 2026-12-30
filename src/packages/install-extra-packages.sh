@@ -46,16 +46,47 @@ install_extra_package() {
     log error "extra package $package: installing it with $manager failed; run again with -v to see why"
     return 1
   fi
-  if [[ $DRY_RUN != true ]]; then
-    log success "extra package $package: installed"
+  if [[ $DRY_RUN == true ]]; then
+    return 0
   fi
+  # Some names are an alias or a group: the package manager then installs something
+  # with another name, and every link would try it again.
+  if ! print_one_package_version "$manager" "$package" >/dev/null; then
+    log error "extra package $package: $manager reported no error, but there is no installed package with this name; put the exact package name in [[packages]]"
+    return 1
+  fi
+  log success "extra package $package: installed"
+  FINISHED_WORK="${FINISHED_WORK:+$FINISHED_WORK, }$package"
+}
+
+# Asks for the sudo password when a package manager needs root to install packages.
+# Once for all of them: without this, sudo would ask again for each package after it
+# was refused.
+#   $1: the package manager
+#   $2: the packages that aren't installed yet, with commas between. Can be empty.
+# Exit code: 1 when sudo isn't there or is refused, after saying so.
+get_root_for_extra_packages() {
+  local manager="$1" missing_packages="$2"
+  if [[ -z $missing_packages || $DRY_RUN == true || $EUID -eq 0 ]]; then
+    return 0
+  fi
+  # The other package managers run as the user.
+  if ! list_has_word "pacman apt dnf" "$manager"; then
+    return 0
+  fi
+  if command -v sudo >/dev/null 2>&1 &&
+    ask_sudo_password_because "$missing_packages: extra packages to install with $manager"; then
+    return 0
+  fi
+  log error "extra packages: $manager needs root, and sudo isn't installed or was refused; skipped: $missing_packages"
+  return 1
 }
 
 # Installs every missing package in [[packages]], for the package managers of this
 # machine. When one fails, the others are still installed.
 # Sets: FAILED_EXTRA_PACKAGES.
 install_extra_packages() {
-  local manager package
+  local manager package missing_packages
   local -a packages
   FAILED_EXTRA_PACKAGES=""
   for manager in $CONF_PACKAGE_MANAGERS; do
@@ -73,10 +104,17 @@ install_extra_packages() {
       fi
       continue
     fi
+    missing_packages="$(join_missing_packages "$manager" "${packages[*]}")"
+    if ! get_root_for_extra_packages "$manager" "$missing_packages"; then
+      FAILED_EXTRA_PACKAGES="${FAILED_EXTRA_PACKAGES:+$FAILED_EXTRA_PACKAGES, }$missing_packages"
+      continue
+    fi
     for package in "${packages[@]}"; do
+      WORK_IN_PROGRESS="$package"
       if ! install_extra_package "$manager" "$package"; then
         FAILED_EXTRA_PACKAGES="${FAILED_EXTRA_PACKAGES:+$FAILED_EXTRA_PACKAGES, }$package"
       fi
     done
   done
+  WORK_IN_PROGRESS=""
 }
