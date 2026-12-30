@@ -118,6 +118,9 @@ brew = -
   or an `@`, such as `my-tap/tools/fd` and `python@3.12`. For the others that would
   be a path, a group or a version. Only `mise` takes a web address, and options after
   a name: `github:owner/repo[bin=name]`.
+- For `npm`, it is `name` or `@scope/name`, with or without `@version`, such as
+  `cspell@8.1.0`. A folder, a file, a git address or a tag such as `@latest` is a
+  mistake.
 - Entries are alternatives. Only the first one that works on the machine is used.
 - dotyard remembers each package it installs, and with which package manager, in
   `~/.local/state/dotyard/package-managers`. `unlink` and `wipe` remove only those.
@@ -125,6 +128,8 @@ brew = -
   remembered them: remove it with the package manager.
 - `npm` packages go in `~/.local`, so they don't need root. `mise` adds the tool to
   its global config.
+- `npm` and `cargo` packages can run their own code while they install, as you. Only
+  list packages you trust.
 - AUR packages go under `yay` or `paru`. Both also install normal pacman
   packages, so a list that mixes the two goes there as well.
 - A `pacman` package that isn't in the machine's repos is tried in the AUR.

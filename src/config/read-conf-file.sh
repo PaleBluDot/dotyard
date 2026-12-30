@@ -260,6 +260,12 @@ find_package_name_mistake() {
   local manager="$1" package_name="$2" name_without_options="$2"
   # In a variable, because Bash versions disagree on quotes after =~.
   local options_pattern='^([^][]+)\[[A-Za-z0-9._*=,/-]+\]$'
+  # name or @scope/name, both with or without @version. A version starts with a
+  # digit: npm reads one with a . in front as a folder, and it can't tell later
+  # whether a tag such as @latest is installed.
+  local npm_name_pattern='^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9][A-Za-z0-9._-]*(@[0-9][A-Za-z0-9._+-]*)?$'
+  # npm reads a name that ends in .tgz, .tar or .tar.gz as a file.
+  local npm_file_pattern='\.([Tt][Gg][Zz]|[Tt][Aa][Rr](\.[Gg][Zz])?)$'
   LINE_MISTAKE=""
   # Only mise has options after a name: github:owner/repo[bin=name].
   if [[ $manager == mise && $package_name =~ $options_pattern ]]; then
@@ -291,10 +297,19 @@ find_package_name_mistake() {
           ;;
       esac
       ;;
-    # Here names such as my-tap/tools/fd, python@3.12 and @vue/cli are normal.
-    brew | scoop | npm)
-      if [[ $package_name == *://* ]]; then
-        LINE_MISTAKE="$manager needs the name of a package, not a web address: $package_name"
+    # Here names such as my-tap/tools/fd and python@3.12 are normal.
+    brew | scoop)
+      case "$package_name" in
+        *://* | .* | /*)
+          LINE_MISTAKE="$manager needs the name of a package, not a path or a web address: $package_name"
+          ;;
+      esac
+      ;;
+    # npm also takes a folder, a file and a git address such as owner/repo, and runs
+    # the scripts in it.
+    npm)
+      if [[ ! $package_name =~ $npm_name_pattern || $package_name =~ $npm_file_pattern ]]; then
+        LINE_MISTAKE="npm needs name or @scope/name, with or without @version (such as @1.2), not a path, a file, a tag or a git address: $package_name"
       fi
       ;;
   esac

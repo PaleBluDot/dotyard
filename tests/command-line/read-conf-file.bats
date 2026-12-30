@@ -479,7 +479,15 @@ EOF
   assert_package_is dnf 'https://example.com/fd.rpm' refused
   assert_package_is dnf '@development' refused
   assert_package_is brew 'my-tap/tools/fd' fine
-  assert_package_is npm '@owner/fd' fine
+  local npm_name
+  for npm_name in 'cspell' 'JSONStream' '@owner/fd' 'fd@1.2.3-beta.1' '@owner/fd@2'; do
+    assert_package_is npm "$npm_name" fine
+  done
+  # npm would install these from a folder, a file or a git repo.
+  for npm_name in '.' './fd' '../fd' '/opt/fd' 'owner/fd' 'git@example.com:owner/fd' 'github:owner/fd' \
+    'fd@./folder' 'fd@..' 'fd@owner/repo' 'fd.tgz' 'fd.TGZ' 'fd@1.tgz' 'fd.tar' 'fd.tar.gz' '@owner' 'fd@' 'fd@latest'; do
+    assert_package_is npm "$npm_name" refused
+  done
   assert_package_is mise 'github:owner/repo[asset_pattern=*.AppImage,bin=masscode]' fine
   assert_package_is mise 'github:owner/*' refused
   assert_package_is mise 'github:owner/repo[bin=$x]' refused
@@ -495,7 +503,10 @@ EOF
     assert_package_is "$manager" 'folder/fd' refused
     assert_package_is "$manager" 'https://example.com/fd' refused
   done
-  for manager in brew scoop npm; do
+  for manager in brew scoop; do
+    assert_package_is "$manager" './fd.rb' refused
+    assert_package_is "$manager" '../fd.rb' refused
+    assert_package_is "$manager" '/opt/fd.rb' refused
     assert_package_is "$manager" 'python@3.12' fine
     assert_package_is "$manager" 'folder/fd' fine
     assert_package_is "$manager" 'https://example.com/fd' refused
