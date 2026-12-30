@@ -26,7 +26,8 @@ source "$TESTS_FOLDER/require-container.bash"
 # ─── Making the fake machine ────────────────────────────────────────────
 
 # Copies the dotyard to test into a folder, always under the name dotyard,
-# because dotyard links to its own file by that name.
+# because dotyard links to its own file by that name. The manifests go next to
+# it, as in a release.
 # Argument 1: the folder.
 # Sets: TESTING_LAUNCHER, true when the file only works next to its src/.
 copy_dotyard_to_test() {
@@ -48,6 +49,9 @@ copy_dotyard_to_test() {
     cp "$built_program" "$destination_folder/dotyard"
   fi
   chmod 755 "$destination_folder/dotyard"
+  cp -R "$PROJECT_FOLDER/manifests" "$destination_folder/manifests"
+  # The project can be mounted read-only; bats has to remove the copy.
+  chmod -R u+w "$destination_folder/manifests"
 }
 
 # Copies the test dotfiles repo and makes it a git repo with one commit.
@@ -74,7 +78,8 @@ commit_in_repo() {
 
 # Works out where everything of the fake machine is. Makes nothing.
 # Sets: FAKE_MACHINE, FAKE_HOME, DOTFILES_REPO, DOTYARD_PROGRAM, COMMAND_LOG,
-#       JOURNAL, DOTYARD_CONFIG_FILE, FAKE_PATH and EXTRA_ENVIRONMENT.
+#       JOURNAL, DOTYARD_CONFIG_FILE, FAKE_PATH and
+#       EXTRA_ENVIRONMENT.
 set_fake_machine_paths() {
   # The real path: on macOS the temporary folder is behind a link.
   FAKE_MACHINE="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/fake-machine"
@@ -98,7 +103,7 @@ set_fake_machine_paths() {
 # Sets the same variables as set_fake_machine_paths.
 create_fake_machine() {
   set_fake_machine_paths
-  mkdir -p "$FAKE_HOME/.config" "$FAKE_HOME/.local/state" "$FAKE_MACHINE/program" \
+  mkdir -p "$FAKE_HOME/.config/dotyard" "$FAKE_HOME/.local/state" "$FAKE_MACHINE/program" \
     "$FAKE_MACHINE/commands" "$FAKE_MACHINE/installed-packages" "$FAKE_MACHINE/installed-programs"
   touch "$COMMAND_LOG" "$FAKE_MACHINE/old-variables-log" "$JOURNAL"
 
@@ -113,6 +118,9 @@ create_fake_machine() {
   ln -s "$TESTS_FOLDER/fake-commands/logger" "$FAKE_MACHINE/commands/logger"
 
   copy_dotyard_to_test "$FAKE_MACHINE/program"
+  # These give the three tools of the test repo a mix of links: files, a file in a
+  # folder and a whole folder.
+  cp "$TESTS_FOLDER"/fixtures/manifests/*.conf "$FAKE_MACHINE/program/manifests/"
   create_dotfiles_repo "$DOTFILES_REPO"
 }
 
@@ -136,7 +144,7 @@ dotyard_with_answer() {
   shift
   # "script" takes one line of shell code. %q quotes each word for it.
   command_line="$(printf '%q ' env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" \
-    DOTYARD_REPO="$DOTFILES_REPO" TERM=dumb LANG=C \
+    DOTYARD_REPO="$DOTFILES_REPO" TERM=dumb LANG=C "${EXTRA_ENVIRONMENT[@]}" \
     "$TEST_BASH" "$DOTYARD_PROGRAM" "$@")"
   # -q: no messages of its own. -e: dotyard's exit code. -c: what to run.
   printf '%s\n' "$typed_answer" | script -q -e -c "$command_line" /dev/null

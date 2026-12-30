@@ -94,11 +94,16 @@ teardown() {
 
 @test "a password in a URL stays out of the journal and the log" {
   # Nothing listens on port 1, so cloning fails at once.
-  "$TEST_TOOLS/yq/yq" eval -i '.tools.git.clone = {"https://me:secret-token@127.0.0.1:1/a.git": "$HOME/a"}' \
-    "$DOTFILES_REPO/config/dotfiles/manifest.yml"
+  printf '\n[[git.clone]]\nhttps://me:secret-token@127.0.0.1:1/a.git = ~/a\n' >>"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard link git
   assert_exit_code 1
   assert_contains "$(cat "$JOURNAL")" "cloning https://127.0.0.1:1/a.git failed"
+  assert_not_contains "$(cat "$JOURNAL" "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-token"
+}
+
+@test "a password with a slash in a URL stays out of the journal and the log" {
+  run --separate-stderr dotyard link "https://me:pa/secret-token@example.com/a" fd
+  assert_contains "$(cat "$JOURNAL")" "run started: dotyard link https://example.com/a fd"
   assert_not_contains "$(cat "$JOURNAL" "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-token"
 }
 
@@ -145,5 +150,5 @@ teardown() {
 
   dotyard add bat
   dotyard remove bat
-  assert_contains "$(cat "$JOURNAL")" "user.notice -- remove: bat: removed from manifest.yml"
+  assert_contains "$(cat "$JOURNAL")" "user.notice -- remove: bat: removed config/bat from the repo"
 }

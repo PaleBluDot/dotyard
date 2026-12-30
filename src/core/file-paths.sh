@@ -3,6 +3,15 @@
 # What a path really points to, whether it is inside the dotfiles repo or a
 # linked folder, and how to show it in messages (~ for the home folder).
 
+# Says whether a path is the home folder or ~/.config itself, also through a link
+# to a folder above it. Those are never deleted, not even with --force. A path that
+# is a link itself doesn't count: removing it only removes the link.
+#   $1: the full path
+is_home_or_config_folder() {
+  # -ef: both are the same folder on the disk.
+  [[ ! -L $1 && ($1 -ef $HOME || $1 -ef $HOME/.config) ]]
+}
+
 # Prints the full path with every link in it followed. A path that doesn't exist
 # comes back as it is. When the path itself is a link to a file, only the
 # folders above it are followed.
@@ -23,7 +32,7 @@ resolve_symlinks() {
 }
 
 # Prints the full path of a config in the dotfiles repo.
-#   $1: its path in config/, as in manifest.yml
+#   $1: its path in config/, such as git/ignore
 config_source_path() {
   echo "$DOTYARD_REPO/config/$1"
 }
@@ -66,6 +75,23 @@ nearest_linked_parent() {
     fi
     folder="$(dirname "$folder")"
   done
+}
+
+# Makes the path of a folder full, and sets FULL_PATH to it. A ~ at the start
+# becomes the home folder.
+#   $1: the path. It doesn't have to exist.
+set_full_folder_path() {
+  expand_home_folder "$1"
+  if [[ $FULL_PATH != /* ]]; then
+    FULL_PATH="$PWD/$FULL_PATH"
+  fi
+  # -x: cd fails in a folder that the user may not open.
+  if [[ -d $FULL_PATH && -x $FULL_PATH ]]; then
+    # Takes out parts such as . and .. and a / at the end.
+    FULL_PATH="$(cd "$FULL_PATH" && pwd)"
+  else
+    FULL_PATH="${FULL_PATH%/}"
+  fi
 }
 
 # Prints a path for messages: ~/... when it is in the home folder.

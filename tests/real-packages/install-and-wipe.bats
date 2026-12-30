@@ -39,13 +39,6 @@ remove_fd_without_dotyard() {
   fi
 }
 
-# Undoes the changes in manifest.yml. add puts the tools in alphabetical order,
-# and remove leaves them that way. A later test wants an unchanged repo.
-put_manifest_back() {
-  git -C "$DOTFILES_REPO" checkout --quiet config/dotfiles/manifest.yml
-  assert_repo_unchanged
-}
-
 # Checks whether fd is installed. Debian calls the command fdfind.
 is_fd_installed() {
   hash -r
@@ -76,23 +69,26 @@ is_fd_installed() {
 @test "add saves no package for a tool that isn't installed" {
   mkdir "$FAKE_HOME/.config/no-such-tool"
   run --separate-stderr dotyard add no-such-tool
-  # The package manager's own words are on no line of the manifest.
+  # Not the package manager's own words, but a - for: nothing to install.
   assert_exit_code 0
-  assert_same_text "null" "$("$TEST_TOOLS/yq/yq" eval '.tools."no-such-tool".package' \
-    "$DOTFILES_REPO/config/dotfiles/manifest.yml")"
+  assert_contains "$(grep -A 1 -F '[[no-such-tool.package]]' "$DOTYARD_CONFIG_FILE")" " = -"
   dotyard remove no-such-tool
   assert_nothing_at "$DOTFILES_REPO/config/no-such-tool"
-  put_manifest_back
+  # remove leaves the package section. Delete it, for the tests after this one.
+  sed -e '/^\[\[no-such-tool.package\]\]/,/ = -$/d' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
+  cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
+  assert_repo_unchanged
 }
 
 @test "add finds the package a command came from" {
   mkdir "$FAKE_HOME/.config/bash"
   run --separate-stderr dotyard add bash
   assert_exit_code 0
-  assert_same_text "bash" "$("$TEST_TOOLS/yq/yq" eval '.tools.bash.package.*' \
-    "$DOTFILES_REPO/config/dotfiles/manifest.yml")"
+  assert_contains "$output$stderr" ": bash ("
+  # The default package has the tool's name, so there is nothing to save.
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bash.package]]"
   dotyard remove bash
-  put_manifest_back
+  assert_repo_unchanged
 }
 
 @test "status shows the tool as installed and linked" {

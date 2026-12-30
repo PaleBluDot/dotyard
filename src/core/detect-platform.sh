@@ -1,16 +1,20 @@
 # Works out what kind of machine this is.
 #
 # detect_platform sets the operating system, the Linux distro, the package
-# manager to use, and which platform names in manifest.yml apply here. They are
+# manager to use, and which platform names in a manifest apply here. They are
 # empty when dotyard doesn't support the system.
 
 DOTYARD_OS=""       # macos, linux or windows
 DOTYARD_DISTRO=""   # Linux only, for messages: the distro's name and the kernel
 DISTRO_FAMILY=""    # Linux only: debian, pacman or fedora
 PKG_MANAGER=""      # pacman, apt, dnf, brew or winget
-PLATFORM=""         # the name in manifest.yml: arch, debian, fedora, mac or windows
+PLATFORM=""         # the name in a manifest: arch, debian, fedora, mac or windows
 
-# Every name in manifest.yml that applies here, the most specific one first:
+# Every package manager that can install a tool here, in the order they are tried.
+# They don't all have to be on this machine.
+PLATFORM_PACKAGE_MANAGERS=""
+
+# Every name in a manifest that applies here, the most specific one first:
 # "arch linux all".
 PLATFORM_KEYS="all"
 
@@ -119,24 +123,32 @@ detect_platform() {
     linux:pacman)
       PKG_MANAGER="pacman"
       PLATFORM="arch"
+      PLATFORM_PACKAGE_MANAGERS="pacman yay paru"
       ;;
     linux:debian)
       PKG_MANAGER="apt"
       PLATFORM="debian"
+      PLATFORM_PACKAGE_MANAGERS="apt"
       ;;
     linux:fedora)
       PKG_MANAGER="dnf"
       PLATFORM="fedora"
+      PLATFORM_PACKAGE_MANAGERS="dnf"
       ;;
     macos:*)
       PKG_MANAGER="brew"
       PLATFORM="mac"
+      PLATFORM_PACKAGE_MANAGERS="brew"
       ;;
     windows:*)
       PKG_MANAGER="winget"
       PLATFORM="windows"
+      PLATFORM_PACKAGE_MANAGERS="winget choco scoop"
       ;;
   esac
+
+  # These work on every platform, after the ones above.
+  PLATFORM_PACKAGE_MANAGERS+=" mise cargo npm"
 
   PLATFORM_KEYS="${PLATFORM:+$PLATFORM }"
   if [[ $DOTYARD_OS == linux ]]; then

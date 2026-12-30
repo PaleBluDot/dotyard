@@ -51,7 +51,10 @@ skip_without_shell() {
   assert_exit_code 0
   assert_same_text "" "$stderr"
   assert_contains "$output" "0.0.0-dev"
-  assert_contains "$output" "$DOTFILES_REPO/config/dotfiles/manifest.yml"
+  assert_contains "$output" "  manifests:       $FAKE_MACHINE/program/manifests
+"
+  assert_contains "$output" "  tools:           $DOTFILES_REPO/config
+"
   assert_contains "$output" "~/.config/dotyard/dotyard.conf  (not there)"
   assert_contains "$output" "~/.local/state/dotyard/dotyard.log  (not there)"
   assert_contains "$output" "DOTYARD_REPO=$DOTFILES_REPO"
@@ -67,6 +70,21 @@ skip_without_shell() {
   assert_contains "$output" "not found"
 }
 
+@test "info works without config/, the manifests and dotyard.conf" {
+  local files_before
+  rm -r "$DOTFILES_REPO/config" "$FAKE_MACHINE/program/manifests"
+  files_before="$(find "$FAKE_HOME" "$DOTFILES_REPO")"
+  run --separate-stderr dotyard info
+  assert_exit_code 0
+  assert_same_text "" "$stderr"
+  assert_contains "$output" "  manifests:       not found"
+  assert_contains "$output" "  tools:           $DOTFILES_REPO/config  (not there)
+"
+  assert_contains "$output" "  settings:        ~/.config/dotyard/dotyard.conf  (not there)"
+  assert_same_text "$files_before" "$(find "$FAKE_HOME" "$DOTFILES_REPO")"
+  assert_file_text "$JOURNAL" ""
+}
+
 @test "info uses the settings, and doesn't make the log file they name" {
   mkdir -p "$FAKE_HOME/.config/dotyard"
   printf '[[settings]]\nlog_file = ~/my-logs/dotyard.log\nbackup_suffix = .old\n' >"$DOTYARD_CONFIG_FILE"
@@ -77,12 +95,12 @@ skip_without_shell() {
   assert_nothing_at "$FAKE_HOME/my-logs"
 }
 
-@test "info warns once about a settings file with a mistake in it" {
+@test "info says once that there is a settings file with a mistake in it" {
   mkdir -p "$FAKE_HOME/.config/dotyard"
   echo "[[settings]" >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard info
   assert_exit_code 0
-  assert_same_text "[WARN] dotyard.conf has mistakes in it, so this can be incomplete; run: dotyard doctor" "$stderr"
+  assert_same_text "[ERROR] dotyard.conf has an error, so it wasn't loaded and nothing was changed; run dotyard doctor to see what is wrong" "$stderr"
 }
 
 @test "gen-completions refuses other shells" {
@@ -113,12 +131,16 @@ skip_without_shell() {
   assert_same_text "--force" "$(complete_words dotyard link --f)"
   assert_same_text "--required" "$(complete_words dotyard link --r)"
   assert_same_text "" "$(complete_words dotyard unlink --r)"
-  assert_same_text "git starship fd" "$(complete_words dotyard link "")"
+  assert_same_text "fd git starship" "$(complete_words dotyard link "")"
   assert_same_text "starship" "$(complete_words dotyard --dry-run link git s)"
   assert_same_text "bash zsh fish" "$(complete_words dotyard gen-completions "")"
   assert_same_text "" "$(complete_words dotyard wipe "")"
+  assert_same_text "get set print path" "$(complete_words dotyard config "")"
+  assert_same_text "shell" "$(complete_words dotyard config set sh)"
+  assert_same_text "" "$(complete_words dotyard config print sh)"
   mkdir "$FAKE_HOME/.config/my tool"
   assert_same_text "my tool" "$(HOME="$FAKE_HOME" complete_words dotyard add "my")"
+  assert_same_text "" "$(complete_words dotyard init --path "$DOTFILES_REPO/c")"
   # With nothing to offer, dirnames makes Bash look for folders.
   assert_same_text "" "$(complete_words dotyard backup "$DOTFILES_REPO/c")"
   assert_same_text "complete -o dirnames -F _dotyard dotyard" "$(complete -p dotyard)"
@@ -129,7 +151,7 @@ skip_without_shell() {
   # shellcheck disable=SC2016  # fish fills these in
   run run_in_other_shell fish '
     source $COMPLETIONS_FILE
-    for command_line in "dotyard unl" "dotyard link " "dotyard link --req" "dotyard gen-completions z"
+    for command_line in "dotyard unl" "dotyard link " "dotyard link --req" "dotyard gen-completions z" "dotyard config g" "dotyard config get th"
       complete --do-complete $command_line
     end'
   assert_exit_code 0
@@ -140,7 +162,9 @@ fd
 git
 starship
 --required${tab}link: also mark the tools as required
-zsh" "$output"
+zsh
+get
+theme" "$output"
 }
 
 @test "zsh completes commands, flags and tools" {
@@ -157,16 +181,19 @@ zsh" "$output"
     press_tab() { words=("$@"); CURRENT=$#; PREFIX="$@[-1]"; _dotyard }
     press_tab dotyard link ""
     press_tab dotyard gen-completions ""
+    press_tab dotyard config set ""
     press_tab dotyard link --
     press_tab dotyard ""'
   assert_exit_code 0
-  assert_contains "$output" "git
+  assert_contains "$output" "fd
+git
 starship
-fd
 bash
 zsh
 fish
---dry-run:"
+repo
+theme"
+  assert_contains "$output" "--dry-run:"
   assert_contains "$output" "--required:link: also mark the tools as required"
   assert_contains "$output" "unlink:remove tools and their links"
 }

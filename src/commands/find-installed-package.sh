@@ -8,10 +8,12 @@
 #   $1: the tool
 find_package_of_tool() {
   local tool="$1" command_path real_command_path=""
-  command_path="$(command -v "$tool" 2>/dev/null || true)"
+  # type -P only finds programs on PATH. command -v would also find dotyard's own
+  # functions and Bash's builtins, and those have no package.
+  command_path="$(type -P "$tool" || true)"
   if [[ -z $command_path ]]; then
     # A config folder can have capitals that the command doesn't have.
-    command_path="$(command -v "$(tr '[:upper:]' '[:lower:]' <<<"$tool")" 2>/dev/null || true)"
+    command_path="$(type -P "$(tr '[:upper:]' '[:lower:]' <<<"$tool")" || true)"
   fi
   if [[ -n $command_path ]]; then
     # The package manager knows the file itself, and not always a link to it.
@@ -26,8 +28,7 @@ find_package_of_tool() {
   esac
 }
 
-# Prints the pacman package of a tool, with aur/ in front when it isn't from
-# pacman's repos.
+# Prints the pacman package of a tool.
 #   $1: the tool
 #   $2: the path of its command, or nothing
 #   $3: the same path without links
@@ -41,11 +42,24 @@ find_pacman_package() {
   if [[ -z $package ]]; then
     package="$(pacman -Q "$tool" 2>/dev/null | awk '{ print $1 }' || true)"
   fi
-  # -Qm only finds packages that aren't in pacman's repos.
-  if [[ -n $package ]] && pacman -Qm "$package" >/dev/null 2>&1; then
-    package="aur/$package"
-  fi
   echo "$package"
+}
+
+# Prints the package manager that can install an installed package again: the
+# system's own, or yay or paru for a package from the AUR. Nothing when none can,
+# such as for a package that the user built.
+#   $1: the package, or nothing
+print_manager_of_package() {
+  # -Qm only finds packages that aren't in pacman's repos. That doesn't mean that
+  # they are in the AUR, so yay or paru has to know the package.
+  if [[ $PKG_MANAGER == pacman && -n $1 ]] && pacman -Qm "$1" >/dev/null 2>&1; then
+    set_aur_helper
+    if [[ -n $AUR_HELPER ]] && "$AUR_HELPER" -Si "$1" >/dev/null 2>&1; then
+      echo "$AUR_HELPER"
+    fi
+  else
+    echo "$PKG_MANAGER"
+  fi
 }
 
 # Prints the apt package of a tool.

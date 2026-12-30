@@ -1,8 +1,5 @@
 # Makes the login shell match the shell setting in dotyard.conf.
 
-# The shells that can be chosen, with spaces between.
-SUPPORTED_SHELLS="zsh bash fish"
-
 # Prints the name of the user's login shell, such as zsh. It asks the system's
 # list of users, because $SHELL can still be the old one after a change.
 print_login_shell() {
@@ -30,8 +27,8 @@ change_login_shell() {
   if [[ -z $wanted_shell || $PLATFORM == windows ]]; then
     return 0
   fi
-  if [[ " $SUPPORTED_SHELLS " != *" $wanted_shell "* ]]; then
-    log warn "dotyard.conf: shell: $wanted_shell isn't one of: $SUPPORTED_SHELLS; login shell left as it is"
+  if [[ " $CONF_SHELLS " != *" $wanted_shell "* ]]; then
+    log warn "dotyard.conf: shell: $wanted_shell isn't one of: $CONF_SHELLS; login shell left as it is"
     return 1
   fi
   if [[ $(print_login_shell) == "$wanted_shell" ]]; then

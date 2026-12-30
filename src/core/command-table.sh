@@ -22,7 +22,9 @@
 #   summary     what it does, in one line
 print_command_table() {
   cat <<'EOF'
-Getting started|interactive||none|--dry-run --force --no-color|choose tools, theme and shell (or just: dotyard)
+Getting started|init|[address]|none|--dry-run --path|clone your dotfiles repo, or start a new one
+Getting started|setup||none|--dry-run --force --no-color|choose tools, theme and shell (or just: dotyard)
+Getting started|config|<action>|get set print path|--dry-run|show or change your settings
 Tools|link|[tool...]|tools|--dry-run --force --required|install tools and link their configs
 Tools|unlink|[tool...]|tools|--dry-run --force|remove tools and their links
 Tools|add|<tool...>|config-folders|--dry-run --force|move a config from ~/.config into your dotfiles repo
@@ -48,6 +50,7 @@ print_flag_table() {
 |--force|no questions, no backups; unlink: also required tools
 |--required|link: also mark the tools as required
 |--no-color|show the banner without colour
+|--path|init: the folder for your dotfiles repo
 |--check|self-update: only say whether there is a newer version
 -v|--verbose|show every step
 -h|--help|explain dotyard, or the command on the same line

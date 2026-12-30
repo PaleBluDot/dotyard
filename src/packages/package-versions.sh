@@ -26,15 +26,14 @@ load_pacman_packages() {
 }
 
 # Prints the installed version of one package.
-#   $1: the package
+#   $1: the package manager
+#   $2: the package
 # Exit code: 1 when it isn't installed.
 print_one_package_version() {
-  local package="$1" answer
-  case "$PKG_MANAGER" in
-    pacman)
-      # aur/<name> in manifest.yml means it comes from the AUR. Once installed,
-      # pacman knows it by its plain name.
-      package="${package#aur/}"
+  local manager="$1" package="$2" answer
+  case "$manager" in
+    # Packages from the AUR are in pacman's list too.
+    pacman | yay | paru)
       if [[ $PACMAN_PACKAGES_LOADED == true && -n ${PACMAN_PACKAGE_VERSIONS[$package]:-} ]]; then
         echo "${PACMAN_PACKAGE_VERSIONS[$package]}"
         return 0
@@ -69,21 +68,80 @@ print_one_package_version() {
       winget list -e --id "$package" >/dev/null 2>&1 || return 1
       echo "installed"
       ;;
+    choco | scoop | mise | cargo | npm) print_other_package_version "$manager" "$package" ;;
     *)
       return 1
       ;;
   esac
 }
 
+# Says whether a package manager has installed exactly this package. pacman also
+# answers for a package that provides another one, but can't remove it by that name.
+#   $1: the package manager
+#   $2: the package
+package_manager_has_package() {
+  local installed_name
+  case "$1" in
+    pacman | yay | paru)
+      installed_name="$(pacman -Qq "$2" 2>/dev/null)" || return 1
+      [[ $installed_name == "$2" ]]
+      ;;
+    *) print_one_package_version "$1" "$2" >/dev/null ;;
+  esac
+}
+
+# Prints the installed version of one package, for the package managers that a
+# machine can have next to the system's own.
+#   $1: the package manager
+#   $2: the package
+# Exit code: 1 when it isn't installed.
+print_other_package_version() {
+  local manager="$1" package="$2" answer version=""
+  case "$manager" in
+    choco)
+      # Prints "name|version".
+      answer="$(choco list --exact --limit-output "$package" 2>/dev/null)" || return 1
+      version="${answer#*|}"
+      ;;
+    scoop)
+      # A table with the name first. A package can be written as bucket/name.
+      answer="$(scoop list 2>/dev/null)" || return 1
+      version="$(awk -v name="${package##*/}" '$1 == name { print $2; exit }' <<<"$answer")"
+      ;;
+    mise)
+      # Prints the folder of the package. Its last part is the version.
+      answer="$(mise where "$package" 2>/dev/null)" || return 1
+      version="${answer##*/}"
+      ;;
+    cargo)
+      # Lines such as "ripgrep v14.1.0:".
+      answer="$(cargo install --list 2>/dev/null)" || return 1
+      version="$(awk -v name="$package" '$1 == name { sub(/^v/, "", $2); sub(/:$/, "", $2); print $2; exit }' <<<"$answer")"
+      ;;
+    npm)
+      # The last line with a package is such as "└── cspell@8.1.0".
+      answer="$(npm ls --global --prefix "$HOME/.local" --depth 0 "$package" 2>/dev/null)" || return 1
+      version="$(awk 'NF > 1 { sub(/.*@/, "", $2); print $2; exit }' <<<"$answer")"
+      ;;
+  esac
+  if [[ -z $version ]]; then
+    return 1
+  fi
+  echo "$version"
+}
+
 # Prints the installed version of a tool's package. With several packages, they
 # all have to be installed, and it prints the version of the first one.
-#   $1: the package, or several with spaces between
+#   $1: the package manager
+#   $2: the package, or several with spaces between
 # Exit code: 1 when one of them isn't installed.
 print_package_version() {
-  local package version first_version=""
-  # Not quoted on purpose: one word for each package.
-  for package in $1; do
-    version="$(print_one_package_version "$package")" || return 1
+  local manager="$1" package version first_version=""
+  local -a packages
+  # Not "for package in $2": a * in a name could then match files.
+  read -r -a packages <<<"$2"
+  for package in "${packages[@]}"; do
+    version="$(print_one_package_version "$manager" "$package")" || return 1
     first_version="${first_version:-$version}"
   done
   if [[ -z $first_version ]]; then
@@ -94,18 +152,18 @@ print_package_version() {
 
 # Prints the version that would be installed. Nothing when that can't be found
 # out. Dry runs show it.
-#   $1: the package, or several with spaces between. Only the first one counts.
+#   $1: the package manager
+#   $2: the package, or several with spaces between. Only the first one counts.
 print_available_version() {
-  local package="${1%% *}" answer
-  case "$PKG_MANAGER" in
+  local manager="$1" package="${2%% *}" answer
+  case "$manager" in
     pacman)
-      if [[ $package == aur/* ]]; then
-        answer="$(yay -Si "${package#aur/}" 2>/dev/null)" || return 0
-      elif ! answer="$(pacman -Si "$package" 2>/dev/null)"; then
-        # Not in pacman's repos: look in the AUR, as installing would do.
-        command -v yay >/dev/null 2>&1 || return 0
-        answer="$(yay -Si "$package" 2>/dev/null)" || return 0
-      fi
+      # Only pacman's own repos: installing doesn't look in the AUR either.
+      answer="$(pacman -Si "$package" 2>/dev/null)" || return 0
+      awk -F': ' '/^Version/ { print $2; exit }' <<<"$answer"
+      ;;
+    yay | paru)
+      answer="$("$manager" -Si "$package" 2>/dev/null)" || return 0
       awk -F': ' '/^Version/ { print $2; exit }' <<<"$answer"
       ;;
     apt)

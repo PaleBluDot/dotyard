@@ -37,8 +37,7 @@ show_all_tools() {
     print_result ""
     print_result "Not used on ${PLATFORM:-this platform}: $unused_count tools (dotyard status <tool> shows one)"
   fi
-  # A broken link (-L) isn't "not there yet". load_settings has warned about it.
-  if [[ ! -e $DOTYARD_CONFIG && ! -L $DOTYARD_CONFIG ]]; then
+  if [[ ! -e $DOTYARD_CONFIG ]]; then
     print_result "No dotyard.conf yet: dotyard link <tool> (or dotyard) writes $(shorten_home_path "$DOTYARD_CONFIG")"
   fi
 }
@@ -82,16 +81,16 @@ show_tool_hook() {
 # installed.
 #   $1: the tool
 show_tool_package() {
-  local tool="$1" tool_command_name package
+  local tool="$1" tool_command_name
   tool_command_name="$(print_tool_command "$tool")"
-  package="$(print_tool_package "$tool")"
+  set_tool_package "$tool"
   case "$(print_config_list_of_tool "$tool")" in
     required) print_result "  config:     required (dotyard.conf)" ;;
     tools) print_result "  config:     tools (dotyard.conf)" ;;
     *) print_result "  config:     not in dotyard.conf (dotyard link $tool adds it)" ;;
   esac
-  if [[ -n $package ]]; then
-    print_result "  package:    $package (${PKG_MANAGER:-no package manager})"
+  if [[ -n $TOOL_PACKAGE ]]; then
+    print_result "  package:    $TOOL_PACKAGE ($TOOL_PACKAGE_MANAGER)"
   elif tool_has_hook "$tool"; then
     print_result "  package:    none here; the hook installs it, or says how"
   else

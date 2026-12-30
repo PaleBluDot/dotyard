@@ -20,6 +20,8 @@ fi
 
 case "$1 $2" in
   "auth token") echo "pretend-token" ;;
+  # The pretend GitHub has its repos in the folder github/.
+  "repo clone") git clone --quiet "$FAKE_MACHINE/github/$3" "$4" ;;
   "release view") echo "v$(cat "$FAKE_MACHINE/releases/latest")" ;;
   "release download")
     tag="$3"

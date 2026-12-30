@@ -7,6 +7,10 @@
 # What is on the command line apart from the flags: the command, then its tools.
 COMMAND_ARGUMENTS=()
 
+# The first word after the command, such as set for "dotyard config set". Empty
+# when there is none. Set by main.
+COMMAND_FIRST_ARGUMENT=""
+
 # Sets the flag variables and COMMAND_ARGUMENTS. Flags can be anywhere on the
 # line. Stops the run with exit code 2 for a flag it doesn't know.
 #   $@: the command line
@@ -23,6 +27,15 @@ read_command_line() {
       --required) REQUIRED_FLAG=true ;;
       --help) HELP_FLAG=true ;;
       --check) CHECK_ONLY=true ;;
+      --path)
+        # The next word is the folder.
+        if [[ -z ${1:-} || $1 == -* ]]; then
+          log error "--path needs a folder, such as: --path ~/dotfiles"
+          exit 2
+        fi
+        PATH_FLAG="$1"
+        shift
+        ;;
       --version)
         if [[ ${COMMAND_ARGUMENTS[0]:-} != self-update ]]; then
           VERSION_FLAG=true
@@ -80,6 +93,9 @@ warn_unused_flags() {
   fi
   if [[ $REQUIRED_FLAG == true ]] && ! command_has_flag "$command_name" --required; then
     log warn "--required has no effect on '$command_name' (only link)"
+  fi
+  if [[ -n $PATH_FLAG ]] && ! command_has_flag "$command_name" --path; then
+    log warn "--path has no effect on '$command_name' (only init)"
   fi
   if [[ $CHECK_ONLY == true ]] && ! command_has_flag "$command_name" --check; then
     log warn "--check has no effect on '$command_name' (only self-update)"

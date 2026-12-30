@@ -107,6 +107,41 @@ write_new_checksums() {
   assert_nothing_at "$DOTYARD_CONFIG_FILE"
 }
 
+@test "a mistake in the repo line stops backup and restore, also with a repo in the default folder" {
+  dotyard backup "$BACKUP"
+  cp -R "$DOTFILES_REPO" "$FAKE_HOME/dotfiles"
+  # The = is missing.
+  printf '[[settings]]\nrepo ~/mydots\n' >"$DOTYARD_CONFIG_FILE"
+  EXTRA_ENVIRONMENT=(DOTYARD_REPO=)
+  local arguments
+  for arguments in "backup $BACKUP-2" "restore $BACKUP"; do
+    # shellcheck disable=SC2086  # the command and its folder
+    run --separate-stderr dotyard $arguments
+    assert_exit_code 1
+    assert_contains "$stderr" "dotyard.conf has a mistake"
+    assert_contains "$stderr" "dotyard doctor"
+  done
+  assert_nothing_at "$BACKUP-2"
+}
+
+@test "with another mistake in dotyard.conf, backup and restore go on with one warning" {
+  printf '[[settings]]\nrepo = %s\nno-such-setting = 1\n' "$DOTFILES_REPO" >"$DOTYARD_CONFIG_FILE"
+  EXTRA_ENVIRONMENT=(DOTYARD_REPO=)
+  local command_name
+  for command_name in backup restore; do
+    run --separate-stderr dotyard "$command_name" "$BACKUP"
+    assert_exit_code 0
+    assert_same_text 1 "$(grep -c "dotyard.conf has a mistake.*dotyard doctor" <<<"$stderr")"
+  done
+}
+
+@test "with DOTYARD_REPO set, a mistake in the repo line only gives a warning" {
+  printf '[[settings]]\nrepo ~/mydots\n' >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard backup "$BACKUP"
+  assert_exit_code 0
+  assert_contains "$stderr" "dotyard.conf has a mistake"
+}
+
 @test "a dry run of backup changes nothing and never calls sudo" {
   touch "$FAKE_MACHINE/sudo-is-forbidden"
   cat >>"$BACKUP_LIST" <<'EOF'

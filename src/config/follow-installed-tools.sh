@@ -4,7 +4,7 @@
 # off it. A tool with a hook is never added by itself. A file with the tools that
 # were installed at the end of the last run shows what changed since then. Without
 # it, a tool that the user added to dotyard.conf by hand would look like one that
-# was removed.
+# was removed, so nothing is taken off then.
 
 # The tools that were installed at the end of the last run, one per line.
 INSTALLED_TOOLS_FILE="$LOG_DIR/installed"
@@ -27,10 +27,13 @@ list_installed_tools() {
 # line. Names that aren't tools of this machine are left alone.
 #   $1: the tools installed now, one per line
 list_tools_removed_outside_dotyard() {
-  local installed_now="$1" installed_before="" tool
-  if [[ -f $INSTALLED_TOOLS_FILE ]]; then
-    installed_before="$(<"$INSTALLED_TOOLS_FILE")"
+  local installed_now="$1" installed_before tool
+  # The first run here. dotyard.conf can come from another machine or a backup, and
+  # its tools still have to be installed.
+  if [[ ! -f $INSTALLED_TOOLS_FILE ]]; then
+    return 0
   fi
+  installed_before="$(<"$INSTALLED_TOOLS_FILE")"
   while IFS= read -r tool; do
     if [[ -z $tool ]] || ! tool_exists "$tool" || ! tool_is_used_here "$tool" ||
       is_line_in_list "$tool" "$installed_now"; then
@@ -38,7 +41,7 @@ list_tools_removed_outside_dotyard() {
     fi
     # Not installed now, and not at the end of the last run either: the user
     # added it by hand, and dotyard link will install it.
-    if [[ -f $INSTALLED_TOOLS_FILE ]] && ! is_line_in_list "$tool" "$installed_before"; then
+    if ! is_line_in_list "$tool" "$installed_before"; then
       continue
     fi
     echo "$tool"
@@ -74,7 +77,7 @@ leave_out_tools_with_hooks() {
 # Adds the installed tools without a hook to dotyard.conf, and takes off the tools
 # that were removed. Does nothing when the config files weren't read.
 match_config_to_installed_tools() {
-  if [[ $MACHINE_CONFIG_LOADED != true || -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
+  if [[ $MACHINE_CONFIG_LOADED != true || $MANIFEST_LOADED != true ]]; then
     return 0
   fi
   if [[ ! -f $DOTYARD_CONFIG && $DRY_RUN != true ]]; then
@@ -87,7 +90,7 @@ match_config_to_installed_tools() {
   fi
   INSTALLED_TOOLS_KNOWN=true
 
-  local installed_now removed_tools new_tools required_tools other_tools
+  local installed_now removed_tools new_tools required_tools other_tools tool
   installed_now="$(list_installed_tools)"
   removed_tools="$(list_tools_removed_outside_dotyard "$installed_now")"
   # $(...) takes off the last newline, and the lists need it.
@@ -96,6 +99,10 @@ match_config_to_installed_tools() {
   new_tools="$(print_lines_not_in_list "$installed_now" "$required_tools$other_tools")"
   new_tools="$(leave_out_tools_with_hooks "$new_tools")"
   other_tools+="$new_tools"$'\n'
+  # Not quoted on purpose: one word for each tool.
+  for tool in $removed_tools; do
+    forget_packages_that_are_gone "$tool"
+  done
 
   if [[ -n $new_tools || -n $removed_tools ]]; then
     # In a message the tools go on one line.
