@@ -109,6 +109,8 @@ add_picked_tool_to_plan() {
       add_obstacle_to_plan "$tool" "$source" "$destination"
     done < <(list_tool_links "$tool")
   fi
+  # Also for a tool that is linked: its source can have a new secret in it.
+  add_new_secrets_of_tool "$tool"
   if tool_has_hook "$tool"; then
     PLAN_TO_RUN_HOOK+="${PLAN_TO_RUN_HOOK:+, }$tool"
     has_work=true
@@ -147,9 +149,12 @@ add_unpicked_tool_to_plan() {
   fi
 }
 
-# Fills the PLAN_ variables from the lists in setup-screen.sh.
+# Fills the PLAN_ variables from the lists in setup-screen.sh, and NEW_SECRETS from
+# link/allow-secrets.sh.
 sort_tools_into_setup_plan() {
   local index
+  load_used_secrets
+  NEW_SECRETS=""
   PLAN_TO_INSTALL=""
   PLAN_TO_LINK=""
   PLAN_TO_RUN_HOOK=""
@@ -239,7 +244,7 @@ show_setup_plan() {
     old_config="$OLD_CONFIG_ORIGIN ($(describe_imported_tools))"
   fi
   sort_tools_into_setup_plan
-  if [[ -z $PLAN_TO_INSTALL$PLAN_TO_LINK$PLAN_TO_RUN_HOOK$PLAN_TO_REMOVE$PLAN_TO_UNLINK$PLAN_TO_REQUIRE$PLAN_TO_ADD$PLAN_TO_TAKE_OFF$old_config$PICKED_SHELL ]]; then
+  if [[ -z $PLAN_TO_INSTALL$PLAN_TO_LINK$PLAN_TO_RUN_HOOK$PLAN_TO_REMOVE$PLAN_TO_UNLINK$PLAN_TO_REQUIRE$PLAN_TO_ADD$PLAN_TO_TAKE_OFF$NEW_SECRETS$old_config$PICKED_SHELL ]]; then
     print_always ""
     print_always "Everything is already the way you want it; nothing changed."
     return 1
@@ -261,14 +266,16 @@ show_setup_plan() {
   print_setup_plan_paths "replace" "$PLAN_TO_REPLACE"
   print_setup_plan_paths "delete without a backup" "$PLAN_TO_DELETE"
   print_setup_plan_paths "in the way, so not linked" "$PLAN_IN_THE_WAY"
+  print_setup_plan_paths "get from your password manager" "$NEW_SECRETS"
 }
 
-# Asks whether to go on, also with --force. Not in a dry run, which changes nothing.
+# Asks whether to go on, also with --force. Not in a dry run, which changes nothing. The
+# yes also counts for the new secrets in the summary, so they aren't asked about again.
 # Exit code: 1 when the answer is no.
 confirm_setup_plan() {
-  if [[ $DRY_RUN == true ]]; then
-    return 0
+  if [[ $DRY_RUN != true ]]; then
+    print_on_terminal ""
+    ask_yes_or_no "Go on?" || return 1
   fi
-  print_on_terminal ""
-  ask_yes_or_no "Go on?"
+  remember_new_secrets
 }

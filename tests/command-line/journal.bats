@@ -91,6 +91,9 @@ teardown() {
   ln -s "$TESTS_FOLDER/fake-commands/op" "$FAKE_MACHINE/commands/op"
   echo "value: op://vault/item/field" >"$DOTFILES_REPO/config/git/ignore"
   echo "no item called private-name" >"$FAKE_MACHINE/op-fails"
+  # Without a terminal, dotyard only asks op for a secret that was allowed before.
+  mkdir -p "$FAKE_HOME/.local/state/dotyard"
+  echo "op://vault/item/field -> ~/.config/git/ignore" >"$FAKE_HOME/.local/state/dotyard/used-secrets"
   run --separate-stderr dotyard link git
   assert_exit_code 1
   # The user has to see it, and the log file has everything the user sees.

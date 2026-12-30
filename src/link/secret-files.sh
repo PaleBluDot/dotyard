@@ -34,8 +34,15 @@ remove_new_secret_file() {
 # Says whether a file is one that dotyard filled in, and not the user's own.
 #   $1: the full path of the file
 file_is_filled_in_by_dotyard() {
+  [[ ! -L $1 ]] && file_has_real_secrets "$1"
+}
+
+# Says whether the content of a file comes from dotyard filling it in, also when the file
+# is a link or has another name now, such as a backup.
+#   $1: the full path of the file
+file_has_real_secrets() {
   local file_path="$1" first_line=""
-  [[ -f $file_path && ! -L $file_path && -r $file_path ]] || return 1
+  [[ -f $file_path && -r $file_path ]] || return 1
   # read fails on a last line without a newline, but still reads it.
   IFS= read -r first_line <"$file_path" || true
   [[ $first_line == "$GENERATED_FILE_LINE" ]]
@@ -138,7 +145,14 @@ create_file_with_secrets() {
     log unchanged "$tool: already up to date: $shown_destination (source unchanged; --force fills it in from your password manager again)"
     return 0
   fi
+  # Before the sign-in, so that a wrong reference never costs a password. The message
+  # doesn't have the reference, because it also goes to the system's journal.
+  if ! read_file_with_references "$source_path"; then
+    log error "$tool: $shown_source: $REFERENCE_PROBLEM; left $shown_destination alone"
+    return 1
+  fi
   check_secret_file_can_be_written "$tool" "$source_path" "$3" || return 1
+  check_secrets_are_allowed "$tool" "$source_path" "$3" || return 1
   SOMETHING_CHANGED=true
   if [[ $DRY_RUN == true ]]; then
     clear_the_way_for_secret_file "$tool" "$source_path" "$3" || return 1

@@ -1,11 +1,139 @@
 # Fills in the references to secrets in a config file.
 #
 #   {{ secret://vault/item/field }}   from the password manager of this machine
-#   {{ op://vault/item/field }}       always from 1Password
+#   {{ op://vault/item/field }}       always from 1Password, also without {{ }}
+#
+# read_file_with_references finds the references. The list that the user says yes to
+# (link/allow-secrets.sh) and the filled-in file both come from it, so dotyard never
+# gets a secret that wasn't in the list.
 #
 # A value goes straight from the manager's program into the new file. It is never in a
 # message or an argument, and dotyard doesn't look at what is in it: a value with a $, a
 # quote, a line break or even another reference stays as it is.
+
+# The last file that read_file_with_references read, in pieces and in order. Each piece
+# starts with what it is: "text:" or "reference:". A reference is written without
+# {{ }}: reference:op://vault/item/field.
+FILE_PIECES=()
+
+# true when op may fill in that whole file by itself: it finds the same references then.
+OP_CAN_FILL_IN_FILE=false
+
+# What is wrong with a reference in that file, for a message. Never has the reference.
+REFERENCE_PROBLEM=""
+
+# Checks one reference.
+#   $1: the reference without its start: vault/item/field
+# Exit code: 1 when dotyard doesn't use it. REFERENCE_PROBLEM then says why.
+check_reference() {
+  if [[ $1 == *[[:cntrl:]]* ]]; then
+    # The terminal would act on them, and they could hide what is asked for.
+    REFERENCE_PROBLEM="a reference to a secret has control characters in it"
+    return 1
+  fi
+  if [[ $1 != ?*/?*/?* || $1 == */ ]]; then
+    REFERENCE_PROBLEM="a reference to a secret isn't in the form vault/item/field"
+    return 1
+  fi
+  # After a ?, 1Password takes another form of the value, such as a private key for
+  # OpenSSH. With a $, op puts something else in that place.
+  if [[ $1 == *['?$']* ]]; then
+    REFERENCE_PROBLEM="a reference to a secret has a ? or a \$ in it, which can't be used in a config file"
+    return 1
+  fi
+  # The field is the last part. private_key is 1Password's own id for it.
+  trim_text "${1##*/}"
+  case "$TRIMMED_TEXT" in
+    [Pp][Rr][Ii][Vv][Aa][Tt][Ee][\ _-][Kk][Ee][Yy])
+      REFERENCE_PROBLEM="a reference to a secret asks for a private key, which never goes in a config file"
+      return 1
+      ;;
+  esac
+}
+
+# Adds text to FILE_PIECES.
+#   $1: the text
+add_text_piece() {
+  FILE_PIECES+=("text:$1")
+  # op could find a reference in this that dotyard doesn't see as one.
+  if [[ $1 == *'$'* || $1 == *[Oo][Pp]://* ]]; then
+    OP_CAN_FILL_IN_FILE=false
+  fi
+}
+
+# Adds the pieces of one line to FILE_PIECES.
+#   $1: the line
+# Exit code: 1 when a reference in it is wrong. REFERENCE_PROBLEM then says why.
+add_pieces_of_line() {
+  local remaining_text="$1" opening brackets scheme text_before reference
+  local opening_pattern='([{][{][[:space:]]*)?([Oo][Pp]|secret)://'
+  # What op takes for a reference without {{ }}.
+  local bare_reference_pattern='^[A-Za-z0-9._?$/-]*'
+  while [[ $remaining_text =~ $opening_pattern ]]; do
+    opening="${BASH_REMATCH[0]}"
+    brackets="${BASH_REMATCH[1]}"
+    scheme="${BASH_REMATCH[2]}"
+    text_before="${remaining_text%%"$opening"*}"
+    remaining_text="${remaining_text:${#text_before}+${#opening}}"
+    if [[ -n $brackets ]]; then
+      if [[ $remaining_text != *"}}"* ]]; then
+        REFERENCE_PROBLEM="a reference to a secret has no }} at its end"
+        return 1
+      fi
+      trim_text "${remaining_text%%"}}"*}"
+      reference="$TRIMMED_TEXT"
+      remaining_text="${remaining_text#*"}}"}"
+    else
+      [[ $remaining_text =~ $bare_reference_pattern ]]
+      reference="${BASH_REMATCH[0]}"
+      # Only text: secret:// needs {{ }}, op:// alone names nothing, and in
+      # "desktop-op://" it is a part of another word.
+      if [[ $scheme == secret || $reference != ?*/?*/?* || $text_before == *[A-Za-z0-9+.\\-] ]]; then
+        add_text_piece "$text_before$opening"
+        continue
+      fi
+      remaining_text="${remaining_text:${#reference}}"
+      # op ends the reference here too when a space or a quote comes next. With another
+      # character that isn't sure, so then it can be another reference than this one.
+      if [[ -n $remaining_text && $remaining_text != [[:space:]\"\']* ]]; then
+        OP_CAN_FILL_IN_FILE=false
+      fi
+    fi
+    check_reference "$reference" || return 1
+    add_text_piece "$text_before"
+    if [[ $scheme == secret ]]; then
+      OP_CAN_FILL_IN_FILE=false
+      FILE_PIECES+=("reference:secret://$reference")
+    else
+      FILE_PIECES+=("reference:op://$reference")
+    fi
+  done
+  add_text_piece "$remaining_text"
+}
+
+# Reads a file, and sets FILE_PIECES and OP_CAN_FILL_IN_FILE. It goes through the file
+# once, line by line: looking for each reference in all of the text that is left takes
+# very long for a large file.
+#   $1: the full path of the file
+# Exit code: 1 when a reference is wrong or the file can't be read. REFERENCE_PROBLEM
+# then says why.
+read_file_with_references() {
+  local line is_last_line=false
+  FILE_PIECES=()
+  OP_CAN_FILL_IN_FILE=true
+  if [[ ! -r $1 ]]; then
+    REFERENCE_PROBLEM="the file with the references can't be read"
+    return 1
+  fi
+  while [[ $is_last_line == false ]]; do
+    # read fails on the text after the last line break, but still reads it.
+    IFS= read -r line || is_last_line=true
+    add_pieces_of_line "$line" || return 1
+    if [[ $is_last_line == false ]]; then
+      add_text_piece $'\n'
+    fi
+  done <"$1"
+}
 
 # Says whether a file has secret:// in it.
 #   $1: the full path of the file
@@ -53,10 +181,10 @@ sign_in_to_managers_for_file() {
 # Prints how a file is filled in, for messages.
 #   $1: the full path of the file with the references
 print_way_to_fill_in() {
-  if file_has_secret_references "$1"; then
-    echo "getting its secrets"
-  else
+  if read_file_with_references "$1" && [[ $OP_CAN_FILL_IN_FILE == true ]]; then
     echo "op inject"
+  else
+    echo "getting its secrets"
   fi
 }
 
@@ -66,61 +194,38 @@ print_way_to_fill_in() {
 #       read it.
 # Exit code: 1 when it failed, with the reason on stderr. The new file is then half done.
 fill_in_secrets() {
-  if file_has_secret_references "$1"; then
-    fill_in_each_reference "$1" "$2"
-  else
-    # op does the whole file at once. It also knows op:// without {{ }}.
-    op inject -f -i "$1" -o "$2" >/dev/null
+  local piece manager
+  if ! read_file_with_references "$1"; then
+    echo "$REFERENCE_PROBLEM" >&2
+    return 1
   fi
+  if [[ $OP_CAN_FILL_IN_FILE == true ]]; then
+    # One call for the whole file, which is much quicker.
+    run_op inject -f -i "$1" -o "$2" >/dev/null
+    return
+  fi
+  manager="$(print_password_manager)"
+  for piece in "${FILE_PIECES[@]}"; do
+    case "$piece" in
+      text:*) printf '%s' "${piece#text:}" || return 1 ;;
+      reference:op://*) print_value_of_reference 1password "${piece#reference:op://}" || return 1 ;;
+      reference:secret://*) print_value_of_reference "$manager" "${piece#reference:secret://}" || return 1 ;;
+    esac
+  done >"$2"
 }
 
-# Does the work of fill_in_secrets one reference at a time: writes the text before it,
-# lets the manager write the value, and goes on with the text after it.
-#   $1 and $2: the same as for fill_in_secrets
-# Exit code: 1 when it failed, with the reason on stderr.
-fill_in_each_reference() {
-  local new_file="$2" remaining_text text_before opening manager
-  local opening_pattern='[{][{][[:space:]]*(op|secret)://'
-  # $(...) drops line breaks at the end. The x keeps them.
-  remaining_text="$(cat "$1" && printf x)" || return 1
-  remaining_text="${remaining_text%x}"
-  while [[ $remaining_text =~ $opening_pattern ]]; do
-    opening="${BASH_REMATCH[0]}"
-    manager=1password
-    if [[ ${BASH_REMATCH[1]} == secret ]]; then
-      manager="$(print_password_manager)"
-    fi
-    text_before="${remaining_text%%"$opening"*}"
-    remaining_text="${remaining_text#*"$opening"}"
-    printf '%s' "$text_before" >>"$new_file" || return 1
-    if [[ $remaining_text != *"}}"* ]]; then
-      echo "a reference to a secret has no }} at its end" >&2
-      return 1
-    fi
-    trim_text "${remaining_text%%"}}"*}"
-    remaining_text="${remaining_text#*"}}"}"
-    write_value_of_reference "$manager" "$TRIMMED_TEXT" "$new_file" || return 1
-  done
-  printf '%s' "$remaining_text" >>"$new_file"
-}
-
-# Adds the value of one reference to the end of the new file.
+# Prints the value of one reference, which check_reference has checked.
 #   $1: the manager
 #   $2: the reference without its start: vault/item/field. All of what comes after the
 #       second / is the field: 1Password can have a section there.
-#   $3: the full path of the new file
 # Exit code: 1 when it failed, with the reason on stderr.
-write_value_of_reference() {
+print_value_of_reference() {
   local vault item field
-  if [[ $2 != ?*/?*/?* || $2 == *$'\n'* ]]; then
-    echo "a reference to a secret isn't in the form vault/item/field" >&2
-    return 1
-  fi
   vault="${2%%/*}"
   field="${2#*/}"
   item="${field%%/*}"
   field="${field#*/}"
-  if ! print_secret "$1" "$vault" "$item" "$field" >>"$3"; then
+  if ! print_secret "$1" "$vault" "$item" "$field"; then
     echo "couldn't get $2 from $1" >&2
     return 1
   fi

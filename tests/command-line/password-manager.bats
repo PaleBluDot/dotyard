@@ -23,8 +23,18 @@ choose_password_manager() {
   EXTRA_ENVIRONMENT=("SETTING_password_manager==$1")
 }
 
-# Makes a value for the pretend op. Argument 1: vault/item/field. Argument 2: the value.
+# Lets git's file have a secret, as after a yes in an earlier run.
+# Argument 1: the reference.
+allow_secret() {
+  mkdir -p "$FAKE_HOME/.local/state/dotyard"
+  echo "$1 -> ~/.config/git/ignore" >>"$FAKE_HOME/.local/state/dotyard/used-secrets"
+}
+
+# Makes a value for the pretend op, which git's file may have.
+# Argument 1: vault/item/field. Argument 2: the value.
 create_value() {
+  allow_secret "secret://$1"
+  allow_secret "op://$1"
   mkdir -p "$FAKE_MACHINE/op-values/$(dirname "$1")"
   printf '%s' "$2" >"$FAKE_MACHINE/op-values/$1"
 }
@@ -84,6 +94,7 @@ print_filled_content() {
   dotyard link git
   local content_before
   content_before="$(cat "$SECRET_FILE")"
+  allow_secret "secret://vault/private-name/field"
   echo "{{ secret://vault/item/field }} {{ secret://vault/private-name/field }}" >"$SECRET_SOURCE"
   run --separate-stderr dotyard link git
   assert_exit_code 1
@@ -137,6 +148,7 @@ assert_setting_is_named() {
 
 @test "op:// works without a manager" {
   EXTRA_ENVIRONMENT=()
+  allow_secret "op://vault/item/field"
   echo "{{ op://vault/item/field }}" >"$SECRET_SOURCE"
   run --separate-stderr dotyard link git
   assert_exit_code 0
@@ -173,6 +185,181 @@ assert_setting_is_named() {
   assert_contains "$output" "would fill"
   assert_nothing_at "$SECRET_FILE"
   assert_nothing_at "$FAKE_MACHINE/op-calls"
+}
+
+# ─── Which secrets the repo asks for ────────────────────────────────────
+
+# Makes two config files with secrets that this machine didn't use before: one of git and
+# one of starship.
+create_files_with_new_secrets() {
+  create_value vault/item/field "very-secret"
+  rm "$FAKE_HOME/.local/state/dotyard/used-secrets"
+  echo "{{ secret://vault/item/field }}" >"$SECRET_SOURCE"
+  echo "a={{ op://vault/item/field }}" >"$DOTFILES_REPO/config/starship/starship.toml"
+}
+
+@test "new secrets are listed with their files, and asked about once for all tools" {
+  skip_without_terminal_support
+  create_files_with_new_secrets
+  run dotyard_with_answer y link git starship
+  assert_exit_code 0
+  assert_contains "$output" "    secret://vault/item/field -> ~/.config/git/ignore"
+  assert_contains "$output" "    op://vault/item/field -> ~/.config/starship.toml"
+  assert_same_text 1 "$(grep -c "\[y/N\]" <<<"$output")"
+  assert_contains "$(cat "$SECRET_FILE")" "very-secret"
+  assert_same_text "-rw-------" "$(ls -l "$FAKE_HOME/.local/state/dotyard/used-secrets" | cut -c1-10)"
+
+  # Nothing new, so nothing is shown.
+  echo "changed {{ secret://vault/item/field }}" >"$SECRET_SOURCE"
+  run dotyard_with_answer "" link git starship
+  assert_exit_code 0
+  assert_not_contains "$output" "secret://"
+  assert_not_contains "$output" "[y/N]"
+  assert_contains "$(cat "$SECRET_FILE")" "changed very-secret"
+
+  # The same secret in another file is new.
+  echo "{{ secret://vault/item/field }}" >"$DOTFILES_REPO/config/starship/starship.toml"
+  run dotyard_with_answer n link git starship
+  assert_exit_code 1
+  assert_contains "$output" "secret://vault/item/field -> ~/.config/starship.toml"
+  assert_not_contains "$output" "-> ~/.config/git/ignore"
+  assert_contains "$(cat "$FAKE_HOME/.config/starship.toml")" "a="
+}
+
+@test "no to new secrets: asks only once, gets nothing, and asks again next time" {
+  skip_without_terminal_support
+  create_files_with_new_secrets
+  local attempt
+  for attempt in 1 2; do
+    run dotyard_with_answer "" link git starship
+    assert_exit_code 1
+    assert_same_text 1 "$(grep -c "\[y/N\]" <<<"$output")"
+  done
+  assert_nothing_at "$SECRET_FILE"
+  assert_nothing_at "$FAKE_HOME/.config/starship.toml"
+  assert_nothing_at "$FAKE_MACHINE/op-calls"
+}
+
+@test "new secrets without a terminal are left out, with a message" {
+  create_files_with_new_secrets
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_contains "$stderr" "secret://vault/item/field -> ~/.config/git/ignore"
+  assert_contains "$stderr" "its new secrets weren't allowed"
+  assert_nothing_at "$SECRET_FILE"
+  assert_nothing_at "$FAKE_MACHINE/op-calls"
+  # Other people can read the journal.
+  assert_not_contains "$(cat "$JOURNAL")" "vault/item"
+}
+
+@test "a dry run lists new secrets, and remembers nothing" {
+  create_files_with_new_secrets
+  run --separate-stderr dotyard link --dry-run git
+  assert_exit_code 0
+  assert_contains "$stderr" "secret://vault/item/field -> ~/.config/git/ignore"
+  assert_contains "$output" "would ask: Get these secrets"
+  assert_nothing_at "$FAKE_HOME/.local/state/dotyard/used-secrets"
+  assert_nothing_at "$FAKE_MACHINE/op-calls"
+}
+
+@test "--force lists new secrets without a question" {
+  create_files_with_new_secrets
+  run --separate-stderr dotyard link --force git
+  assert_exit_code 0
+  assert_contains "$stderr" "secret://vault/item/field -> ~/.config/git/ignore"
+  assert_contains "$(cat "$SECRET_FILE")" "very-secret"
+}
+
+@test "a reference that asks for a private key or another form is refused, also with --force" {
+  local reference
+  # shellcheck disable=SC2016  # the $ is a part of the reference
+  for reference in "{{ secret://vault/item/private key }}" "{{ op://vault/item/Private Key }}" \
+    "{{ op://vault/item/section/private_key }}" "op://vault/item/private_key" \
+    "{{ secret://vault/item/public key?ssh-format=openssh }}" '{{ op://vault/item/${NAME:-private key} }}'; do
+    echo "$reference" >"$SECRET_SOURCE"
+    run --separate-stderr dotyard link --force git
+    assert_exit_code 1
+    assert_contains "$stderr" "a reference to a secret"
+    assert_nothing_at "$SECRET_FILE"
+  done
+  assert_nothing_at "$FAKE_MACHINE/op-calls"
+}
+
+@test "a reference with control characters is refused, and isn't shown" {
+  printf '{{ secret://vault/item/\033]0;title\007field }}\n' >"$SECRET_SOURCE"
+  run --separate-stderr dotyard link --force git
+  assert_exit_code 1
+  assert_contains "$stderr" "control characters"
+  assert_not_contains "$output$stderr" "title"
+  assert_not_contains "$(cat "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "title"
+  assert_nothing_at "$FAKE_MACHINE/op-calls"
+}
+
+@test "op:// without {{ }} in a file that op may not fill in at once" {
+  create_value vault/item/field "first-value"
+  # The $ and the op:// that is a part of another word stay as they are.
+  # shellcheck disable=SC2016
+  printf 'home=$HOME a=op://vault/item/field, x-op://vault/item/field' >"$SECRET_SOURCE"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  # shellcheck disable=SC2016
+  assert_same_text 'home=$HOME a=first-value, x-op://vault/item/fieldx' "$(print_filled_content)"
+  assert_not_contains "$(cat "$FAKE_MACHINE/op-calls")" "inject"
+}
+
+# ─── Signing in to 1Password ────────────────────────────────────────────
+
+# Makes op ask for a sign-in, and a hook of git that writes down its environment. There
+# is a folder in memory, where a kept session would go.
+prepare_sign_in() {
+  touch "$FAKE_MACHINE/op-needs-sign-in"
+  mkdir "$FAKE_MACHINE/memory" "$FAKE_HOME/.config/dotyard/hooks"
+  EXTRA_ENVIRONMENT+=("XDG_RUNTIME_DIR=$FAKE_MACHINE/memory")
+  echo "env >\"$FAKE_MACHINE/hook-environment\"" >"$FAKE_HOME/.config/dotyard/hooks/git.sh"
+  chmod -R go-w "$FAKE_HOME/.config"
+  create_value vault/item/field "very-secret"
+  echo "{{ secret://vault/item/field }}" >"$SECRET_SOURCE"
+}
+
+@test "1Password: signs in once, leaves nothing behind, and hooks don't get the session" {
+  skip_without_terminal_support
+  prepare_sign_in
+  echo "a={{ secret://vault/item/field }}" >"$DOTFILES_REPO/config/starship/starship.toml"
+  echo "secret://vault/item/field -> ~/.config/starship.toml" >>"$FAKE_HOME/.local/state/dotyard/used-secrets"
+  run dotyard_with_answer "" link git starship
+  assert_exit_code 0
+  assert_contains "$(cat "$SECRET_FILE")" "very-secret"
+  assert_contains "$(cat "$FAKE_HOME/.config/starship.toml")" "very-secret"
+  assert_same_text 1 "$(grep -c "^signin" "$FAKE_MACHINE/op-calls")"
+  assert_same_text "" "$(ls -A "$FAKE_MACHINE/memory")"
+  assert_contains "$(cat "$FAKE_MACHINE/hook-environment")" "DOTYARD_TOOL=git"
+  assert_not_contains "$(cat "$FAKE_MACHINE/hook-environment")" "OP_SESSION"
+}
+
+@test "1Password: uses a session of the user's shell, and keeps it from the hooks" {
+  prepare_sign_in
+  EXTRA_ENVIRONMENT+=("OP_SESSION_test=pretend-session")
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_contains "$(cat "$SECRET_FILE")" "very-secret"
+  assert_not_contains "$(cat "$FAKE_MACHINE/op-calls")" "signin"
+  assert_not_contains "$(cat "$FAKE_MACHINE/hook-environment")" "OP_SESSION"
+}
+
+@test "1Password: with keep_password_session the next run needs no password" {
+  skip_without_terminal_support
+  prepare_sign_in
+  # The background process looks every second whether it can stop.
+  EXTRA_ENVIRONMENT+=("SETTING_keep_password_session==true" "OPSIGNIN_INTERVAL=1")
+  run dotyard_with_answer "" link git
+  assert_exit_code 0
+  assert_same_text "-rw-------" "$(ls -l "$FAKE_MACHINE/memory/op-session" | cut -c1-10)"
+  # Without a terminal, dotyard can't ask for the password.
+  run --separate-stderr dotyard link --force git
+  # The background process of the first run.
+  kill "$(cat "$FAKE_MACHINE/memory/op-session.keepalive")"
+  assert_exit_code 0
+  assert_same_text 1 "$(grep -c "^signin" "$FAKE_MACHINE/op-calls")"
 }
 
 # ─── SSH keys ───────────────────────────────────────────────────────────

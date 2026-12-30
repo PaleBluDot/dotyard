@@ -33,20 +33,43 @@ The three parts are the vault, the item and the field.
   with a message, and what is there stays.
 - `op://` always means 1Password, whatever you chose:
   `{{ op://Private/GitHub/token }}`.
-- In a file with both, put every reference inside `{{ }}`.
+- Put every reference inside `{{ }}`. For `op://` that isn't needed, but it can then have
+  only letters, numbers, `.`, `_` and `-` in it, and no spaces.
 - The value goes in exactly as it is, also with quotes, a `$` or a line break in it. Your
   config has to accept that.
 - When a secret can't be found, the old file stays as it was.
+- A reference can't have a `?`, a `$` or control characters in it, and can't ask for the
+  field `private key`. A private key never goes in a config file.
 - The file is filled in again when its source in the repo changes. After you change a
   value in your password manager, or choose another one, run
   `dotyard link --force <tool>`.
+- `dotyard add` refuses a config that has a filled-in file in it, also with `--force`.
+  Otherwise the real value would end up in your repo.
+
+## You see which secrets your repo asks for
+
+Your dotfiles repo decides which secrets go in which file. So before dotyard gets one for a
+file for the first time, it shows them all and asks once:
+
+```text
+  Your dotfiles repo asks for these secrets, for these files:
+    secret://Private/GitHub/token -> ~/.config/gh/hosts.yml
+Get these secrets and put them in these files? [y/N]
+```
+
+- After a yes, dotyard asks again only for a secret that is new, or that goes in another
+  file. It remembers the references, not the values, in `~/.local/state/dotyard/used-secrets`.
+- After a no, those files are left alone.
+- In `dotyard setup` they are in the summary, and its yes counts for them.
+- `--dry-run` shows them without asking. `--force` shows them and goes on.
+- Without a terminal, a file with a new secret is left alone, with a message.
 
 ## Signing in to 1Password
 
-dotyard asks for your 1Password password when it needs it, at most once in a run. On
-Linux it keeps the session until shutdown, in `$XDG_RUNTIME_DIR/op-session`, so that other
-shells and runs don't ask again. That file is in memory, and only you can read it. Until
-shutdown, every program that runs as you can read your vaults.
+dotyard asks for your 1Password password when it needs it, at most once in a run. When the
+run ends, the session is gone. Hooks, package managers and other programs that dotyard
+starts don't get it, also not when your shell was signed in already. A hook that uses `op`
+has to sign in itself.
 
 ## Add a password manager to dotyard
 

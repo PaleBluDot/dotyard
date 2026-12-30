@@ -425,6 +425,47 @@ exit 1'
 winget = someone.bat"
 }
 
+# Makes a file as dotyard fills it in from a password manager. Argument 1: its path.
+create_filled_in_file() {
+  mkdir -p "$(dirname "$1")"
+  printf '%s\n' "# GENERATED FILE: do not edit. Changes here are overwritten." "token = made-up-secret" >"$1"
+}
+
+@test "add never copies a file with real secrets into the repo, also with --force" {
+  local secret_file force_flag files_before
+  # The first run writes dotyard.conf. This is about the runs after it.
+  dotyard link git
+  # Also in a folder and under another name.
+  for secret_file in bat/token bat/folder/token.bak fd/ignore; do
+    create_filled_in_file "$FAKE_HOME/.config/$secret_file"
+    files_before="$(describe_home_and_repo)"
+    for force_flag in "" --force --dry-run; do
+      # Not quoted on purpose: without the flag there is no argument.
+      run --separate-stderr dotyard add $force_flag "${secret_file%%/*}"
+      assert_exit_code 1
+      assert_contains "$stderr" "~/.config/$secret_file has real secrets in it"
+      assert_same_text "$files_before" "$(describe_home_and_repo)"
+    done
+    rm -r "$FAKE_HOME/.config/${secret_file%%/*}"
+  done
+}
+
+@test "add finds a file with real secrets behind a link and as a single file" {
+  local tool
+  create_filled_in_file "$FAKE_HOME/other/token"
+  mkdir "$FAKE_HOME/.config/bat"
+  ln -s "$FAKE_HOME/other/token" "$FAKE_HOME/.config/bat/token"
+  ln -s "$FAKE_HOME/other" "$FAKE_HOME/.config/my-folder"
+  ln -s "$FAKE_HOME/other/token" "$FAKE_HOME/.config/my-link.toml"
+  create_filled_in_file "$FAKE_HOME/.config/my-tool.toml"
+  for tool in bat my-folder my-link.toml my-tool.toml; do
+    run --separate-stderr dotyard add --force "$tool"
+    assert_exit_code 1
+    assert_contains "$stderr" "has real secrets in it"
+    assert_nothing_at "$DOTFILES_REPO/config/$tool"
+  done
+}
+
 @test "remove puts everything back as it was before add" {
   create_bat_config
   dotyard add bat

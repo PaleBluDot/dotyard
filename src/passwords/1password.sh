@@ -1,5 +1,6 @@
 # 1Password, through its command line program op. password-manager.sh says what each
-# function has to do. one-password-session.sh has sign_in_to_1password.
+# function has to do. one-password-session.sh has sign_in_to_1password and
+# run_op.
 
 # A name without the escapes of JSON. Set by set_name_from_json.
 NAME_FROM_JSON=""
@@ -16,7 +17,7 @@ print_program_for_1password() {
 # Exit code: 1 when it can't, with op's reason on stderr.
 print_secret_from_1password() {
   # </dev/null: the caller can be reading a list, and op must not read from that.
-  op read --no-newline "op://$1/$2/$3" </dev/null
+  run_op read --no-newline "op://$1/$2/$3" </dev/null
 }
 
 # Turns a name as it is written in JSON into the name itself, and puts that in
@@ -54,7 +55,7 @@ list_ssh_keys_in_1password() {
   local item_id_pattern='^    "id": "([A-Za-z0-9]+)"'
   local title_pattern='^    "title": "(.*)",?$'
   local vault_id_pattern='^      "id": "([A-Za-z0-9]+)"'
-  item_list="$(op item list --categories "SSH Key" --vault "$1" --format json </dev/null)" || return 1
+  item_list="$(run_op item list --categories "SSH Key" --vault "$1" --format json </dev/null)" || return 1
   while IFS= read -r line; do
     if [[ $line =~ $item_id_pattern ]]; then
       item_id="${BASH_REMATCH[1]}"
@@ -63,7 +64,7 @@ list_ssh_keys_in_1password() {
       key_name="$NAME_FROM_JSON"
     elif [[ -n $item_id && $line =~ $vault_id_pattern ]]; then
       # With ids, because op doesn't take a name with a / or another special character.
-      public_key="$(op read "op://${BASH_REMATCH[1]}/$item_id/public key" </dev/null)" || return 1
+      public_key="$(run_op read "op://${BASH_REMATCH[1]}/$item_id/public key" </dev/null)" || return 1
       printf '%s\t%s\n' "$key_name" "$public_key"
       item_id=""
       found_count=$((found_count + 1))
@@ -84,6 +85,6 @@ list_ssh_keys_in_1password() {
 make_ssh_key_in_1password() {
   # op prints the new item. It leaves out the private key, but nobody needs the rest.
   # </dev/null also because op takes text from a pipe as a description of the item.
-  op item create --category "SSH Key" --vault "$1" --title "$2" \
+  run_op item create --category "SSH Key" --vault "$1" --title "$2" \
     --ssh-generate-key ed25519 </dev/null >/dev/null
 }

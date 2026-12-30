@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # A pretend 1Password CLI, for the tests of secrets and SSH keys. It is always
-# signed in. It only knows the calls dotyard makes. Tests that need it link it
+# signed in, unless <fake machine>/op-needs-sign-in exists: then it needs the session
+# that "op signin" prints. It only knows the calls dotyard makes. Tests that need it link it
 # into <fake machine>/commands/ themselves.
 #
 # When <fake machine>/op-fails exists, "op inject" fails with the text in it.
@@ -17,6 +18,11 @@ readonly FAKE_MACHINE
 
 echo "$*" >>"$FAKE_MACHINE/op-calls"
 
+if [[ -f $FAKE_MACHINE/op-needs-sign-in && $* != signin && ${OP_SESSION_test:-} != pretend-session ]]; then
+  echo "not signed in" >&2
+  exit 1
+fi
+
 # Prints one value. Argument 1: the reference. Argument 2: what comes after the value.
 print_value() {
   local value_file="$FAKE_MACHINE/op-values/${1#op://}"
@@ -29,6 +35,7 @@ print_value() {
 }
 
 case "$*" in
+  signin) echo 'export OP_SESSION_test="pretend-session"' ;;
   "vault list") echo "pretend vault" ;;
   "inject -f -i "*" -o "*)
     if [[ -f $FAKE_MACHINE/op-fails ]]; then

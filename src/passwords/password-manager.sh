@@ -13,7 +13,10 @@
 #            Prints the name of its command line program.
 #        sign_in_to_<word>
 #            Signs in when that is needed. Asks for a password at most once in a run,
-#            and only on a terminal. Exit code: 1 when it isn't signed in afterwards.
+#            and only on a terminal. Leaves nothing behind after the run, unless the
+#            setting keep_password_session is true. What it needs to stay signed in may
+#            not be in the environment: hooks and package managers get that.
+#            Exit code: 1 when it isn't signed in afterwards.
 #        print_secret_from_<word> <vault> <item> <field>
 #            Prints one value exactly as it is, without a line break after it.
 #            Exit code: 1 when it can't, with the reason on stderr.
@@ -116,6 +119,9 @@ list_ssh_keys() {
 # Exit code: 1 when it can't be read, or when there isn't exactly one with that name.
 print_ssh_public_key() {
   local ssh_keys key_name public_key found_key="" found_count=0
+  # Here and not only in list_ssh_keys: what happens inside $(...) is forgotten, also a
+  # sign-in.
+  prepare_password_manager_for_ssh || return 1
   ssh_keys="$(list_ssh_keys "$1")" || return 1
   while IFS=$'\t' read -r key_name public_key; do
     if [[ $key_name == "$2" ]]; then
@@ -143,6 +149,8 @@ make_ssh_key() {
     log info "dry run, would make the SSH key $new_name in the vault $vault"
     return 0
   fi
+  # Not only in list_ssh_keys: a sign-in inside $(...) is forgotten.
+  prepare_password_manager_for_ssh || return 1
   # When the keys can't be read, stop: it isn't known then whether this one exists.
   ssh_keys="$(list_ssh_keys "$vault")" || return 1
   while IFS=$'\t' read -r key_name _; do

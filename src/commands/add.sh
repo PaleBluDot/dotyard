@@ -104,6 +104,7 @@ add_one_tool() {
 
   check_folder_is_without_dotfiles_repo "$tool" "$config_path" || return 0
   check_config_has_no_links_into_repo "$tool" "$config_path" || return 0
+  check_config_has_no_real_secrets "$tool" "$config_path" || return 0
   check_place_is_free "$tool" "$config_path$BACKUP_SUFFIX" "an old backup" || return 0
   check_place_is_free "$tool" "$UNFINISHED_COPY" "a copy that another add didn't finish," || return 0
   check_repo_copy_can_be_replaced "$tool" "$repo_path" || return 0
@@ -159,6 +160,27 @@ check_config_has_no_links_into_repo() {
   done < <(
     find "$config_path" -prune -type l -print0
     find "$config_path/" -type l -print0 2>/dev/null
+  )
+}
+
+# Checks that a config has no file that dotyard filled in from a password manager. A copy
+# in the repo would publish the real values with the next git push. Also with --force.
+#   $1: the tool
+#   $2: the config, a file, a folder, or a link to one
+# Exit code: 1 when it has one, after naming it.
+check_config_has_no_real_secrets() {
+  local tool="$1" config_path="$2" file_path
+  # Two times find, as in check_config_has_no_links_into_repo. A link to another folder
+  # isn't followed: cp doesn't do that either.
+  while IFS= read -r -d '' file_path; do
+    # .dotyard-inject: what stays behind when dotyard is killed while it fills in a file.
+    if file_has_real_secrets "$file_path" || [[ ${file_path##*/} == .dotyard-inject.* ]]; then
+      log error "$tool: $(shorten_home_path "$file_path") has real secrets in it, which dotyard filled in, so this can't be added, also not with --force. Its source is in your dotfiles repo already. Move or delete that file, then run add again"
+      return 1
+    fi
+  done < <(
+    find "$config_path" -prune -print0
+    find "$config_path/" \( -type f -o -type l \) -print0 2>/dev/null
   )
 }
 

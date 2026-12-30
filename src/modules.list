@@ -54,6 +54,7 @@ passwords/fill-in-secrets.sh
 link/link-state.sh
 link/tool-state.sh
 link/system-files.sh
+link/allow-secrets.sh
 link/secret-files.sh
 link/private-folders.sh
 link/clone-repos.sh
