@@ -386,6 +386,18 @@ defaults don't fit: another package is installed, it comes from the AUR and has 
 can't find a package for the tool at all. In that last case it writes `-`, so that a
 later `link` doesn't try to install a guess.
 
+`add` never deletes the only copy of anything:
+
+- Your config is always kept as `.bak`, also with `--force`. An older `.bak` stops it.
+- `--force` replaces a copy that your repo has already, but only when git has all of
+  it. Commit changed, untracked and ignored files first, or move them away.
+- A config with links into your dotfiles repo is refused. Run `dotyard unlink <tool>`
+  first.
+- When it can't write `dotyard.conf`, your config is linked and it shows the lines to
+  add.
+- An `add` that was killed can leave `config/.<tool>.dotyard-old` in your repo: the
+  copy that `--force` was replacing. The next `add` names it.
+
 `dotyard remove` takes that link section out again. Any other link section is yours
 and stays. A package section always stays, because it can be yours too: `remove` names
 it, so that you can delete it. As long as it is there, dotyard knows the tool.
