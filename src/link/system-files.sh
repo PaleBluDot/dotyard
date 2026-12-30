@@ -47,7 +47,7 @@ install_system_file() {
 #   $2: the full path of the file
 # Exit code: 1 when it may not.
 ask_to_replace_system_file() {
-  local tool="$1" destination_path="$2"
+  local tool="$1" destination_path="$2" backup_note
   if [[ $FORCE == true ]]; then
     return 0
   fi
@@ -55,10 +55,22 @@ ask_to_replace_system_file() {
     log info "dry run, would ask: $destination_path differs from the repo. Replace it?"
     return 0
   fi
-  if ! ask_yes_or_no "$tool: $destination_path differs from the repo. Replace it (the old one is kept in $SYSTEM_BACKUP_DIR)?"; then
+  # back_up_system_file never replaces an older backup, so say what is lost.
+  backup_note="the old one is kept in $SYSTEM_BACKUP_DIR"
+  if system_file_has_backup "$destination_path"; then
+    backup_note="without a backup: $SYSTEM_BACKUP_DIR keeps the file from before dotyard"
+  fi
+  if ! ask_yes_or_no "$tool: $destination_path differs from the repo. Replace it ($backup_note)?"; then
     log warn "$tool: left $destination_path alone"
     return 1
   fi
+}
+
+# Says whether the backup folder has a file for this path. A link to nothing
+# counts too.
+#   $1: the full path of the system file
+system_file_has_backup() {
+  [[ -e $SYSTEM_BACKUP_DIR$1 || -L $SYSTEM_BACKUP_DIR$1 ]]
 }
 
 # Copies a system file to the backup folder. An older backup stays: that is the
@@ -66,7 +78,7 @@ ask_to_replace_system_file() {
 #   $1: the full path of the file
 back_up_system_file() {
   local destination_path="$1"
-  if [[ ! -e $SYSTEM_BACKUP_DIR$destination_path ]]; then
+  if ! system_file_has_backup "$destination_path"; then
     run_cmd_as_root mkdir -p "$(dirname "$SYSTEM_BACKUP_DIR$destination_path")"
     run_cmd_as_root cp -P "$destination_path" "$SYSTEM_BACKUP_DIR$destination_path"
   fi
@@ -179,7 +191,7 @@ remove_system_file() {
   fi
 
   run_cmd_as_root rm "$destination_path"
-  if [[ -e $SYSTEM_BACKUP_DIR$destination_path || -L $SYSTEM_BACKUP_DIR$destination_path ]]; then
+  if system_file_has_backup "$destination_path"; then
     run_cmd_as_root mv "$SYSTEM_BACKUP_DIR$destination_path" "$destination_path"
     if [[ $DRY_RUN != true ]]; then
       log success "$tool: removed $destination_path and put the old one back"

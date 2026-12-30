@@ -16,7 +16,8 @@
 #   folder          a folder is in the way
 #   missing         there is nothing
 # For a file filled in from 1Password:
-#   injected        the file is there
+#   injected        the file is there, and dotyard filled it in
+#   file            a file that dotyard didn't fill in is in the way
 #   symlink         an old link is still in its place
 #   folder          something else is in the way
 #   missing         there is nothing
@@ -87,8 +88,10 @@ set_link_state() {
     LINK_STATE="$(print_link_state "$source_path" "$destination_path")"
   elif [[ -L $destination_path ]]; then
     LINK_STATE="symlink"
-  elif [[ -f $destination_path ]]; then
+  elif file_is_filled_in_by_dotyard "$destination_path"; then
     LINK_STATE="injected"
+  elif [[ -f $destination_path ]]; then
+    LINK_STATE="file"
   elif [[ -e $destination_path ]]; then
     LINK_STATE="folder"
   else
