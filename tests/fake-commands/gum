@@ -5,7 +5,8 @@
 # line per screen:
 #
 #   keep          press Enter without changing what is checked
-#   leave         press Escape or Ctrl-C
+#   leave         press Ctrl-C
+#   escape        press Escape
 #   broken        nothing: gum itself fails, as with a terminal it doesn't know
 #   git fd        check only these rows. A row is found by its first word.
 #
@@ -35,6 +36,9 @@ printf '%s\n' "$other_answers" >"$FAKE_MACHINE/gum-answers"
 echo "(gum draws its list)" >&2
 if [[ $answer == leave ]]; then
   exit 130
+elif [[ $answer == escape ]]; then
+  echo "nothing selected" >&2
+  exit 1
 elif [[ $answer == broken ]]; then
   exit 2
 fi

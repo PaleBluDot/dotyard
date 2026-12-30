@@ -2,7 +2,7 @@
 # goes straight on to the setup screen.
 #
 # It clones a repo, makes a new one, or uses a folder that already is one. It
-# never changes a folder that is there, never pushes, and makes nothing on
+# never changes a folder with something in it, never pushes, and makes nothing on
 # GitHub.
 
 # The folder for the repo, as a full path. Set by set_init_folder.
@@ -101,15 +101,41 @@ check_repo_address() {
   fi
 }
 
-# Makes INIT_FOLDER, empty. Stops the run with exit code 1 when something is there
-# already, or when it can't be made. So after this, the folder is this run's own.
+# Says whether INIT_FOLDER is a folder with nothing in it. Not for a link: what it
+# leads to can belong to something else.
+# Exit code: 1 when it isn't, isn't there, or can't be read.
+init_folder_is_empty() {
+  local folder_content
+  [[ -d $INIT_FOLDER && ! -L $INIT_FOLDER ]] || return 1
+  folder_content="$(ls -A "$INIT_FOLDER" 2>/dev/null)" || return 1
+  [[ -z $folder_content ]]
+}
+
+# Removes INIT_FOLDER when this run made it and nothing came in it, such as after
+# Ctrl-C while cloning. log_run_end calls this at the end of every run.
+remove_unused_init_folder() {
+  if [[ $INIT_FOLDER_IS_NEW == true ]]; then
+    # rmdir only removes an empty folder, so a repo always stays.
+    rmdir "$INIT_FOLDER" 2>/dev/null || true
+  fi
+}
+
+# Makes INIT_FOLDER, empty. An empty folder that is there already is fine too. Stops
+# the run with exit code 1 when something else is there, or when it can't be made.
+# Sets: INIT_FOLDER_IS_NEW, so that the folder is removed when it isn't used.
 make_init_folder() {
   local shown_folder
   shown_folder="$(shorten_home_path "$INIT_FOLDER")"
+  if init_folder_is_empty; then
+    return 0
+  fi
   if [[ ! -e $INIT_FOLDER && ! -L $INIT_FOLDER ]]; then
     # mkdir without -p for the folder itself: it fails when another run of init has
     # made the folder since the line above.
     if run_cmd mkdir -p "$(dirname "$INIT_FOLDER")" && run_cmd mkdir "$INIT_FOLDER"; then
+      if [[ $DRY_RUN != true ]]; then
+        INIT_FOLDER_IS_NEW=true
+      fi
       return 0
     fi
   fi
@@ -122,7 +148,7 @@ make_init_folder() {
 }
 
 # Stops the run with exit code 1 when the repo in INIT_FOLDER isn't complete. Only
-# for a folder that make_init_folder has made in this run. It isn't deleted: dotyard
+# for a folder that was new or empty when this run started. It isn't deleted: dotyard
 # never deletes a repo.
 stop_at_incomplete_repo() {
   log error "the repo in $(shorten_home_path "$INIT_FOLDER") is incomplete (see above). Remove that folder before you try again"
@@ -178,9 +204,9 @@ clone_dotfiles_repo() {
       return 0
     fi
   fi
-  # git leaves the folder empty when it couldn't download anything. rmdir only
-  # removes an empty folder.
-  if ! rmdir "$INIT_FOLDER" 2>/dev/null; then
+  # git leaves the folder empty when it couldn't download anything. A new one is then
+  # removed at the end of the run.
+  if ! init_folder_is_empty; then
     stop_at_incomplete_repo
   fi
   log error "couldn't clone $address. Is it private? Log in with: gh auth login, or use its SSH address, such as git@github.com:owner/repo.git"
@@ -276,7 +302,7 @@ cmd_init() {
     stop_at_linked_config_folder
     log error "$(print_config_folder_advice); nothing changed"
     exit 1
-  elif [[ -e $INIT_FOLDER || -L $INIT_FOLDER ]]; then
+  elif [[ -e $INIT_FOLDER || -L $INIT_FOLDER ]] && ! init_folder_is_empty; then
     log error "$shown_folder is there, but it isn't a git repo with a config/ folder; nothing changed"
     exit 1
   else

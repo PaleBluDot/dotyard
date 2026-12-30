@@ -2,7 +2,8 @@
 #
 # One trap remembers the last command that failed. Another one runs at the end:
 # it says where the run failed when nobody else did, cleans up after an install
-# of dotyard that was stopped, and saves which tools are installed now.
+# of dotyard or a dotyard init that was stopped, and saves which tools are installed
+# now.
 
 # The last command that failed, and where. Empty when nothing failed.
 FAILED_COMMAND=""
@@ -47,6 +48,7 @@ log_run_end() {
   if [[ ($exit_code -eq 0 || $exit_code -eq 130) && -n $WORK_IN_PROGRESS ]]; then
     exit_code=130
     log error "$(print_interrupted_work)"
+    print_how_to_go_on
   # The same for Ctrl-C at a question of the setup screen, or at sudo's.
   elif [[ ($exit_code -eq 0 || $exit_code -eq 130) && $SETUP_ASKS_QUESTIONS == true ]]; then
     exit_code=130
@@ -63,6 +65,7 @@ log_run_end() {
   if [[ $DOWNLOAD_FOLDER_IN_USE == true ]]; then
     remove_download_folder
   fi
+  remove_unused_init_folder
   # The next run compares dotyard.conf with what is installed now. After wipe,
   # the tools it removed are still in dotyard.conf, for link to set up again.
   case "$COMMAND_NAME" in

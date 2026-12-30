@@ -25,6 +25,10 @@ HIDE_COMMAND_OUTPUT=false
 WORK_IN_PROGRESS=""
 FINISHED_WORK=""
 
+# The choices from the setup screen that aren't saved yet, with commas between, for
+# the same message. Set by apply_picked_tools.
+CHOICES_TO_PICK_AGAIN=""
+
 # true when Ctrl-C was pressed while run_cmd ran a command.
 COMMAND_WAS_INTERRUPTED=false
 
@@ -35,6 +39,14 @@ print_interrupted_work() {
     message+="; set up in this run: ${FINISHED_WORK:-nothing}; not finished: $WORK_IN_PROGRESS, and what comes after it"
   fi
   echo "$message"
+}
+
+# Says how to go on after Ctrl-C stopped the work of the setup screen. dotyard.conf
+# only has the tools that were done, so the other choices are forgotten.
+print_how_to_go_on() {
+  if [[ $COMMAND_NAME == setup && -n $WORK_IN_PROGRESS ]]; then
+    print_always "To go on, run dotyard setup and pick the rest again${CHOICES_TO_PICK_AGAIN:+: $CHOICES_TO_PICK_AGAIN}"
+  fi
 }
 
 # Stops the run after Ctrl-C, with exit code 130, as other programs do. Says what
@@ -49,8 +61,6 @@ stop_interrupted_run() {
   undo_unfinished_replacement
   remember_interrupted_package
   message="$(print_interrupted_work)"
-  # It is said here, so log_run_end doesn't have to.
-  WORK_IN_PROGRESS=""
   # A command can finish in spite of Ctrl-C: apt first completes a package that it is
   # unpacking or setting up.
   if [[ $1 -eq 0 ]]; then
@@ -59,11 +69,14 @@ stop_interrupted_run() {
     message+="; the last command was stopped: $2"
   fi
   log error "$message"
+  print_how_to_go_on
+  # It is said here, so log_run_end doesn't have to.
+  WORK_IN_PROGRESS=""
   exit 130
 }
 
-# Runs a command. Its output is shown and also goes into the log file. Stops the
-# run when the command is interrupted with Ctrl-C.
+# Runs a command. Its output is shown line by line, without logins and tokens in
+# addresses, and also goes into the log file. Stops the run when the command is interrupted with Ctrl-C.
 #   $@: the command and its arguments
 # Exit code: the command's, or 0 in a dry run.
 run_cmd() {
@@ -89,7 +102,10 @@ run_cmd() {
     trap '' INT
     while IFS= read -r output_line || [[ -n $output_line ]]; do
       if [[ ($QUIET != true && $HIDE_COMMAND_OUTPUT != true) || $VERBOSE == true ]]; then
-        printf '%s\n' "$output_line"
+        # A program can print an address with a login or a token in it. The log file
+        # leaves that out too.
+        set_message_without_passwords "$output_line"
+        printf '%s\n' "$MESSAGE_WITHOUT_PASSWORDS"
       fi
       write_to_log_file "DEBUG" "  > $output_line"
     done

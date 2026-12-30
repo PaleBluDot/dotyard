@@ -167,17 +167,68 @@ assert_remembered_repo() {
   done
 }
 
-@test "init doesn't write through a broken link or into an empty folder" {
+# Puts a pretend git on the fake machine. Cloning with it runs the given code, and
+# everything else goes to the real git. In the code, $PPID is dotyard and the last
+# argument is the folder to clone into.
+# Argument 1: the code.
+make_pretend_git_clone() {
+  printf '#!/bin/bash\nif [[ $1 == clone ]]; then\n%s\nfi\nexec "%s" "$@"\n' "$1" "$(command -v git)" \
+    >"$FAKE_MACHINE/commands/git"
+  chmod 755 "$FAKE_MACHINE/commands/git"
+}
+
+@test "Ctrl-C while cloning removes the new empty folder, and init works again" {
+  make_pretend_git_clone 'kill -s INT "$PPID"; exit 128'
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 130
+  assert_contains "$stderr" "stopped by Ctrl-C"
+  assert_nothing_at "$FAKE_HOME/dotfiles"
+
+  # An empty folder that was there before stays.
+  mkdir "$FAKE_HOME/dotfiles"
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 130
+  assert_same_text "" "$(ls -A "$FAKE_HOME/dotfiles")"
+
+  rm "$FAKE_MACHINE/commands/git"
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 0
+  assert_remembered_repo "~/dotfiles"
+}
+
+@test "Ctrl-C while cloning never removes a folder with something in it" {
+  make_pretend_git_clone 'echo "half" >"${@: -1}/file"; kill -s INT "$PPID"; exit 128'
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 130
+  assert_file_text "$FAKE_HOME/dotfiles/file" "half"
+}
+
+@test "the output of a command is shown without a login or token, and its failure counts" {
+  make_pretend_git_clone 'echo "from https://me:secret-word@example.com/dots?token=secret-word now"; exit 3'
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 1
+  assert_contains "$output" "from https://example.com/dots now"
+  assert_contains "$stderr" "couldn't clone"
+  assert_not_contains "$output$stderr" "secret-word"
+}
+
+@test "init uses an empty folder that is already there" {
+  mkdir "$FAKE_HOME/dotfiles" "$FAKE_HOME/empty"
+  run --separate-stderr dotyard init
+  assert_exit_code 0
+  assert_same_text "config/.gitkeep" "$(git -C "$FAKE_HOME/dotfiles" ls-tree -r --name-only HEAD)"
+  run --separate-stderr dotyard init "$DOTFILES_REPO" --path "$FAKE_HOME/empty"
+  assert_exit_code 0
+  assert_remembered_repo "~/empty"
+}
+
+@test "init doesn't write through a broken link" {
   ln -s "$FAKE_HOME/somewhere" "$FAKE_HOME/dotfiles"
   run --separate-stderr dotyard init
   assert_exit_code 1
   run --separate-stderr dotyard init "$DOTFILES_REPO"
   assert_exit_code 1
   assert_nothing_at "$FAKE_HOME/somewhere"
-  mkdir "$FAKE_HOME/empty"
-  run --separate-stderr dotyard init "$DOTFILES_REPO" --path "$FAKE_HOME/empty"
-  assert_exit_code 1
-  assert_same_text "" "$(ls -A "$FAKE_HOME/empty")"
 }
 
 @test "a second init doesn't switch to another repo by itself" {

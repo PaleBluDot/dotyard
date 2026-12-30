@@ -66,7 +66,7 @@ assert_nothing_changed() {
 @test "with gum: the list can be filtered, shows the state, and has the used tools ticked" {
   use_pretend_gum "leave"
   run dotyard_with_answer ""
-  assert_exit_code 0
+  assert_exit_code 130
   local gum_calls
   gum_calls="$(cat "$FAKE_MACHINE/gum-log")"
   assert_contains "$gum_calls" "gum filter --no-limit"
@@ -78,7 +78,7 @@ assert_nothing_changed() {
   touch "$FAKE_MACHINE/gum-is-old"
   use_pretend_gum "leave"
   run dotyard_with_answer ""
-  assert_exit_code 0
+  assert_exit_code 130
   assert_contains "$(cat "$FAKE_MACHINE/gum-log")" "gum choose --no-limit"
   assert_contains "$(cat "$FAKE_MACHINE/gum-log")" "--selected git       installed -- "
 }
@@ -134,28 +134,45 @@ assert_nothing_changed() {
   assert_nothing_changed "$files_before"
 }
 
-@test "leaving gum on any list changes nothing" {
+@test "Ctrl-C on any gum list changes nothing, and gives exit code 130" {
   local files_before
   files_before="$(describe_home_and_repo)"
   use_pretend_gum "leave"
   run dotyard_with_answer y
-  assert_exit_code 0
+  assert_exit_code 130
   assert_contains "$output" "Cancelled; nothing changed."
   assert_nothing_changed "$files_before"
 
   # On the list of required tools.
   printf '%s\n' "git fd" "leave" >"$FAKE_MACHINE/gum-answers"
   run dotyard_with_answer y
-  assert_exit_code 0
+  assert_exit_code 130
   assert_contains "$output" "Cancelled; nothing changed."
   assert_nothing_changed "$files_before"
 
   # On the list of login shells.
   printf '%s\n' "git fd" "keep" "leave" >"$FAKE_MACHINE/gum-answers"
   run dotyard_with_answer y
+  assert_exit_code 130
+  assert_contains "$output" "Cancelled; nothing changed."
+  assert_nothing_changed "$files_before"
+
+  # Escape is the same as q in a numbered list.
+  printf '%s\n' "escape" >"$FAKE_MACHINE/gum-answers"
+  run dotyard_with_answer y
   assert_exit_code 0
   assert_contains "$output" "Cancelled; nothing changed."
   assert_nothing_changed "$files_before"
+}
+
+@test "Ctrl-C in the gum list of unlink changes nothing, and gives exit code 130" {
+  dotyard link fd
+  use_pretend_gum "leave"
+  run dotyard_with_answer "" unlink
+  assert_exit_code 130
+  assert_contains "$output" "Cancelled; nothing changed."
+  assert_same_text 1 "$(grep -c "Cancelled" <<<"$output")"
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
 }
 
 @test "without gum: q or Escape leaves, and changes nothing" {
@@ -276,7 +293,19 @@ assert_nothing_changed() {
   assert_exit_code 130
   assert_contains "$output" "stopped by Ctrl-C; set up in this run: fd, git; not finished: starship"
   assert_same_text 1 "$(grep -c "stopped by Ctrl-C" <<<"$output")"
+  assert_contains "$output" "To go on, run dotyard setup and pick the rest again: starship"
   assert_same_text "fd git" "$(tools_in_config tools)"
+}
+
+@test "Ctrl-C during the work names only the choices that are forgotten" {
+  dotyard link fd
+  printf '%s\n' "[[tools]]" "fd" "git" "starship" "[[starship.package]]" "apt = ctrl-c-package" >"$DOTYARD_CONFIG_FILE"
+  # Required tools go first, so fd and git aren't reached.
+  use_pretend_gum "git starship" "starship" "keep"
+  run dotyard_with_answer y
+  assert_exit_code 130
+  # Not git: it is in dotyard.conf already, so it comes back by itself.
+  assert_contains "$output" "pick the rest again: starship (required), fd (switch off)"$'\r'
 }
 
 @test "Ctrl-C in a hook stops the run before the next tool" {
@@ -288,6 +317,7 @@ assert_nothing_changed() {
   run dotyard_with_answer y
   assert_exit_code 130
   assert_contains "$output" "stopped by Ctrl-C; set up in this run: fd; not finished: git"
+  assert_contains "$output" "To go on, run dotyard setup and pick the rest again: git, starship"
   assert_nothing_at "$FAKE_HOME/.config/starship.toml"
 }
 
@@ -296,7 +326,8 @@ assert_nothing_changed() {
   # 1 = fd, Enter = done, Enter = none required, Enter = bash, y = go on.
   run dotyard_with_answer $'1\n\n\n\ny'
   assert_exit_code 0
-  assert_contains "$output" "gum doesn't work here (exit code 2)"
+  # What gum printed is cleared first.
+  assert_contains "$output" $'\e[H\e[J'"[WARN] gum doesn't work here (exit code 2), so the lists have numbers"
   assert_contains "$output" "[x] git"
   assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
   # It isn't tried again for the next lists.
@@ -313,7 +344,7 @@ assert_nothing_changed() {
 
   use_pretend_gum "leave"
   run dotyard_with_answer ""
-  assert_exit_code 0
+  assert_exit_code 130
   assert_contains "$output" "(gum draws its list)"
 }
 
@@ -396,6 +427,12 @@ make_configs_in_the_way() {
   assert_contains "$output" "Switched on: fd"
   assert_contains "$output" "Switched off: git"
   assert_contains "$output" "Made required: fd"
+
+  # After only switching something off, there is no line about switching on.
+  printf '%s\n' "(none" "keep" >"$FAKE_MACHINE/gum-answers"
+  run dotyard_with_answer n
+  assert_contains "$output" "Switched off: git"
+  assert_not_contains "$output" "Nothing switched on"
 
   local title
   while IFS= read -r title; do

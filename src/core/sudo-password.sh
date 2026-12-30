@@ -41,7 +41,8 @@ ask_sudo_password_because() {
   # -n: fail instead of asking. "sudo -v" can ask for a password that the commands
   # themselves don't need: a user can be allowed to run everything without one, and
   # also be in a group that needs one.
-  if sudo -n true >/dev/null 2>&1; then
+  # </dev/null: otherwise sudo can swallow what the user typed for the next question.
+  if sudo -n true </dev/null >/dev/null 2>&1; then
     return 0
   fi
   # Not through log: this explains the password question that follows, so it

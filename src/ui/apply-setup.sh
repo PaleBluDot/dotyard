@@ -30,6 +30,26 @@ setup_tool_is_in_group() {
   fi
 }
 
+# Prints the choices that are forgotten when the work stops before these tools are
+# done, with commas between. A tool that is in dotyard.conf already comes back by
+# itself, unless something else about it was changed.
+#   $@: the places in SETUP_TOOLS of the tools that aren't done
+print_choices_to_pick_again() {
+  local index choice choices=""
+  for index in "$@"; do
+    choice="${SETUP_TOOLS[index]}"
+    if [[ ${SETUP_IS_SELECTED[index]} != true ]]; then
+      choice+=" (switch off)"
+    elif [[ ${SETUP_IS_REQUIRED[index]} == true ]] && ! tool_is_required "$choice"; then
+      choice+=" (required)"
+    elif [[ ${SETUP_WAS_IN_CONFIG[index]} == true ]]; then
+      continue
+    fi
+    choices+="${choices:+, }$choice"
+  done
+  echo "$choices"
+}
+
 # Installs and removes the tools as chosen. Ctrl-C stops the whole run, see
 # core/run-command.sh.
 apply_picked_tools() {
@@ -47,6 +67,8 @@ apply_picked_tools() {
   for index in ${run_order[@]+"${run_order[@]}"}; do
     position=$((position + 1))
     SOMETHING_CHANGED=false
+    # This tool and the ones after it.
+    CHOICES_TO_PICK_AGAIN="$(print_choices_to_pick_again "${run_order[@]:position-1}")"
     WORK_IN_PROGRESS="${SETUP_TOOLS[index]}"
     show_progress "$position" "${#run_order[@]}" "${SETUP_TOOLS[index]}"
     if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
@@ -56,6 +78,7 @@ apply_picked_tools() {
     fi
   done
   WORK_IN_PROGRESS=""
+  CHOICES_TO_PICK_AGAIN=""
 }
 
 # Prints the result of one tool, in the place of the line with the bar.

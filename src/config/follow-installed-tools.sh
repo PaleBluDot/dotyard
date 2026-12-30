@@ -109,8 +109,9 @@ remember_switched_off_tool() {
 }
 
 # Adds the installed tools without a hook to dotyard.conf, apart from the ones that
-# the user switched off, and takes off the tools that were removed. Does nothing when the config files weren't read. While the
-# setup screen waits for a yes, this counts for the run but isn't written.
+# the user switched off, and takes off the tools that were removed. Does nothing when
+# the config files weren't read. While the setup screen waits for a yes, this counts
+# for the run but isn't written.
 #   $1: the installed tools, one per line. Without it, this looks for them.
 # Sets: INSTALLED_TOOL_NAMES and REMOVED_TOOL_NAMES.
 match_config_to_installed_tools() {
