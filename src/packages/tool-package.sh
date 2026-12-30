@@ -19,6 +19,7 @@ install_tool_package() {
     report_nothing_to_install "$tool"
     return 0
   fi
+  check_package_names "$tool" || return 1
   if [[ $TOOL_PACKAGE_MANAGER == pacman ]]; then
     absent_packages="$(join_packages_not_in_pacman_repos "$TOOL_PACKAGE")"
     if [[ -n $absent_packages ]]; then
@@ -26,6 +27,25 @@ install_tool_package() {
     fi
   fi
   install_missing_package "$tool" "$TOOL_PACKAGE_MANAGER" "$TOOL_PACKAGE"
+}
+
+# Checks the names in TOOL_PACKAGE before they are installed. The ones in a
+# manifest or in dotyard.conf were checked when that file was read. But without
+# those, the package is the name of a folder or file in the dotfiles repo, and a
+# name such as tool.rpm can mean a file instead of a package.
+#   $1: the tool
+# Exit code: 1 when a name is wrong, after saying so.
+check_package_names() {
+  local tool="$1"
+  LINE_MISTAKE=""
+  # find_package_mistake reads these two.
+  LINE_KEY="$TOOL_PACKAGE_MANAGER"
+  LINE_VALUE="$TOOL_PACKAGE"
+  find_package_mistake
+  if [[ -n $LINE_MISTAKE ]]; then
+    log error "$tool: left out, because its name can't be used as a package: $LINE_MISTAKE"
+    return 1
+  fi
 }
 
 # Prints which packages of a tool pacman can't install here, with commas between.
