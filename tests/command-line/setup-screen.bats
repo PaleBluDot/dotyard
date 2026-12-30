@@ -341,6 +341,55 @@ assert_nothing_changed() {
   assert_nothing_at "$FAKE_HOME/.config/starship.toml"
 }
 
+# Writes a hook for a tool that is nothing but a hook, and adds the tool to dotyard.conf.
+# It runs after all tools. Arguments: its lines.
+create_last_hook() {
+  local hooks_folder="$FAKE_HOME/.config/dotyard/hooks"
+  mkdir "$hooks_folder"
+  printf '%s\n' '# run: last' "$@" >"$hooks_folder/a-last.sh"
+  chmod 755 "$FAKE_HOME/.config" "$FAKE_HOME/.config/dotyard" "$hooks_folder" "$hooks_folder/a-last.sh"
+  printf '%s\n' '[[tools]]' a-last >"$DOTYARD_CONFIG_FILE"
+}
+
+@test "a hook with run: last runs after the tools of the setup screen" {
+  create_last_hook '[[ -L $HOME/.config/fd ]] && touch "$HOME/fd-was-linked"' 'echo "hook ran"'
+  use_pretend_gum "a-last fd" "keep" "keep"
+  run dotyard_with_answer y
+  assert_exit_code 0
+  assert_contains "$output" "a-last: its hook runs at the end"
+  assert_contains "$output" "set up: fd, a-last (its hook)"
+  assert_not_contains "$output" "already"
+  assert_file_text "$FAKE_HOME/fd-was-linked" ""
+}
+
+@test "a hook with run: last that had nothing to do counts once as already right" {
+  create_last_hook 'true'
+  use_pretend_gum "a-last fd" "keep" "keep"
+  run dotyard_with_answer y
+  assert_exit_code 0
+  assert_contains "$output" "set up: fd"$'\r'
+  assert_contains "$output" "already right: 1"$'\r'
+}
+
+@test "Ctrl-C in a hook with run: last says that the choices are saved" {
+  create_last_hook 'kill -s INT 0'
+  use_pretend_gum "a-last fd" "keep" "keep"
+  run dotyard_with_answer y
+  assert_exit_code 130
+  assert_contains "$output" "Your choices are saved. To go on, run: dotyard link"
+  assert_not_contains "$output" "pick the rest again"
+  assert_contains "$(tools_in_config tools)" "fd"
+}
+
+@test "a hook with run: last that fails is named at the end of the setup screen" {
+  create_last_hook 'exit 3'
+  use_pretend_gum "a-last fd" "keep" "keep"
+  run dotyard_with_answer y
+  assert_exit_code 1
+  assert_contains "$output" "hooks/a-last.sh failed (exit 3)"
+  assert_contains "$output" "failed: a-last"
+}
+
 @test "a gum that doesn't work is named, and the lists have numbers" {
   use_pretend_gum "broken"
   # 1 = fd, Enter = done, Enter = none required, Enter = bash, y = go on.

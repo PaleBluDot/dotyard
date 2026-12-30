@@ -4,7 +4,7 @@
 # but always in this simple shape, so it needs no real YAML reader:
 #
 #   settings:
-#     theme: my-theme     # a comment
+#     shell: zsh          # a comment
 #   required: [git, zsh]
 #   tools:
 #     - bat

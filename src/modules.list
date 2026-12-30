@@ -60,13 +60,6 @@ link/check-hook-file.sh
 link/run-hooks.sh
 link/set-up-tool.sh
 
-# Colour themes on machines without Omarchy.
-theme/theme-files.sh
-theme/fill-theme-templates.sh
-theme/theme-vscode.sh
-theme/apply-theme.sh
-theme/render-theme.sh
-
 # Setting up dotyard itself, git signing and SSH keys.
 setup/download-release.sh
 setup/install-release.sh

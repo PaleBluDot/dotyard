@@ -20,7 +20,7 @@ still open.
 1. Installing and removing: `src/packages`, `src/link`, `src/backup`
 2. Settings and manifests: `src/config`, `manifests`
 3. Getting and testing dotyard: `src/setup`, `bootstrap.ps1`, `scripts`, `packaging`, `.github`, `tests`
-4. What the user sees: `src/ui`, `src/commands`, `src/theme`, `src/core`, `src/main.sh`, `src/modules.list`, the
+4. What the user sees: `src/ui`, `src/commands`, `src/core`, `src/main.sh`, `src/modules.list`, the
    `dotyard` launcher, `docs`, `README.md`
 
 For each area, in this order:

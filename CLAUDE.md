@@ -3,6 +3,9 @@
 dotyard is a dotfiles manager in Bash. It installs tools, links their configs
 from the user's dotfiles repo, and undoes all of that again.
 
+dotyard is for getting a system up and running quickly, and for managing dotfiles: test every
+feature against that.
+
 **The aim:** set up a new machine to your liking with one command, without
 messing around. When a choice isn't clear, take the one with the fewest steps
 and questions for the user.
@@ -61,8 +64,8 @@ docs say what works today.
   GitHub. dotyard has no GitHub downloader of its own.
 - **Wayland or X11** is found out by dotyard. Only the manifest knows the
   difference. The user never sets it or reads about it.
-- **Themes** leave dotyard. The script `theme-set` in the owner's dotfiles repo does
-  them, through a hook of the user's own. Add nothing for themes.
+- **Themes** aren't part of dotyard. The script `theme-set` in the owner's dotfiles repo
+  does them, through a hook of the user's own. Add nothing for themes.
 - **`dotyard doctor` only shows** problems and changes nothing. `dotyard doctor fix`
   repairs what it can, and never guesses.
 - **An error in `dotyard.conf`:** every command says there is one and to run

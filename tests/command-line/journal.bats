@@ -136,17 +136,10 @@ teardown() {
   assert_not_contains "$(cat "$JOURNAL")" "private-name"
 }
 
-@test "a first config, a theme, a backup, a restore and a remove are sent" {
-  local theme_folder="$DOTFILES_REPO/config/omarchy/themes/test-theme"
-  mkdir -p "$theme_folder" "$DOTFILES_REPO/config/theme/templates" "$DOTFILES_REPO/config/dotyard"
-  echo 'background = "#000000"' >"$theme_folder/colors.toml"
-  touch "$DOTFILES_REPO/config/theme/tools"
+@test "a first config, a backup, a restore and a remove are sent" {
+  mkdir "$DOTFILES_REPO/config/dotyard"
   dotyard link git
   assert_contains "$(cat "$JOURNAL")" "user.notice -- link: new machine: wrote ~/.config/dotyard/dotyard.conf"
-  sed -e 's/^# theme = .*/theme = test-theme/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
-  cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
-  dotyard link git
-  assert_contains "$(cat "$JOURNAL")" "user.notice -- link: theme: rendered"
 
   mkdir "$FAKE_MACHINE/drive" "$FAKE_HOME/.config/bat"
   echo "--style=plain" >"$FAKE_HOME/.config/bat/config"

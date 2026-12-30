@@ -125,26 +125,6 @@ setup() {
   assert_repo_unchanged
 }
 
-@test "a repo without themes links without a theme warning" {
-  run --separate-stderr dotyard link git
-  assert_exit_code 0
-  assert_not_contains "$stderr" "theme"
-}
-
-@test "without a theme setting no theme is picked, with one it is applied" {
-  local theme_folder="$DOTFILES_REPO/config/omarchy/themes/test-theme"
-  local current_theme_file="$FAKE_HOME/.local/state/omarchy/current/theme.name"
-  mkdir -p "$theme_folder" "$DOTFILES_REPO/config/theme/templates"
-  echo 'background = "#000000"' >"$theme_folder/colors.toml"
-  touch "$DOTFILES_REPO/config/theme/tools"
-  dotyard link git
-  assert_nothing_at "$current_theme_file"
-  sed -e 's/^# theme = .*/theme = test-theme/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
-  cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
-  dotyard link git
-  assert_file_text "$current_theme_file" "test-theme"
-}
-
 @test "APT_UPDATED in the environment doesn't skip refreshing apt's lists" {
   skip_on_macos
   EXTRA_ENVIRONMENT=(APT_UPDATED=true)

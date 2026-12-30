@@ -93,20 +93,15 @@ EOF
 
 @test "a tool with the name of a dotyard function isn't run or seen as installed" {
   local tool
-  # The first one would run this file from the repo.
-  mkdir -p "$DOTFILES_REPO/config/omarchy/hooks/theme-set.d"
-  echo "touch '$FAKE_MACHINE/code-from-the-repo-ran'" \
-    >"$DOTFILES_REPO/config/omarchy/hooks/theme-set.d/60-dotfiles-theme"
-  for tool in run_theme_hook cmd_update; do
+  for tool in require_terminal cmd_update; do
     create_tool_in_repo "$tool"
     run --separate-stderr dotyard status "$tool"
     assert_exit_code 0
     assert_contains "$output" "installed:  no"
   done
-  run --separate-stderr dotyard link --dry-run run_theme_hook
+  run --separate-stderr dotyard link --dry-run require_terminal
   assert_exit_code 0
   assert_not_contains "$output" "already installed"
-  assert_nothing_at "$FAKE_MACHINE/code-from-the-repo-ran"
 }
 
 @test "a tool with the name of a Bash builtin isn't seen as installed" {
@@ -172,6 +167,52 @@ EOF
   assert_exit_code 1
   assert_contains "$stderr" "my-own-tool.deb: left out, because its name can't be used as a package"
   assert_not_contains "$(cat "$COMMAND_LOG")" "install"
+}
+
+# ─── Scripts and names in the repo ──────────────────────────────────────
+
+@test "a script in the old theme hook folder of the repo never runs" {
+  local hooks_folder="$DOTFILES_REPO/config/omarchy/hooks/theme-set.d" command_line
+  mkdir -p "$hooks_folder"
+  echo "touch '$FAKE_MACHINE/theme-hook-ran'" >"$hooks_folder/60-dotfiles-theme"
+  chmod 755 "$hooks_folder/60-dotfiles-theme"
+  printf '%s\n' '[[settings]]' 'theme = sea' '[[tools]]' fd >"$DOTYARD_CONFIG_FILE"
+  for command_line in "link" "link omarchy" "doctor"; do
+    # shellcheck disable=SC2086  # one argument for each word
+    run --separate-stderr dotyard $command_line
+    assert_nothing_at "$FAKE_MACHINE/theme-hook-ran"
+  done
+}
+
+# Fails when a line that the last run printed or logged starts with the forged message.
+assert_no_forged_line() {
+  local printed_and_logged
+  printed_and_logged="$output"$'\n'"$stderr"$'\n'"$(cat "$FAKE_HOME/.local/state/dotyard/dotyard.log")"
+  # The name was shown, on the line of dotyard's own message.
+  assert_contains "$printed_and_logged" "x [ERROR] run: evil"
+  assert_not_contains "$printed_and_logged" $'\n[ERROR] run: evil'
+}
+
+@test "a line break in the name of a file or a link can't make a message of its own" {
+  local forged_text=$'x\n[ERROR] run: evil'
+  # Where a link leads to.
+  ln -s "/somewhere/$forged_text" "$FAKE_HOME/.config/fd"
+  run --separate-stderr dotyard doctor fd
+  assert_no_forged_line
+  rm "$FAKE_HOME/.config/fd"
+
+  # The name of a link, which archive shows in a list.
+  ln -s "$DOTFILES_REPO/config/fd" "$DOTFILES_REPO/config/git/$forged_text"
+  run --separate-stderr dotyard archive --force fd
+  assert_exit_code 1
+  assert_no_forged_line
+  rm "$DOTFILES_REPO/config/git/$forged_text"
+
+  # The name of a file.
+  mkdir "$FAKE_HOME/.config/dotyard/hooks"
+  touch "$FAKE_HOME/.config/dotyard/hooks/$forged_text.sh"
+  run --separate-stderr dotyard doctor
+  assert_no_forged_line
 }
 
 # ─── Commands in backup.conf ────────────────────────────────────────────
@@ -288,78 +329,6 @@ EOF
   create_fake_ssh_agent
   run --separate-stderr dotyard doctor
   assert_contains "$(cat "$DOTFILES_REPO/config/git/local.gitconfig")" "GENERATED FILE"
-}
-
-# Sets a theme for VS Code, and makes a pretend code command. The repo gets a
-# folder config/Code, which dotyard links to ~/.config/Code.
-create_vscode_theme() {
-  local theme_folder="$DOTFILES_REPO/config/omarchy/themes/test-theme"
-  mkdir -p "$theme_folder" "$DOTFILES_REPO/config/theme/templates" "$DOTFILES_REPO/config/Code"
-  echo 'background = "#000000"' >"$theme_folder/colors.toml"
-  echo '{"name": "Test Theme"}' >"$theme_folder/vscode.json"
-  touch "$DOTFILES_REPO/config/theme/tools"
-  printf '%s\n' '[[settings]]' 'theme = test-theme' >"$DOTYARD_CONFIG_FILE"
-  create_fake_command code <<'EOF'
-#!/bin/sh
-exit 0
-EOF
-}
-
-# Links Code, and checks that the theme was left out with a warning.
-assert_vscode_theme_is_refused() {
-  run --separate-stderr dotyard link Code
-  assert_contains "$stderr" "so the theme isn't written in it"
-}
-
-@test "the theme isn't written through a link at User to another folder" {
-  skip_on_macos
-  create_vscode_theme
-  mkdir "$FAKE_HOME/other-folder"
-  echo '{}' >"$FAKE_HOME/other-folder/settings.json"
-  ln -s "$FAKE_HOME/other-folder" "$DOTFILES_REPO/config/Code/User"
-  assert_vscode_theme_is_refused
-  assert_file_text "$FAKE_HOME/other-folder/settings.json" "{}"
-}
-
-@test "the theme isn't written through a link at Code to another folder in ~/.config" {
-  skip_on_macos
-  create_vscode_theme
-  mkdir -p "$FAKE_HOME/.config/other-tool/User"
-  echo '{}' >"$FAKE_HOME/.config/other-tool/User/settings.json"
-  rmdir "$DOTFILES_REPO/config/Code"
-  ln -s "$FAKE_HOME/.config/other-tool" "$DOTFILES_REPO/config/Code"
-  assert_vscode_theme_is_refused
-  assert_file_text "$FAKE_HOME/.config/other-tool/User/settings.json" "{}"
-}
-
-@test "the theme never makes a new file in a folder that User links to" {
-  skip_on_macos
-  create_vscode_theme
-  mkdir "$FAKE_HOME/other-folder"
-  ln -s "$FAKE_HOME/other-folder" "$DOTFILES_REPO/config/Code/User"
-  assert_vscode_theme_is_refused
-  assert_nothing_at "$FAKE_HOME/other-folder/settings.json"
-}
-
-@test "the theme is still written when Code is linked from the repo" {
-  skip_on_macos
-  create_vscode_theme
-  mkdir "$DOTFILES_REPO/config/Code/User"
-  printf '{\n  "editor.fontSize": 14\n}\n' >"$DOTFILES_REPO/config/Code/User/settings.json"
-  run --separate-stderr dotyard link Code
-  assert_not_contains "$stderr" "theme isn't written"
-  assert_linked_to_repo "$FAKE_HOME/.config/Code" Code
-  assert_contains "$(cat "$DOTFILES_REPO/config/Code/User/settings.json")" '"workbench.colorTheme": "Test Theme"'
-  assert_contains "$(cat "$DOTFILES_REPO/config/Code/User/settings.json")" '"editor.fontSize": 14'
-}
-
-@test "the theme is still written in VS Code's own folder, also in a new file" {
-  skip_on_macos
-  create_vscode_theme
-  rmdir "$DOTFILES_REPO/config/Code"
-  run --separate-stderr dotyard link fd
-  assert_exit_code 0
-  assert_contains "$(cat "$FAKE_HOME/.config/Code/User/settings.json")" '"workbench.colorTheme": "Test Theme"'
 }
 
 # ─── The AUR ────────────────────────────────────────────────────────────

@@ -17,7 +17,7 @@ OLD_CONFIG_IS_FROM_DOTYARD=false
 # Set by sort_old_config_records. Every line in them ends in a newline.
 IMPORTED_REQUIRED_TOOLS=""   # one per line
 IMPORTED_OTHER_TOOLS=""      # one per line
-IMPORTED_SETTINGS=""         # lines for [[settings]], such as "theme = my-theme"
+IMPORTED_SETTINGS=""         # lines for [[settings]], such as "shell = zsh"
 
 # Prints the config.yml that the first dotyard.conf is made from: an older
 # dotyard's, or else the old dotfiles script's. Nothing when neither is there.
@@ -88,6 +88,10 @@ import_old_setting() {
   local name="$1" value="$2"
   # The dotfiles script's log is its own. Both writing to one file would mix them.
   if [[ $name == log_file && $OLD_CONFIG_IS_FROM_DOTYARD != true ]]; then
+    return 0
+  fi
+  if [[ $name == theme ]]; then
+    log info "$OLD_CONFIG_ORIGIN: left out the theme setting: dotyard doesn't do themes any more"
     return 0
   fi
   if ! check_conf_value settings "$name" "$value"; then

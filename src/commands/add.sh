@@ -46,7 +46,10 @@ cmd_add() {
       failed) failed_tools="${failed_tools:+$failed_tools, }$tool" ;;
     esac
   done
-  render_theme_if_changed
+  run_last_hooks "$failed_tools"
+  if [[ -n $FAILED_LAST_HOOKS ]]; then
+    failed_tools="${failed_tools:+$failed_tools, }$FAILED_LAST_HOOKS"
+  fi
   print_run_summary "added and linked" "$added_tools" "$failed_tools"
   if [[ -n $failed_tools ]]; then
     exit 1

@@ -7,7 +7,7 @@
 
 # Prints a new dotyard.conf. All three arguments are optional, and every line in
 # them ends in a newline.
-#   $1: lines for [[settings]], such as "theme = my-theme"
+#   $1: lines for [[settings]], such as "shell = zsh"
 #   $2: the tools for [[required]], one per line
 #   $3: the tools for [[tools]], one per line
 # Exit code: 1 when printing fails, for example on a full disk.
@@ -27,9 +27,6 @@ ${settings_lines}# Take the # off a line to use it.
 #
 # The folder of your dotfiles repo. dotyard init fills it in.
 # repo = ~/dotfiles
-#
-# A folder in config/omarchy/themes. Without this there is no theme.
-# theme = my-theme
 #
 # This machine's login shell: zsh, bash or fish.
 # shell = zsh

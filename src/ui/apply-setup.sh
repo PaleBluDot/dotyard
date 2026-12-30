@@ -9,6 +9,10 @@ REMOVED_TOOLS=""
 FAILED_TOOLS=""
 UNCHANGED_TOOL_COUNT=0
 
+# The tools where nothing had to be done yet, but that have a hook with "# run: last",
+# with spaces between. How that hook goes decides where they are counted.
+TOOLS_WAITING_FOR_HOOK=""
+
 # Says whether there is something to do for a tool: it was picked, or it was in
 # dotyard.conf and isn't picked any more.
 #   $1: its place in SETUP_TOOLS
@@ -106,6 +110,11 @@ set_up_picked_tool() {
     remember_failed_tool "$tool"
     return 0
   fi
+  if [[ $SOMETHING_CHANGED != true ]] && tool_has_hook "$tool" && hook_runs_last "$tool"; then
+    print_tool_result "$progress" "$tool: its hook runs at the end"
+    TOOLS_WAITING_FOR_HOOK+=" $tool"
+    return 0
+  fi
   if [[ $SOMETHING_CHANGED != true ]]; then
     print_tool_result "$progress" "$tool: already installed and linked"
     UNCHANGED_TOOL_COUNT=$((UNCHANGED_TOOL_COUNT + 1))
@@ -194,4 +203,24 @@ apply_picked_shell() {
   fi
   WORK_IN_PROGRESS=""
   CHOICES_TO_PICK_AGAIN=""
+}
+
+# Runs the hooks with "# run: last", and adds how they went to the result at the end.
+# This comes after the login shell, so that a stop in one of them loses no choice.
+run_last_hooks_after_setup() {
+  local tool
+  run_last_hooks "$FAILED_TOOLS"
+  # Not quoted on purpose: one word for each tool.
+  for tool in $TOOLS_WAITING_FOR_HOOK; do
+    # The others are added below.
+    if ! list_has_word "${CHANGED_LAST_HOOKS//,/} ${FAILED_LAST_HOOKS//,/}" "$tool"; then
+      UNCHANGED_TOOL_COUNT=$((UNCHANGED_TOOL_COUNT + 1))
+    fi
+  done
+  if [[ -n $CHANGED_LAST_HOOKS ]]; then
+    SET_UP_TOOLS+="${SET_UP_TOOLS:+, }$CHANGED_LAST_HOOKS"
+  fi
+  if [[ -n $FAILED_LAST_HOOKS ]]; then
+    remember_failed_tool "$FAILED_LAST_HOOKS"
+  fi
 }

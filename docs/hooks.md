@@ -1,8 +1,7 @@
 # Hooks
 
 A hook is a script of your own that installs a tool dotyard doesn't support, or
-does extra steps for a tool. dotyard comes with no hooks. A theme can also run a
-script, from your dotfiles repo: see [docs/manifest.md](manifest.md#your-own-settings-dotyardconf).
+does extra steps for a tool. dotyard comes with no hooks.
 
 **A hook runs with your rights: it can read, change and delete everything you can.
 Never copy one that you haven't read.**
@@ -57,6 +56,15 @@ dotyard link yt-dlp
 After that it runs on every `dotyard link` and `dotyard update`, after the tool's
 package and links. So check first, and do nothing when there is nothing to do.
 
+A tool that only has a hook gets no package: dotyard doesn't look for one with its
+name. That is a tool with no folder in `config/` of your dotfiles repo, no manifest in
+dotyard, and no package in `dotyard.conf`. When you do want the package, name it there:
+
+```ini
+[[yt-dlp.package]]
+apt = yt-dlp
+```
+
 - Any language works. A `.sh` file runs with `bash`. Any other file needs a `#!`
   line and `chmod +x`.
 - Keep one hook per tool.
@@ -82,15 +90,43 @@ dotyard sees there aren't the real ones.
 When a hook may not run, the tool fails and the message says why.
 `dotyard doctor <tool>` checks a hook without running it.
 
+## Run a hook after all tools
+
+Put `# run: last` at the top of a hook that needs the other tools to be ready. It then
+runs once, at the end of `dotyard link`, `add`, `update` and the setup screen, also when
+you named only other tools. This one gives your configs their colours, with a script
+`bin/theme-set` in your dotfiles repo:
+
+```bash
+#!/usr/bin/env bash
+#
+# Fills in my theme, with bin/theme-set from my dotfiles repo.
+#
+# run: last
+
+set -euo pipefail
+
+# --quiet: it prints only errors, so dotyard doesn't count every run as a change.
+bash "$DOTYARD_REPO/bin/theme-set" --quiet my-theme
+```
+
+Save it as `~/.config/dotyard/hooks/theme-set.sh`, make it only yours as above, and pick
+it once with `dotyard link theme-set`.
+
+- More than one of these hooks run in the order of their names.
+- It doesn't run when its own tool failed, or when you stop the run with Ctrl-C.
+- When it fails, the tool counts as failed, but it stays in `dotyard.conf`.
+
 ## Lines at the top
 
-Both are comments in the first 30 lines, and you can leave them out. Other
+All are comments in the first 30 lines, and you can leave them out. Other
 languages use their own comment mark, such as `//`.
 
 | Line | What it means |
 |---|---|
 | `# platforms: debian mac` | Only runs there: `arch`, `debian`, `fedora`, `linux`, `mac`, `windows` or `all`. Without it: `all` |
 | `# dry-run: yes` | It changes nothing with `--dry-run`. Without it, a dry run only says that the hook would run |
+| `# run: last` | Runs [after all tools](#run-a-hook-after-all-tools), not right after its own tool |
 
 ## What a hook gets
 
@@ -101,7 +137,7 @@ dotyard, and these variables:
 |---|---|
 | `DOTYARD_REPO` | Full path of the dotfiles repo |
 | `DOTYARD_PLATFORM` | `arch`, `debian`, `fedora`, `mac` or `windows` |
-| `DOTYARD_COMMAND` | `link`, `update` or `setup` |
+| `DOTYARD_COMMAND` | `link`, `add`, `update` or `setup` |
 | `DOTYARD_TOOL` | The tool's name |
 | `PKG_MANAGER` | `pacman`, `apt`, `dnf`, `brew` or `winget` |
 

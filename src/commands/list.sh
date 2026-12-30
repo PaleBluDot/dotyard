@@ -12,7 +12,7 @@ show_list_usage() {
 # read and not run, so that aliases for only zsh or only Bash are there too.
 # Stops the run with exit code 1 when the file isn't there.
 list_aliases() {
-  local aliases_file="$DOTYARD_REPO/config/shell/aliases" alias_names
+  local aliases_file="$DOTYARD_REPO/config/shell/aliases" alias_names alias_name
   require_dotfiles_repo
   if [[ ! -f $aliases_file ]]; then
     log error "no aliases file at $aliases_file"
@@ -21,8 +21,10 @@ list_aliases() {
   # Keeps "name" from lines such as: alias name='command'
   alias_names="$(sed -n 's/^[[:space:]]*alias[[:space:]]\{1,\}\([^=[:space:]]\{1,\}\)=.*/\1/p' "$aliases_file" | LC_ALL=C sort -u)"
   if [[ -n $alias_names ]]; then
-    set_text_without_control_characters "$alias_names"
-    printf '%s\n' "$TEXT_WITHOUT_CONTROL_CHARACTERS"
+    while IFS= read -r alias_name; do
+      set_text_without_control_characters "$alias_name"
+      printf '%s\n' "$TEXT_WITHOUT_CONTROL_CHARACTERS"
+    done <<<"$alias_names"
   fi
 }
 

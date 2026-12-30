@@ -12,17 +12,6 @@
 # Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"
 
-# The theme for machines without Omarchy. Empty: no theme is applied until the
-# user names one in dotyard.conf.
-THEME=""
-
-# Prints the answer to a question about a YAML file. Uses mikefarah's yq.
-#   $1: the question, in yq's language
-#   $2: the file
-query_yaml() {
-  yq eval "$1" "$2"
-}
-
 # Says whether there is a config/ folder with tools. A link doesn't count, see
 # folder_is_dotfiles_repo.
 settings_can_be_read() {
@@ -54,8 +43,6 @@ load_settings() {
 
   # A setting that isn't in dotyard.conf keeps its default.
   local value
-  value="$(print_setting theme)"
-  THEME="${value:-$THEME}"
   value="$(print_setting backup_suffix)"
   BACKUP_SUFFIX="${value:-$BACKUP_SUFFIX}"
   use_log_file_setting

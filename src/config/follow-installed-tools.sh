@@ -35,7 +35,8 @@ list_installed_tools() {
 }
 
 # Prints the tools in dotyard.conf that were removed outside dotyard, one per
-# line. Names that aren't tools of this machine are left alone.
+# line. Names that aren't tools of this machine are left alone, and so are tools with
+# only a hook.
 #   $1: the tools installed now, one per line
 list_tools_removed_outside_dotyard() {
   local installed_now="$1" installed_before tool
@@ -53,6 +54,11 @@ list_tools_removed_outside_dotyard() {
     # Not installed now, and not at the end of the last run either: the user
     # added it by hand, and dotyard link will install it.
     if ! is_line_in_list "$tool" "$installed_before"; then
+      continue
+    fi
+    # A tool with only a hook can be no program at all. A program with its name that
+    # was here and is gone says nothing about it, and its hook has to keep running.
+    if tool_field_equals "$tool" IS_ONLY_HOOK 1; then
       continue
     fi
     echo "$tool"

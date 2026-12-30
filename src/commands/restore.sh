@@ -26,7 +26,7 @@ ask_about_system_files() {
     return 0
   fi
   print_always "These files aren't yours or are outside your home folder:"
-  print_always "${system_files%$'\n'}"
+  print_always_lines "${system_files%$'\n'}"
   if ask_yes_or_no "Restore them too, except where the file here is newer?"; then
     RESTORE_SYSTEM_FILES=true
     ask_sudo_for_backup_files "restoring system files"
@@ -39,7 +39,8 @@ print_restore_report() {
     log success "restored $RESTORED_COUNT files, folders and links"
   fi
   if [[ -n $SKIPPED_IN_RESTORE ]]; then
-    log warn "skipped; the copies are in $BACKUP_FOLDER/files:"$'\n'"${SKIPPED_IN_RESTORE%$'\n'}"
+    log warn "skipped; the copies are in $BACKUP_FOLDER/files:"
+    show_file_names "${SKIPPED_IN_RESTORE%$'\n'}"
   fi
   if [[ -d $BACKUP_FOLDER/commands ]]; then
     log info "load the saved output of commands, such as database dumps, yourself: $BACKUP_FOLDER/commands"

@@ -252,14 +252,6 @@ assert_archive_refused() {
   assert_exit_code 0
 }
 
-@test "archive refuses omarchy while the theme comes from it" {
-  mkdir -p "$DOTFILES_REPO/config/omarchy/themes/my-theme"
-  touch "$DOTFILES_REPO/config/omarchy/themes/my-theme/colors.toml"
-  mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
-  printf '[[settings]]\ntheme = my-theme\n' >"$DOTYARD_CONFIG_FILE"
-  assert_archive_refused "the theme here is my-theme" omarchy
-}
-
 @test "archive refuses a name that leads out of config/" {
   run --separate-stderr dotyard archive --force ..
   assert_exit_code 2

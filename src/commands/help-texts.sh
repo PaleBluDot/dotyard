@@ -241,7 +241,6 @@ Show or change the settings of this machine, in ~/.config/dotyard/dotyard.conf.
 
 Settings:
   repo               the folder of your dotfiles repo
-  theme              a theme in your dotfiles repo, for machines without Omarchy
   shell              your login shell: zsh, bash or fish. This only saves it:
                      dotyard setup also changes the login shell
   log_file           the full path of the log
@@ -431,6 +430,8 @@ It also notes what a reinstall would lose. These aren't failed checks:
   - packages you installed by hand that belong to no tool and aren't in
     [[packages]] of dotyard.conf, with the line to add
   - files in the dotfiles repo that git ignores and backup.conf doesn't list
+
+dotyard doesn't do themes any more. doctor names a theme line in dotyard.conf that can go.
 
 Exit code 1 when a check fails.
 

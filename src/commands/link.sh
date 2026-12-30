@@ -44,7 +44,6 @@ cmd_link() {
   done
   WORK_IN_PROGRESS=""
 
-  render_theme_if_changed
   if [[ $# -eq 0 ]]; then
     install_extra_packages
     if [[ -n $FAILED_EXTRA_PACKAGES ]]; then
@@ -52,6 +51,13 @@ cmd_link() {
     fi
     # When this fails, it has added a next step for the user.
     change_login_shell "$(print_setting shell)" || true
+  fi
+  run_last_hooks "$failed_tools"
+  if [[ -n $CHANGED_LAST_HOOKS ]]; then
+    changed_tools="${changed_tools:+$changed_tools, }$CHANGED_LAST_HOOKS"
+  fi
+  if [[ -n $FAILED_LAST_HOOKS ]]; then
+    failed_tools="${failed_tools:+$failed_tools, }$FAILED_LAST_HOOKS"
   fi
   print_run_summary linked "$changed_tools" "$failed_tools"
   print_next_steps

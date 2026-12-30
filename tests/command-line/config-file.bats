@@ -97,7 +97,7 @@ EOF
 # ─── A config.yaml in the dotfiles repo ─────────────────────────────────
 
 # Checks that init and a link without names install nothing, take nothing from the
-# repo's config.yaml, and don't run the repo's theme script.
+# repo's config.yaml.
 assert_repo_decides_nothing() {
   EXTRA_ENVIRONMENT=(DOTYARD_REPO=)
   run --separate-stderr dotyard init --path "$DOTFILES_REPO"
@@ -108,23 +108,16 @@ assert_repo_decides_nothing() {
   assert_same_text "" "$(tools_in_config required)"
   # The test machine has git already.
   assert_same_text "git" "$(tools_in_config tools)"
-  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "test-theme"
-  assert_nothing_at "$FAKE_MACHINE/theme-hook-ran"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" ".from-the-repo"
 }
 
 @test "a config.yaml in the repo installs nothing and changes no setting" {
-  local theme_folder="$DOTFILES_REPO/config/omarchy/themes/test-theme"
-  local hooks_folder="$DOTFILES_REPO/config/omarchy/hooks/theme-set.d"
-  mkdir -p "$theme_folder" "$hooks_folder" "$DOTFILES_REPO/config/theme/templates"
-  echo 'background = "#000000"' >"$theme_folder/colors.toml"
-  touch "$DOTFILES_REPO/config/theme/tools"
-  echo "touch '$FAKE_MACHINE/theme-hook-ran'" >"$hooks_folder/60-dotfiles-theme"
   cat >"$DOTFILES_REPO/config/dotfiles/config.yaml" <<'EOF'
 packages:
   fd: {enabled: true, locked: true}
   starship: {enabled: true}
 settings:
-  theme: test-theme
+  backup_suffix: .from-the-repo
 EOF
   git -C "$DOTFILES_REPO" add --all
   commit_in_repo "$DOTFILES_REPO" "test: add a config.yaml"
@@ -147,7 +140,7 @@ create_old_dotyard_config() {
   cat >"$OLD_DOTYARD_CONFIG" <<'EOF'
 # This machine's setup.
 settings:
-  # theme: my-theme
+  # shell: zsh
   backup_suffix: ".old"   # a comment
   log_file: ~/my-log   # my own
 required:
@@ -186,7 +179,7 @@ EOF
 settings:
   backup_suffix: .old
   colour: red
-  theme: {dark: a, light: b}
+  shell: {name: zsh}
 required: [git]
 hooks:
   bash: off
@@ -201,7 +194,7 @@ EOF
     assert_contains "$stderr" "config.yml: don't understand line $line_number,"
   done
   # The text is shown, so that the user can add it by hand.
-  assert_contains "$stderr" "theme: {dark: a, light: b} (add what it says to dotyard.conf yourself)"
+  assert_contains "$stderr" "shell: {name: zsh} (add what it says to dotyard.conf yourself)"
   assert_contains "$stderr" "skipped the setting colour"
   assert_same_text "git" "$(tools_in_config required)"
   assert_same_text "fd" "$(tools_in_config tools)"
@@ -313,7 +306,7 @@ git'
   local files_before arguments
   files_before="$(describe_home_and_repo)"
   for arguments in "unlink git" "link starship" "update" "link starship --dry-run" "" setup status \
-    "config get theme" "config set shell bash" "list tools"; do
+    "config get shell" "config set shell bash" "list tools"; do
     # Not quoted on purpose: every word is an argument.
     # shellcheck disable=SC2086
     run --separate-stderr dotyard $arguments
@@ -339,7 +332,7 @@ write_config_file() {
 }
 
 @test "with a typo in a key, status stops and doctor shows the line" {
-  write_config_file "[[settings]]" "  thme = sea"
+  write_config_file "[[settings]]" "  shel = zsh"
   run --separate-stderr dotyard status
   assert_exit_code 1
   assert_same_text "" "$output"
@@ -347,7 +340,7 @@ write_config_file() {
   run --separate-stderr dotyard doctor
   assert_exit_code 1
   # Before the other checks, so these are the first words.
-  assert_same_text "[ERROR] ~/.config/dotyard/dotyard.conf:2: \"thme = sea\": unknown key thme in [[settings]] (use one of: repo theme shell log_file backup_suffix check_for_updates)" \
+  assert_same_text "[ERROR] ~/.config/dotyard/dotyard.conf:2: \"shel = zsh\": unknown key shel in [[settings]] (use one of: repo shell log_file backup_suffix check_for_updates)" \
     "${stderr%%$'\n'*}"
 }
 
@@ -469,4 +462,34 @@ create_hook_that_edits_config() {
   assert_contains "$stderr" "dotyard.conf has an error in it now"
   assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before
 [[tools]"
+}
+
+# ─── What an older dotyard did for themes ───────────────────────────────
+
+@test "a theme line from an older dotyard is ignored, and doctor says that it can go" {
+  write_config_file "[[settings]]" "theme = sea" "shell = bash" "[[tools]]" "fd"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_same_text "" "$stderr"
+  # Changing another setting leaves the line alone, and adds one above it.
+  run --separate-stderr dotyard config set backup_suffix .old
+  assert_exit_code 0
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "theme = sea"
+  run --separate-stderr dotyard config print
+  assert_exit_code 0
+  assert_not_contains "$output" "theme"
+  run --separate-stderr dotyard doctor
+  assert_same_text "1" "$(grep -c "dotyard doesn't do themes any more" <<<"$output$stderr")"
+  assert_contains "$output$stderr" "dotyard.conf:3: \"theme = sea\": dotyard doesn't do themes any more, so this line can go"
+}
+
+@test "the theme in an old config.yml is left out" {
+  create_old_dotyard_config
+  printf 'settings:\n  theme: sea\n  shell: bash\ntools: [git]\n' >"$OLD_DOTYARD_CONFIG"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_same_text "" "$stderr"
+  assert_contains "$output" "left out the theme setting: dotyard doesn't do themes any more"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "theme"
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "shell = bash"
 }
