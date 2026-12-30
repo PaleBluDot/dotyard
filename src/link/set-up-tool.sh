@@ -26,11 +26,11 @@ set_up_tool() {
 # Checks that a tool may be removed: a required tool may not. With --force the
 # check always passes.
 #   $1: the tool
-#   $2: the command that removes it, for the message: unlink or remove
+#   $2: the command that removes it, for the message: unlink, remove or archive
 # Exit code: 1 when it may not, after saying why.
 check_tool_is_not_required() {
   if tool_is_required "$1" && [[ $FORCE != true ]]; then
-    log error "$1: required on this machine (dotyard.conf); kept it. dotyard $2 --force $1 removes it"
+    log error "$1: required on this machine (dotyard.conf); kept it. dotyard $2 --force $1 does it anyway"
     return 1
   fi
 }

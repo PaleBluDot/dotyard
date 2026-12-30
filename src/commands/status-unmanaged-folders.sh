@@ -19,15 +19,11 @@ list_config_folders_of_tools() {
   done < <(list_manifest_tools)
 }
 
-# Says whether a folder has nothing to keep in a dotfiles repo: it is empty, is
-# marked as a cache, or has only folders with the name of a cache, state or logs.
+# Says whether a folder has nothing to keep in a dotfiles repo: it is empty,
+# or has only folders with the name of a cache, state or logs.
 #   $1: the full path of the folder
 folder_only_holds_caches() {
   local entry_path
-  # Programs put this file in a folder to mark it as a cache.
-  if [[ -e $1/CACHEDIR.TAG ]]; then
-    return 0
-  fi
   # The second pattern is for hidden files.
   for entry_path in "$1"/* "$1"/.[!.]*; do
     # A pattern that fits nothing stays as it is, and doesn't exist.
@@ -55,6 +51,10 @@ list_unmanaged_config_folders() {
       continue
     fi
     if [[ -L $folder_path ]] && is_inside_dotfiles_repo "$folder_path"; then
+      continue
+    fi
+    # A backup that dotyard made, or the config of a tool that was put away.
+    if [[ $folder_name == *"$BACKUP_SUFFIX" ]] || tool_is_archived "$folder_name"; then
       continue
     fi
     # The repo has it already, or add refuses its name, such as one with a space.

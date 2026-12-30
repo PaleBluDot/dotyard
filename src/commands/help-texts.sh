@@ -59,16 +59,16 @@ dotyard archive <tool...> [-d] [-v] [--force]
 
 Put away tools you no longer use. For each tool, after asking once:
   1. Removes its links, and puts backups back, as dotyard unlink does.
-  2. Takes it off [[required]] and [[tools]] in dotyard.conf.
-  3. Moves config/<tool> to archive/<tool> in your dotfiles repo.
+  2. Moves config/<tool> to archive/<tool> in your dotfiles repo.
+  3. Takes it off [[required]] and [[tools]] in dotyard.conf.
 
 Deletes no config, and never replaces something in archive/. The package and
 the clones stay on this machine. Nothing is committed.
 
 An archived tool is no longer a tool for any dotyard command. To bring it
 back, move its folder from archive/ to config/ and run dotyard link <tool>.
-On your other machines, run dotyard unlink <tool> before they get the change:
-after it, dotyard doesn't know the tool there, and its links are broken.
+On your other machines, dotyard update does steps 1 and 3 before it pulls. If
+you use git pull yourself there, run dotyard unlink <tool> before it.
 
   -d  show what would happen, change nothing
   -v  show every step

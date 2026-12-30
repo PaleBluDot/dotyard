@@ -92,19 +92,25 @@ report_config_mistakes() {
   done <<<"$MACHINE_CONFIG_MISTAKES"
 }
 
-# Warns about names in dotyard.conf that aren't tools, or that aren't used here.
+# Warns about names in dotyard.conf that are archived, that aren't tools, or that
+# aren't used here.
 warn_about_tools_in_config() {
-  local tool unknown_tools="" unused_tools=""
+  local tool archived_tools="" unknown_tools="" unused_tools=""
   while IFS= read -r tool; do
     if [[ -z $tool ]]; then
       continue
     fi
-    if ! tool_exists "$tool"; then
+    if tool_is_archived "$tool"; then
+      archived_tools="${archived_tools:+$archived_tools }$tool"
+    elif ! tool_exists "$tool"; then
       unknown_tools="${unknown_tools:+$unknown_tools }$tool"
     elif ! tool_is_used_here "$tool"; then
       unused_tools="${unused_tools:+$unused_tools }$tool"
     fi
   done <<<"$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES"
+  if [[ -n $archived_tools ]]; then
+    log warn "dotyard.conf: archived in your dotfiles repo, skipped: $archived_tools. Take them off dotyard.conf, or move them from archive/ back to config/"
+  fi
   if [[ -n $unknown_tools ]]; then
     log warn "dotyard.conf: not tools (not in manifest.yml, and no hook has the name): $unknown_tools"
   fi
