@@ -77,6 +77,24 @@ connect_to_origin() {
   assert_contains "$stderr" "no upstream"
 }
 
+@test "update hides a login in the message of a git fetch that fails" {
+  create_new_commit_on_origin
+  cat >"$FAKE_MACHINE/commands/git" <<'EOF'
+#!/bin/sh
+# A pretend git that can't fetch. Anything else goes to the real one.
+if [ "$3" = fetch ]; then
+  echo "fatal: unable to access 'https://me:very-secret@example.com/dotfiles.git/'" >&2
+  exit 128
+fi
+exec /usr/bin/git "$@"
+EOF
+  chmod 755 "$FAKE_MACHINE/commands/git"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "unable to access 'https://example.com/dotfiles.git/'"
+  assert_not_contains "$output$stderr" "very-secret"
+}
+
 @test "update removes the links of a tool that was archived on another machine" {
   dotyard link --required fd
   dotyard link git

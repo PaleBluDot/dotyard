@@ -140,7 +140,10 @@ brew = -
   list packages you trust.
 - AUR packages go under `yay` or `paru`. Both also install normal pacman
   packages, so a list that mixes the two goes there as well.
-- A `pacman` package that isn't in the machine's repos is tried in the AUR.
+- A package comes from the AUR only with a `yay` or `paru` line, also when it has the
+  tool's own name. When a `pacman` package isn't in the machine's repos, that line is
+  used. Without one, installing stops with an error: anybody can put a package in the
+  AUR under a free name.
 - An empty `[[package]]` section means no package manager has it: only
   [a hook of your own](hooks.md) can install it.
 
@@ -292,7 +295,7 @@ file. So only choose a theme in a repo that you trust.
 | | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
 | | `repo`: the folder of your dotfiles repo. `dotyard init` fills it in |
 | `[[packages]]` | Package manager = the packages to install that [aren't a tool](#packages-with-no-config) |
-| `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
+| `[[required]]` | One tool name on each line. `unlink`, `remove` and `archive` only take these with `--force` |
 | `[[tools]]` | One tool name on each line: the other tools used here |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
 
@@ -378,8 +381,8 @@ setting can be read either and `DOTYARD_REPO` isn't set.
 
 `dotyard add` moves a config folder into your repo. It writes a
 `[[<tool>.package]]` or `[[<tool>.link]]` section only when the manifest and the
-defaults don't fit: another package is installed, the manifest doesn't link the
-whole folder, or dotyard can't find a package for the tool at all. In that last
+defaults don't fit: another package is installed, it comes from the AUR and has no
+`yay` or `paru` line yet, the manifest doesn't link the whole folder, or dotyard can't find a package for the tool at all. In that last
 case it writes `-`, so that a later `link` doesn't try to install a guess.
 
 `dotyard remove` takes that link section out again. Any other link section is yours

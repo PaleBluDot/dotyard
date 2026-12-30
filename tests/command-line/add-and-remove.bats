@@ -151,6 +151,40 @@ create_older_bat_backup() {
   assert_file_text "$FAKE_HOME/.config/bat.bak/config" "older"
 }
 
+@test "add puts the config back when the link can't be made" {
+  create_bat_config
+  replace_command ln 'exit 1'
+  local force_flag
+  for force_flag in "" --force; do
+    # Not quoted on purpose: without the flag there is no argument.
+    run --separate-stderr dotyard add $force_flag bat
+    assert_exit_code 1
+    assert_contains "$stderr" "put back what was at ~/.config/bat"
+    assert_file_text "$FAKE_HOME/.config/bat/config" "--style=plain"
+    # Nothing is left next to it, such as bat.bak.
+    assert_same_text "bat" "$(ls "$FAKE_HOME/.config" | grep bat)"
+    assert_repo_unchanged
+  done
+}
+
+@test "add --force that can't link keeps the copy when the repo had one already" {
+  mkdir "$FAKE_HOME/.config/fd"
+  echo "my own" >"$FAKE_HOME/.config/fd/ignore"
+  replace_command ln 'exit 1'
+  run --separate-stderr dotyard add --force fd
+  assert_exit_code 1
+  assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own"
+  assert_file_text "$DOTFILES_REPO/config/fd/ignore" "my own"
+}
+
+@test "add --force keeps a single file that is linked already" {
+  echo "my own" >"$FAKE_HOME/.config/my-tool.toml"
+  dotyard add my-tool.toml
+  run --separate-stderr dotyard add --force my-tool.toml
+  assert_contains "$stderr" "already linked"
+  assert_file_text "$DOTFILES_REPO/config/my-tool.toml" "my own"
+}
+
 # Makes bat look like an installed command.
 create_bat_command() {
   printf '#!/bin/sh\necho "bat 1.0"\n' >"$FAKE_MACHINE/installed-programs/bat"

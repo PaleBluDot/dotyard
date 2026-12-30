@@ -71,8 +71,10 @@ pull_dotfiles_repo() {
   if ! fetch_output="$(git -C "$DOTYARD_REPO" fetch 2>&1)"; then
     log error "git fetch failed"
     # Not in the message above: that also goes to the system's journal, and git's
-    # own words can have private names and addresses.
-    printf '%s\n' "$fetch_output" >&2
+    # own words can have private names and addresses. A login or a token in an
+    # address doesn't show here either, as in the log file.
+    set_message_without_passwords "$fetch_output"
+    printf '%s\n' "$MESSAGE_WITHOUT_PASSWORDS" >&2
     write_to_log_file "DEBUG" "  > $fetch_output"
     return 1
   fi

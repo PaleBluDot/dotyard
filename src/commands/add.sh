@@ -1,7 +1,7 @@
 # The add command: moves a config from ~/.config into the dotfiles repo.
 #
 # It copies the config into the repo and puts a link to the repo where the config
-# was. It writes in dotyard.conf only when the manifests and the defaults don't
+# was. When the link can't be made, the config goes back to its place. It writes in dotyard.conf only when the manifests and the defaults don't
 # fit the tool.
 
 # How the last add_one_tool went: added, failed or skipped.
@@ -41,6 +41,8 @@ cmd_add() {
 #   $1: the tool
 add_one_tool() {
   local tool="$1" config_path="$HOME/.config/$1" repo_path="$DOTYARD_REPO/config/$1" manager package
+  # true when the repo had this config before this run.
+  local repo_had_config=false
   ADD_RESULT=failed
   if ! tool_name_is_valid "$tool"; then
     log error "$tool: invalid tool name (use letters, numbers, ., _ or -)"
@@ -69,7 +71,9 @@ add_one_tool() {
   prepare_new_tool "$tool" || return 0
   set_package_to_write "$tool" "$manager" "$package"
   check_new_tool_can_be_linked "$tool" || return 0
-  if [[ -L $config_path && $(resolve_symlinks "$config_path") == "$(resolve_symlinks "$repo_path")" ]]; then
+  # -ef: both are the same file or folder on the disk, whether the config itself is
+  # a link or a folder above it. --force would delete the only copy below.
+  if [[ $config_path -ef $repo_path ]]; then
     log warn "$tool: $(shorten_home_path "$config_path") is already linked to the repo"
     ADD_RESULT=skipped
     return 0
@@ -79,6 +83,7 @@ add_one_tool() {
   check_backup_can_be_made "$tool" "$config_path" || return 0
 
   if [[ -e $repo_path || -L $repo_path ]]; then
+    repo_had_config=true
     if [[ $FORCE != true ]]; then
       log error "$tool: config/$tool already exists in the repo; use --force to overwrite"
       return 0
@@ -100,8 +105,14 @@ add_one_tool() {
     log error "$tool: stopped; $(shorten_home_path "$config_path") is still as it was, and config/$tool in the repo is a copy of it"
     return 0
   fi
-  move_config_aside "$tool" "$config_path"
-  link_added_tool "$tool"
+  # Read everything again, now that the tool is in the repo.
+  reload_manifest
+  SOMETHING_CHANGED=false
+  if ! replace_config_with_link "$tool" "$config_path" "$repo_path"; then
+    remove_copy_after_failure "$tool" "$config_path" "$repo_path" "$repo_had_config"
+    return 0
+  fi
+  finish_added_tool "$tool"
 }
 
 # Checks that no older backup is in the way of the one that add will make. That
@@ -157,19 +168,46 @@ write_sections_for_new_tool() {
   fi
 }
 
-# Moves the config away, to make room for the link. It becomes a backup.
-# check_backup_can_be_made has made sure that there is no older one. With
-# --force there is no backup.
+# Puts a link to the copy in the repo where the config is. The config becomes a
+# backup. With --force there is no backup, and it is deleted once the link is there.
 #   $1: the tool
 #   $2: the config
-move_config_aside() {
-  local tool="$1" config_path="$2" backup_path="$2$BACKUP_SUFFIX"
+#   $3: the copy in the repo
+# Exit code: 1 when there is no link. The config is then back in its place. When
+# even that failed, a message says where it is.
+replace_config_with_link() {
+  local tool="$1" config_path="$2" repo_path="$3" new_place="$2$BACKUP_SUFFIX"
   if [[ $FORCE == true ]]; then
-    run_cmd rm -rf "$config_path"
-    return 0
+    new_place="$(print_temporary_place "$config_path")"
   fi
-  run_cmd mv "$config_path" "$backup_path"
-  log warn "$tool: backed up $(shorten_home_path "$config_path") to $(shorten_home_path "$backup_path")"
+  move_aside "$tool" "$config_path" "$new_place" || return 1
+  if ! create_symlink "$tool" "$repo_path" ".config/$tool"; then
+    # create_symlink puts the config back when making the link fails, but not when
+    # it stops before that. A second time does nothing.
+    put_back_what_was_moved || true
+    return 1
+  fi
+  if [[ $FORCE != true ]]; then
+    log warn "$tool: backed up $(shorten_home_path "$config_path") to $(shorten_home_path "$new_place")"
+  fi
+}
+
+# Takes the copy out of the repo again, because the link couldn't be made. It stays
+# when it can be the only one: the config isn't back in its place, or the copy
+# replaced an older one in the repo.
+#   $1: the tool
+#   $2: the config
+#   $3: the copy in the repo
+#   $4: true when the repo had this config before this run
+remove_copy_after_failure() {
+  local tool="$1" config_path="$2" repo_path="$3" repo_had_config="$4"
+  if [[ $repo_had_config == true || (! -e $config_path && ! -L $config_path) ]]; then
+    log warn "$tool: the copy of your config stays in the repo, in config/$tool"
+  elif ! run_cmd rm -rf "$repo_path"; then
+    log error "$tool: couldn't take the copy out of the repo again; delete config/$tool there yourself"
+  else
+    log info "$tool: took the copy out of the repo again"
+  fi
 }
 
 # Makes a tool known that isn't in the repo yet, so that its manifest and the
@@ -204,15 +242,12 @@ check_new_tool_can_be_linked() {
   fi
 }
 
-# Links the new tool, runs its hook and puts it in dotyard.conf, and sets
-# ADD_RESULT. It doesn't install anything: a tool with a config is there already,
-# and a failed install would leave the config without its link.
+# Makes the other links of a tool that add has linked, runs its hook and puts it in
+# dotyard.conf, and sets ADD_RESULT. It doesn't install anything: a tool with a config is there already,
+# and a failed install would leave it out of dotyard.conf.
 #   $1: the tool
-link_added_tool() {
+finish_added_tool() {
   local tool="$1"
-  # Read everything again, now that the tool is in the repo.
-  reload_manifest
-  SOMETHING_CHANGED=false
   if ! link_tool_configs "$tool" || ! run_tool_hook "$tool"; then
     return 0
   fi

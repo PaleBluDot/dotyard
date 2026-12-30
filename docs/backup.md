@@ -45,6 +45,10 @@ The name in the brackets can be anything made of letters, digits, dots, `-` and
 as in [the other `.conf` files](manifest.md#the-format). With a mistake in the list,
 nothing is backed up and dotyard shows the lines.
 
+- When the list has commands for this machine, dotyard shows them all and asks once
+  before it runs them: your dotfiles repo can have commands that somebody else wrote.
+  With no as the answer, nothing is backed up. `--force` skips the question. Without a
+  terminal, as in a timer, dotyard shows them and goes on.
 - dotyard's own settings folder, `~/.config/dotyard`, is always included. It
   doesn't have to be on the list.
 - A file that git ignores in your dotfiles repo can be on the list too. `dotyard
