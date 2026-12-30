@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# dotfiles.sh: install, link and manage the tools in this repo.
+# dotyard: install, link and manage the tools in your dotfiles repo.
 # Build spec: plan.md. Written for Bash 3.2 (macOS /bin/bash) and up.
 
 set -euo pipefail
@@ -30,7 +30,7 @@ TOOL_HOLD=false
 TOOL_HELD=""
 
 # ─── Logging state ──────────────────────────────────────────────────────
-LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotyard"
 LOG_FILE=""
 LOG_CMD="main"
 
@@ -162,8 +162,8 @@ _rule() {
 
 # Create the log folder and file. If that fails, keep going terminal-only.
 init_log() {
-  if mkdir -p "$LOG_DIR" 2>/dev/null && touch "$LOG_DIR/dotfiles.log" 2>/dev/null; then
-    LOG_FILE="$LOG_DIR/dotfiles.log"
+  if mkdir -p "$LOG_DIR" 2>/dev/null && touch "$LOG_DIR/dotyard.log" 2>/dev/null; then
+    LOG_FILE="$LOG_DIR/dotyard.log"
   else
     LOG_FILE=""
     log warn "can't write a log file in $LOG_DIR; logging to the terminal only"
@@ -222,9 +222,12 @@ _real_dir() {
 # when set. Otherwise: the folder this script lives in, following symlinks,
 # then the repo ~/.local/bin/dotfiles links to, then SUGGESTED_DOTFILES_DIR,
 # each only when it has a manifest.yml.
+# SCRIPT_DIR is the folder this script lives in, for its own command link.
+SCRIPT_DIR=""
 resolve_dotfiles() {
   if [[ -n ${BASH_SOURCE[0]:-} && -f ${BASH_SOURCE[0]} ]]; then
     RUNNING_FROM_FILE=true
+    SCRIPT_DIR="$(_real_dir "${BASH_SOURCE[0]}")"
   fi
   if [[ -n ${DOTFILES:-} ]]; then
     log debug "DOTFILES from the environment: $DOTFILES"
@@ -235,13 +238,12 @@ resolve_dotfiles() {
   else
     DOTFILES=""
     if [[ $RUNNING_FROM_FILE == true ]]; then
-      local own dir="" link="$HOME/.local/bin/dotfiles"
-      own="$(_real_dir "${BASH_SOURCE[0]}")"
+      local dir="" link="$HOME/.local/bin/dotfiles"
       if [[ -L $link && -e $link ]]; then
         dir="$(_real_dir "$link")" || dir=""
       fi
-      if [[ -f $own/config/dotfiles/manifest.yml ]]; then
-        DOTFILES="$own"
+      if [[ -f $SCRIPT_DIR/config/dotfiles/manifest.yml ]]; then
+        DOTFILES="$SCRIPT_DIR"
         log debug "DOTFILES not set; using the script's folder: $DOTFILES"
       elif [[ -n $dir && -f $dir/config/dotfiles/manifest.yml ]]; then
         DOTFILES="$dir"
@@ -258,26 +260,26 @@ resolve_dotfiles() {
   fi
 
   # Two files: every tool (manifest.yml, in the repo), and what this machine
-  # uses (config.yml, a real file in ~/.config/dotfiles, never committed).
+  # uses (config.yml, a real file in ~/.config/dotyard, never committed).
   if [[ -n $DOTFILES ]]; then
-    DOTFILES_TOOLS="$DOTFILES/config/dotfiles/manifest.yml"
+    DOTYARD_TOOLS="$DOTFILES/config/dotfiles/manifest.yml"
     HOOKS_DIR="$DOTFILES/config/dotfiles/hooks"
   else
-    DOTFILES_TOOLS=""
+    DOTYARD_TOOLS=""
     HOOKS_DIR=""
   fi
-  CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles"
-  DOTFILES_CONFIG="$CONFIG_DIR/config.yml"
-  export DOTFILES DOTFILES_CONFIG
-  log debug "DOTFILES_TOOLS: ${DOTFILES_TOOLS:-<none>} DOTFILES_CONFIG: $DOTFILES_CONFIG"
+  CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotyard"
+  DOTYARD_CONFIG="$CONFIG_DIR/config.yml"
+  export DOTFILES DOTYARD_CONFIG
+  log debug "DOTYARD_TOOLS: ${DOTYARD_TOOLS:-<none>} DOTYARD_CONFIG: $DOTYARD_CONFIG"
 }
 
 # ════════════════════════════════════════════════════════════════════════
 # OS DETECTION (plan Section 4)
 # ════════════════════════════════════════════════════════════════════════
 
-DOTFILES_OS=""      # macos | linux | windows
-DOTFILES_DISTRO=""  # display only, Linux only: "<NAME> <kernel>"
+DOTYARD_OS=""      # macos | linux | windows
+DOTYARD_DISTRO=""  # display only, Linux only: "<NAME> <kernel>"
 DISTRO_ID=""        # internal, Linux only: debian | pacman | fedora
 PKG_MANAGER=""      # internal: pacman | apt | dnf | brew | winget
 PLATFORM=""         # the manifest.yml key: arch | debian | fedora | mac | windows
@@ -322,7 +324,7 @@ detect_linux() {
     file="/usr/lib/os-release"
   fi
   if [[ ! -r $file ]]; then
-    DOTFILES_DISTRO="unknown $(uname -r)"
+    DOTYARD_DISTRO="unknown $(uname -r)"
     log warn "no os-release file found; can't tell which Linux distro this is"
     return 0
   fi
@@ -334,7 +336,7 @@ detect_linux() {
   log debug "os-release ($file): ID=${id:-<none>} ID_LIKE=${id_like:-<none>} NAME=${name:-<none>}"
 
   DISTRO_ID="$(_distro_id_from "$id $id_like")"
-  DOTFILES_DISTRO="${name:-${id:-unknown}} $(uname -r)"
+  DOTYARD_DISTRO="${name:-${id:-unknown}} $(uname -r)"
 
   if [[ -z $DISTRO_ID ]]; then
     log warn "unsupported Linux distro (ID=$id, ID_LIKE=${id_like:-none}); supported: debian, arch and fedora families"
@@ -347,10 +349,10 @@ detect_os() {
   log debug "uname -s: $kernel"
 
   case "$kernel" in
-    Darwin)                   DOTFILES_OS="macos" ;;
-    Linux)                    DOTFILES_OS="linux"; detect_linux ;;
+    Darwin)                   DOTYARD_OS="macos" ;;
+    Linux)                    DOTYARD_OS="linux"; detect_linux ;;
     MINGW* | MSYS* | CYGWIN*)
-      DOTFILES_OS="windows"
+      DOTYARD_OS="windows"
       # Git Bash's ln -s silently copies when it can't make a symlink.
       # nativestrict makes it fail instead, so a link is a link or an error.
       export MSYS="winsymlinks:nativestrict${MSYS:+ $MSYS}"
@@ -358,7 +360,7 @@ detect_os() {
     *) log warn "unsupported OS: $kernel" ;;
   esac
 
-  case "$DOTFILES_OS:$DISTRO_ID" in
+  case "$DOTYARD_OS:$DISTRO_ID" in
     linux:pacman) PKG_MANAGER="pacman"; PLATFORM="arch" ;;
     linux:debian) PKG_MANAGER="apt";    PLATFORM="debian" ;;
     linux:fedora) PKG_MANAGER="dnf";    PLATFORM="fedora" ;;
@@ -367,21 +369,21 @@ detect_os() {
   esac
   # The manifest.yml keys that apply here, most specific first.
   PLATFORM_KEYS="${PLATFORM:+$PLATFORM }"
-  if [[ $DOTFILES_OS == linux ]]; then
+  if [[ $DOTYARD_OS == linux ]]; then
     PLATFORM_KEYS+="linux "
   fi
   PLATFORM_KEYS+="all"
   export DOTFILES_PLATFORM="$PLATFORM"
 
-  export DOTFILES_OS DOTFILES_DISTRO
-  log debug "DOTFILES_OS=${DOTFILES_OS:-<unknown>} DOTFILES_DISTRO=${DOTFILES_DISTRO:-<none>} package manager=${PKG_MANAGER:-<none>} platform=${PLATFORM:-<none>}"
+  export DOTYARD_OS DOTYARD_DISTRO
+  log debug "DOTYARD_OS=${DOTYARD_OS:-<unknown>} DOTYARD_DISTRO=${DOTYARD_DISTRO:-<none>} package manager=${PKG_MANAGER:-<none>} platform=${PLATFORM:-<none>}"
 }
 
 # ════════════════════════════════════════════════════════════════════════
 # CONFIG FILES (#51)
 #   config/dotfiles/manifest.yml      every tool: package, links, clones (repo)
 #   config/dotfiles/hooks/<tool>.sh   extra steps for a tool (repo, optional)
-#   ~/.config/dotfiles/config.yml     this machine: settings, required, tools
+#   ~/.config/dotyard/config.yml      this machine: settings, required, tools
 # ════════════════════════════════════════════════════════════════════════
 
 BACKUP_SUFFIX=".bak"
@@ -389,7 +391,7 @@ THEME="starburst"   # settings.theme: the theme machines without Omarchy use
 
 # Run one yq query against a file (default: manifest.yml).
 _yq() {
-  yq eval "$1" "${2:-$DOTFILES_TOOLS}"
+  yq eval "$1" "${2:-$DOTYARD_TOOLS}"
 }
 
 # Read both files, once they can be read: manifest.yml (and the hooks),
@@ -398,7 +400,7 @@ _yq() {
 # Runs in the main shell: a first read inside $(…) or < <(…) would be lost
 # with the subshell.
 load_settings() {
-  if [[ -z $DOTFILES_TOOLS || ! -f $DOTFILES_TOOLS ]] || ! command -v yq >/dev/null 2>&1; then
+  if [[ -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]] || ! command -v yq >/dev/null 2>&1; then
     return 0
   fi
   _cfg_load
@@ -617,7 +619,7 @@ _cfg_pick() {
 _platform_rank() {
   case "$1" in
     "$PLATFORM") PLATFORM_RANK=3 ;;
-    linux) if [[ $DOTFILES_OS == linux ]]; then PLATFORM_RANK=2; else PLATFORM_RANK=0; fi ;;
+    linux) if [[ $DOTYARD_OS == linux ]]; then PLATFORM_RANK=2; else PLATFORM_RANK=0; fi ;;
     all) PLATFORM_RANK=1 ;;
     *) PLATFORM_RANK=0 ;;
   esac
@@ -668,7 +670,7 @@ GUI_HERE=""
 _gui_here() {
   if [[ -z $GUI_HERE ]]; then
     GUI_HERE=true
-    if [[ $DOTFILES_OS == linux && -z ${WAYLAND_DISPLAY:-}${DISPLAY:-} &&
+    if [[ $DOTYARD_OS == linux && -z ${WAYLAND_DISPLAY:-}${DISPLAY:-} &&
       ${XDG_SESSION_TYPE:-} != x11 && ${XDG_SESSION_TYPE:-} != wayland ]] &&
       ! { command -v systemctl >/dev/null 2>&1 && [[ $(systemctl get-default 2>/dev/null) == graphical.target ]]; }; then
       GUI_HERE=false
@@ -870,14 +872,14 @@ _machine_load() {
   MACHINE_LOADED=true
   CFG_REQUIRED=""
   CFG_USED=""
-  if [[ ! -f $DOTFILES_CONFIG ]] || ! command -v yq >/dev/null 2>&1; then
+  if [[ ! -f $DOTYARD_CONFIG ]] || ! command -v yq >/dev/null 2>&1; then
     return 0
   fi
   local dump line kind a b
   if ! dump="$(_yq '(.settings // {} | to_entries | .[] | select((.value | tag) != "!!null") | "G\t" + .key + "\t" + (.value | tostring)),
     (.required // [] | .[] | "R\t" + (. | tostring)),
-    (.tools // [] | .[] | "U\t" + (. | tostring))' "$DOTFILES_CONFIG" 2>/dev/null)"; then
-    log warn "$(_tilde "$DOTFILES_CONFIG") can't be read; run: dotfiles doctor"
+    (.tools // [] | .[] | "U\t" + (. | tostring))' "$DOTYARD_CONFIG" 2>/dev/null)"; then
+    log warn "$(_tilde "$DOTYARD_CONFIG") can't be read; run: dotyard doctor"
     return 0
   fi
   while IFS= read -r line; do
@@ -974,16 +976,16 @@ _yaml_list() {
 # A new config.yml. $1: settings lines ("  theme: starburst"), if any.
 _config_template() {
   cat <<EOF
-# This machine's dotfiles setup: never in the repo. dotfiles rewrites
+# This machine's dotfiles setup: never in the repo. dotyard rewrites
 # required: and tools: (alphabetical); everything else here, and your own
 # edits, are kept. Every run, a tool installed here goes into tools: and
-# one removed outside dotfiles comes off; one you add by hand stays until
+# one removed outside dotyard comes off; one you add by hand stays until
 # link installs it.
 
 settings:
 ${1:-  # theme: starburst}
   # shell: zsh          # this machine's login shell: zsh, bash or fish (asked on the first run)
-  # log_file: ~/.local/state/dotfiles/dotfiles.log
+  # log_file: ~/.local/state/dotyard/dotyard.log
   # backup_suffix: .bak
 
 # Required here: unlink and the interactive screen never remove these
@@ -999,9 +1001,9 @@ EOF
 # blocks change: comments, settings and hand edits stay. A missing file is
 # made from the template first.
 _config_write() {
-  local required="$1" used="$2" file="$DOTFILES_CONFIG" tmp
+  local required="$1" used="$2" file="$DOTYARD_CONFIG" tmp
   if [[ -L $CONFIG_DIR && $(_physical "$CONFIG_DIR") == "$(_physical "$DOTFILES/config/dotfiles")" ]]; then
-    log error "$(_tilde "$CONFIG_DIR") still links into the repo; config.yml must not go in git (run: dotfiles doctor)"
+    log error "$(_tilde "$CONFIG_DIR") still links into the repo; config.yml must not go in git (run: dotyard doctor)"
     return 1
   fi
   mkdir -p "$CONFIG_DIR"
@@ -1078,7 +1080,7 @@ _config_set() {
 # under settings:. Everything else in the file stays.
 #   _config_setting_set <key> <value>
 _config_setting_set() {
-  local key="$1" value="$2" file="$DOTFILES_CONFIG" tmp
+  local key="$1" value="$2" file="$DOTYARD_CONFIG" tmp
   if [[ $(_cfg_setting "$key") == "$value" ]]; then
     return 0
   fi
@@ -1161,7 +1163,7 @@ _shell_apply() {
     return 0
   fi
   if [[ -z $path ]]; then
-    NEXT_STEPS+="shell: $shell isn't installed; run: dotfiles link $shell"$'\n'
+    NEXT_STEPS+="shell: $shell isn't installed; run: dotyard link $shell"$'\n'
     return 1
   fi
   if ! grep -qx "$path" /etc/shells 2>/dev/null; then
@@ -1178,40 +1180,30 @@ _shell_apply() {
 }
 
 # ─── first run after #51: config.yaml -> config.yml ─────────────────────
-# ~/.config/dotfiles used to link to the repo's config/dotfiles, and each
-# tool's enabled:/locked: lived in the repo's config.yaml. Now the folder
-# is a real one, and config.yml is written from those values (enabled =
-# used here, locked = required), so nothing gets switched off. The old file
-# comes from the working tree, or from git once the pull removed it. No old
-# file = a new machine: empty lists. Either way _config_sync then lists
-# only what's installed here.
+# No config.yml yet: write it from what this machine already used. First
+# choice is the dotfiles script's own ~/.config/dotfiles/config.yml, which is
+# only read, never changed. Then the older config.yaml with enabled:/locked:
+# per tool (enabled = used here, locked = required), from the working tree or
+# from git. Neither = a new machine: empty lists. Either way _config_sync
+# then lists only what's installed here.
 _config_migrate() {
   if [[ -z $DOTFILES ]]; then
     return 0
   fi
-  local shown repo_link=false
+  local shown
   shown="$(_tilde "$CONFIG_DIR")"
-  if [[ -L $CONFIG_DIR ]]; then
-    if [[ $(_physical "$CONFIG_DIR") == "$(_physical "$DOTFILES/config/dotfiles")" ]]; then
-      if [[ $DRY_RUN == true ]]; then
-        # Still the link in a dry run: whatever is "there" is the repo's.
-        repo_link=true
-        log info "dry run, would replace the link $shown (to the repo) with a real folder for config.yml"
-      else
-        rm "$CONFIG_DIR"
-        mkdir -p "$CONFIG_DIR"
-        log info "$shown linked to the repo; it's a real folder now (it holds config.yml)"
-      fi
-    else
-      log debug "$shown links to $(readlink "$CONFIG_DIR"); config.yml is read from there"
-    fi
-  fi
-  if [[ $repo_link != true && -f $DOTFILES_CONFIG ]]; then
+  if [[ -f $DOTYARD_CONFIG ]]; then
     return 0
   fi
 
-  local old="" from="" rev
-  if [[ -f $DOTFILES/config/dotfiles/config.yaml ]]; then
+  local old="" from="" rev dump=""
+  local theirs="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/config.yml"
+  if [[ -f $theirs ]]; then
+    dump="$(yq eval '(.required // [] | .[] | "R\t" + (. | tostring)),
+      (.tools // [] | .[] | "U\t" + (. | tostring)),
+      (.settings // {} | to_entries | .[] | select((.value | tag) != "!!null") | "G\t" + .key + "\t" + (.value | tostring))' "$theirs" 2>/dev/null)" || dump=""
+    from="$(_tilde "$theirs")"
+  elif [[ -f $DOTFILES/config/dotfiles/config.yaml ]]; then
     old="$(cat "$DOTFILES/config/dotfiles/config.yaml")"
     from="config/dotfiles/config.yaml"
   elif command -v git >/dev/null 2>&1 &&
@@ -1220,7 +1212,7 @@ _config_migrate() {
     from="config.yaml from git (before $rev)"
   fi
 
-  local dump="" line kind a b required="" used="" settings=""
+  local line kind a b required="" used="" settings=""
   if [[ -n $old ]]; then
     dump="$(yq eval '(.packages // {} | to_entries | .[] | select(.value.enabled == true) |
         ((select(.value.locked == true) | "R\t" + .key), (select(.value.locked != true) | "U\t" + .key))),
@@ -1235,7 +1227,10 @@ _config_migrate() {
         _tool_exists "$a" && _tool_is_used_here "$a" || continue
         if [[ $kind == R ]]; then required+="$a"$'\n'; else used+="$a"$'\n'; fi
         ;;
-      G) settings+="  $a: $b"$'\n' ;;
+      G)
+        # Not log_file: that's the dotfiles script's own log.
+        [[ $a == log_file ]] || settings+="  $a: $b"$'\n'
+        ;;
     esac
   done <<<"$dump"
   settings="${settings%$'\n'}"
@@ -1252,12 +1247,12 @@ _config_migrate() {
     fi
   else
     mkdir -p "$CONFIG_DIR"
-    _config_template "$settings" >"$DOTFILES_CONFIG"
+    _config_template "$settings" >"$DOTYARD_CONFIG"
     if [[ -n $from ]]; then
       _config_write "$required" "$used" || return 0
       log success "wrote $shown/config.yml from $from ($counts)"
     else
-      log info "new machine: wrote $shown/config.yml (the tools installed here go in it); pick more with: dotfiles (or dotfiles link <tool>)"
+      log info "new machine: wrote $shown/config.yml (the tools installed here go in it); pick more with: dotyard (or dotyard link <tool>)"
     fi
   fi
   # This run uses the new lists (a dry run has no file to read them from).
@@ -1271,8 +1266,8 @@ _config_migrate() {
 }
 
 # ─── config.yml follows the machine (every run) ─────────────────────────
-# config.yml lists the tools installed here: one installed outside dotfiles
-# goes into tools:, one removed outside dotfiles comes off. INSTALLED_STATE
+# config.yml lists the tools installed here: one installed outside dotyard
+# goes into tools:, one removed outside dotyard comes off. INSTALLED_STATE
 # remembers what was installed at the end of the last run, so a tool added
 # to the file by hand (not installed yet: link installs it) isn't mistaken
 # for one that was removed. Names that aren't tools used here, and which
@@ -1296,10 +1291,10 @@ _installed_now() {
 }
 
 _config_sync() {
-  if [[ $MACHINE_LOADED != true || -z $DOTFILES_TOOLS || ! -f $DOTFILES_TOOLS ]]; then
+  if [[ $MACHINE_LOADED != true || -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
     return 0
   fi
-  if [[ ! -f $DOTFILES_CONFIG && $DRY_RUN != true ]]; then
+  if [[ ! -f $DOTYARD_CONFIG && $DRY_RUN != true ]]; then
     return 0
   fi
   SYNC_READY=true
@@ -1309,7 +1304,7 @@ _config_sync() {
     have_state=true
     before="$(<"$INSTALLED_STATE")"
   fi
-  # Listed but not installed: removed outside dotfiles when it was
+  # Listed but not installed: removed outside dotyard when it was
   # installed last time (or there's no last time yet); otherwise added by
   # hand, and kept for link to install.
   local list kept
@@ -1575,7 +1570,7 @@ _pm() {
       ;;
     remove:winget)  cmd=(winget uninstall -e --id "$package") ;;
     *)
-      log error "can't $action $package: no package manager for ${DOTFILES_OS:-this OS}"
+      log error "can't $action $package: no package manager for ${DOTYARD_OS:-this OS}"
       return 1
       ;;
   esac
@@ -1595,7 +1590,7 @@ _pm() {
       return 1
     fi
   # Linux package managers need root. $EUID is 0 when already root (VMs, containers).
-  elif [[ $DOTFILES_OS == linux && $EUID -ne 0 ]]; then
+  elif [[ $DOTYARD_OS == linux && $EUID -ne 0 ]]; then
     if ! command -v sudo >/dev/null 2>&1; then
       log error "can't $action $package: needs root, and sudo isn't installed"
       return 1
@@ -1671,14 +1666,14 @@ parse_args() {
             d) DRY_RUN=true ;;
             v) VERBOSE=true ;;
             *)
-              log error "unknown flag: -$char in $arg (see: dotfiles.sh help)"
+              log error "unknown flag: -$char in $arg (see: dotyard help)"
               exit 2
               ;;
           esac
         done
         ;;
       -*)
-        log error "unknown flag: $arg (see: dotfiles.sh help)"
+        log error "unknown flag: $arg (see: dotyard help)"
         exit 2
         ;;
       *) ARGS+=("$arg") ;;
@@ -1720,9 +1715,9 @@ cmd_help() {
     "") _help_main ;;
     add)
       cat <<'EOF'
-dotfiles add <tool...> [-d] [-v] [--force]
+dotyard add <tool...> [-d] [-v] [--force]
 
-Adopt an existing tool config from ~/.config/<tool> into dotfiles:
+Adopt an existing tool config from ~/.config/<tool> into the dotfiles repo:
   1. Copies ~/.config/<tool> into config/<tool> in the repo.
   2. Detects the package that installed the tool on this machine.
   3. Adds an entry into config/dotfiles/manifest.yml with the package
@@ -1735,15 +1730,15 @@ Adopt an existing tool config from ~/.config/<tool> into dotfiles:
   --force  overwrite existing repo config or manifest.yml entry
 
 Example:
-  dotfiles add starship
-  dotfiles add -dv nvim
+  dotyard add starship
+  dotyard add -dv nvim
 EOF
       ;;
     remove)
       cat <<'EOF'
-dotfiles remove <tool...> [-d] [-v] [--force]
+dotyard remove <tool...> [-d] [-v] [--force]
 
-Reverse dotfiles add without removing the installed package:
+Reverse dotyard add without removing the installed package:
   1. Removes the repo symlink at ~/.config/<tool>.
   2. Restores ~/.config/<tool>.bak when it exists.
   3. Removes the tool from config.yml and manifest.yml.
@@ -1757,12 +1752,12 @@ missing backup stops the removal so the old config is not lost.
   --force  remove the link and repo copy even when no .bak exists
 
 Example:
-  dotfiles remove foot
+  dotyard remove foot
 EOF
       ;;
     link)
       cat <<'EOF'
-dotfiles link [tool...] [--required] [-d] [-v] [--force]
+dotyard link [tool...] [--required] [-d] [-v] [--force]
 
 Install tools and link their configs: install the package if it's missing
 (neither its command nor the package manager finds it), link every config,
@@ -1772,7 +1767,7 @@ required: instead (unlink and the interactive screen keep those).
 
 Order: priority: high first, then the required tools, then the rest.
 A tool with nothing to install here (~ in manifest.yml, or no package:) is
-still linked, and dotfiles checks that its command is there. A tool that
+still linked, and dotyard checks that its command is there. A tool that
 isn't used on this platform is skipped. Repos under clone: are cloned once
 the links are in place, only when missing (an existing clone is never
 touched). Then config/dotfiles/hooks/<tool>.sh runs, if there is one.
@@ -1796,7 +1791,7 @@ System files (a dest outside $HOME, e.g. omarchy, limine) get a
 root-owned copy instead of a symlink. When one is missing or differs from
 the repo, linking asks for your sudo password first; refused = nothing
 changes. All in place = no password. A copy that differs from the repo is
-replaced after you say y (the old one is kept in /var/lib/dotfiles/backup).
+replaced after you say y (the old one is kept in /var/lib/dotyard/backup).
 
 A file with op:// references (e.g. ~/.ssh/config) is filled in from
 1Password, only again when its source in the repo changed; --force fills
@@ -1815,21 +1810,21 @@ the end.
   --required  add the named tools to required: in config.yml
 
 Examples:
-  dotfiles link -dv nvim fd
-  dotfiles link --required git
+  dotyard link -dv nvim fd
+  dotyard link --required git
 EOF
       ;;
     unlink)
       cat <<'EOF'
-dotfiles unlink [tool...] [-d] [-v] [--force]
+dotyard unlink [tool...] [-d] [-v] [--force]
 
 Remove tools: the package, then its clones (only real clones of the repo
 manifest.yml names), then the config links (backups are put back), then
 the tool comes off config.yml. Doesn't ask before removing the package.
 Hook steps aren't undone.
 
-  dotfiles unlink             interactive: pick from the tools in config.yml
-  dotfiles unlink cowsay      that tool
+  dotyard unlink             interactive: pick from the tools in config.yml
+  dotyard unlink cowsay      that tool
 
 Removes the package only (pacman -R, apt remove, ...), never its
 dependencies. If removing fails, the tool stays linked and in config.yml.
@@ -1843,12 +1838,12 @@ it and takes it off required:.
   --force  also remove required tools
 
 Example:
-  dotfiles unlink -dv cowsay
+  dotyard unlink -dv cowsay
 EOF
       ;;
     interactive)
       cat <<'EOF'
-dotfiles [-d] [-v] [--force]
+dotyard [-d] [-v] [--force]
 
 Interactive setup, four steps:
   1. every tool used on this platform, the ones in config.yml switched on.
@@ -1875,16 +1870,16 @@ EOF
       ;;
     wipe)
       cat <<'EOF'
-dotfiles wipe [-d] [-v]
+dotyard wipe [-d] [-v]
 
-Undo everything dotfiles set up on this machine, to test it again from
+Undo everything dotyard set up on this machine, to test it again from
 scratch:
   - every tool used here: remove its clones, its links and system copies
     (backups are put back), and for the tools in config.yml its package
     (not the required ones)
-  - then dotfiles' own link (~/.local/bin/dotfiles)
+  - then dotyard's own link (~/.local/bin/dotyard)
 
-Kept: required packages, config.yml (so "dotfiles.sh link" sets up the
+Kept: required packages, config.yml (so "dotyard link" sets up the
 same tools again), and everything the repo tracks: no tracked file is
 changed or removed (a gitignored clone inside it is removed with its
 tool). The log stays too. Hook steps aren't undone. A package others
@@ -1898,12 +1893,12 @@ when a tool has system files.
   -v  show every step
 
 Example:
-  dotfiles wipe -d
+  dotyard wipe -d
 EOF
       ;;
     update)
       cat <<'EOF'
-dotfiles update [-d] [-v] [--force]
+dotyard update [-d] [-v] [--force]
 
 Brings this machine up to date with the latest changes in the dotfiles
 repo. When the update brings a new release, it ends with the
@@ -1914,38 +1909,38 @@ version change and what's new in it.
   --force  run the hooks with --force
 
 Examples:
-  dotfiles update
-  dotfiles update -d
+  dotyard update
+  dotyard update -d
 EOF
       ;;
     status)
       cat <<'EOF'
-dotfiles status [tool] [-v]
+dotyard status [tool] [-v]
 
-  dotfiles status          every tool used here: CONFIG (required, tools
+  dotyard status          every tool used here: CONFIG (required, tools
                            or - for not in config.yml), INSTALLED, LINKED
-  dotfiles status nvim   one tool: package, command, where it's installed,
+  dotyard status nvim   one tool: package, command, where it's installed,
                            version, its hook, and each link (source,
                            symlink, problem)
 
 Changes nothing.
 
 Example:
-  dotfiles status nvim
+  dotyard status nvim
 EOF
       ;;
     doctor)
       cat <<'EOF'
-dotfiles doctor [tool] [-d] [-v]
+dotyard doctor [tool] [-d] [-v]
 
-Check that everything dotfiles needs is in place, and fix what it can:
+Check that everything dotyard needs is in place, and fix what it can:
   OS and package manager, git, yq (installs either when missing; on
   Debian/Ubuntu yq comes from its GitHub release, checksum-verified),
-  manifest.yml and config.yml, the dotfiles command link, PATH, and every
+  manifest.yml and config.yml, the dotyard command link, PATH, and every
   tool in manifest.yml (platform names, link sources, hooks).
 
-  dotfiles doctor          everything above
-  dotfiles doctor nvim     one tool: OS, yq and manifest.yml (git too when
+  dotyard doctor          everything above
+  dotyard doctor nvim     one tool: OS, yq and manifest.yml (git too when
                            it clones a repo), then its manifest.yml
                            problems, package and command here, its hook,
                            and each link (source there, linked or not)
@@ -1956,13 +1951,13 @@ Exit code 1 when a check fails.
   -v  show what every tool resolves to on this machine
 
 Example:
-  dotfiles doctor -dv
-  dotfiles doctor nvim
+  dotyard doctor -dv
+  dotyard doctor nvim
 EOF
       ;;
     list)
       cat <<'EOF'
-dotfiles list aliases|functions|tools
+dotyard list aliases|functions|tools
 
 Names only, one per line, so it pipes into fzf or grep:
   aliases     every alias in config/shell/aliases, sorted, each once
@@ -1973,20 +1968,20 @@ Names only, one per line, so it pipes into fzf or grep:
 Changes nothing. aliases and functions work without yq.
 
 Examples:
-  dotfiles list aliases | fzf
-  dotfiles list tools | grep -c .
+  dotyard list aliases | fzf
+  dotyard list tools | grep -c .
 EOF
       ;;
     help)
       cat <<'EOF'
-dotfiles help [command]
+dotyard help [command]
 
 Show the overview, or help for one command:
   link, unlink, interactive, update, wipe, status, doctor, list, help
 EOF
       ;;
     *)
-      log error "no help for unknown command: $topic (see: dotfiles help)"
+      log error "no help for unknown command: $topic (see: dotyard help)"
       exit 2
       ;;
   esac
@@ -1996,8 +1991,8 @@ _help_main() {
   cat <<EOF
 Install, link and manage the tools in this repo.
 
-Usage: dotfiles [command] [tool...] [flags]
-       dotfiles                 interactive setup (help interactive)
+Usage: dotyard [command] [tool...] [flags]
+       dotyard                  interactive setup (help interactive)
 
 Commands:
   add <tool...>         adopt a ~/.config/<tool> folder into the repo
@@ -2005,9 +2000,9 @@ Commands:
   link [tool...]        install tools and link their configs (no tool = config.yml)
   unlink [tool...]      remove tools and their links (no tool = pick from a list)
   update                pull the repo, run the hooks, show what changed
-  wipe                  undo everything dotfiles set up here (for re-testing)
+  wipe                  undo everything dotyard set up here (for re-testing)
   status [tool]         what's installed and linked
-  doctor [tool]         check (and fix) what dotfiles needs
+  doctor [tool]         check (and fix) what dotyard needs
   list <type>           names only: aliases, functions or tools
   help [command]        this overview, or help for one command
 
@@ -2018,22 +2013,22 @@ Flags (work anywhere on the line):
                         unlink: also required tools
   --required            link: add the tools to required: in config.yml
   --no-color            the banner without colour (interactive, update)
-  --version             print "dotfiles <version>" and stop: the latest git
+  --version             print "dotyard <version>" and stop: the latest git
                         tag (e.g. v2.1.7); before the clone, the newest tag
                         on GitHub; offline, "unknown"
   Short flags combine: -dv
 
-The interactive setup and update start with a "dotfiles" banner on a
+The interactive setup and update start with a "dotyard" banner on a
 terminal at least 84 columns wide, fading through the terminal's ANSI
-colours. help, status and doctor start with "dotfiles <version>".
+colours. help, status and doctor start with "dotyard <version>".
 
 Files:
-  tools:   ${DOTFILES_TOOLS:-<not found>}
+  tools:   ${DOTYARD_TOOLS:-<not found>}
   hooks:   ${HOOKS_DIR:-<not found>}
-  config:  ${DOTFILES_CONFIG:-<not found>}  (this machine)
+  config:  ${DOTYARD_CONFIG:-<not found>}  (this machine)
   log:     ${LOG_FILE:-<not available>}
 
-More: dotfiles help <command>
+More: dotyard help <command>
 EOF
 }
 
@@ -2059,7 +2054,7 @@ _version() {
 
 # One line with the version, for help, status and doctor.
 _title() {
-  printf 'dotfiles %s\n\n' "$(_version)"
+  printf 'dotyard %s\n\n' "$(_version)"
 }
 
 # ─── what changed (the end of update) ───────────────────────────────────
@@ -2113,16 +2108,16 @@ ui() {
 # Commands that read the tools need manifest.yml and yq. config.yml may
 # be missing (a new machine): it's written by the first link.
 _require_config() {
-  if [[ -z $DOTFILES_TOOLS || ! -f $DOTFILES_TOOLS ]]; then
-    log error "manifest.yml not found${DOTFILES_TOOLS:+ at $DOTFILES_TOOLS}; run: dotfiles.sh doctor"
+  if [[ -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
+    log error "manifest.yml not found${DOTYARD_TOOLS:+ at $DOTYARD_TOOLS}; run: dotyard doctor"
     exit 1
   fi
   if ! command -v yq >/dev/null 2>&1; then
-    log error "yq is not installed; run: dotfiles.sh doctor"
+    log error "yq is not installed; run: dotyard doctor"
     exit 1
   fi
   if [[ $CFG_LOADED != true ]]; then
-    log error "manifest.yml can't be read; run: dotfiles.sh doctor"
+    log error "manifest.yml can't be read; run: dotyard doctor"
     exit 1
   fi
 }
@@ -2260,9 +2255,9 @@ _copy_state() {
 _link_state_text() {
   case "$1" in
     copied)        echo "copied (root-owned)" ;;
-    differs)       echo "differs from the repo; dotfiles link copies it again" ;;
+    differs)       echo "differs from the repo; dotyard link copies it again" ;;
     injected)      echo "filled in from 1Password" ;;
-    symlink)       echo "still a symlink; dotfiles link fills it in from 1Password" ;;
+    symlink)       echo "still a symlink; dotyard link fills it in from 1Password" ;;
     linked)        echo "linked" ;;
     linked-parent) echo "linked (through a linked parent folder)" ;;
     elsewhere)     echo "links somewhere else: $(readlink "$2")" ;;
@@ -2398,10 +2393,10 @@ _status_all() {
   done < <(manifest_tools)
   if [[ $unused -gt 0 ]]; then
     out ""
-    out "Not used on ${PLATFORM:-this platform}: $unused tools (dotfiles status <tool> shows one)"
+    out "Not used on ${PLATFORM:-this platform}: $unused tools (dotyard status <tool> shows one)"
   fi
-  if [[ ! -f $DOTFILES_CONFIG ]]; then
-    out "No config.yml yet: dotfiles link <tool> (or dotfiles) writes $(_tilde "$DOTFILES_CONFIG")"
+  if [[ ! -f $DOTYARD_CONFIG ]]; then
+    out "No config.yml yet: dotyard link <tool> (or dotyard) writes $(_tilde "$DOTYARD_CONFIG")"
   fi
 }
 
@@ -2428,7 +2423,7 @@ _status_tool() {
   case "$(_tool_listed_as "$tool")" in
     required) out "  config:     required (config.yml)" ;;
     tools)    out "  config:     tools (config.yml)" ;;
-    *)        out "  config:     not in config.yml (dotfiles link $tool adds it)" ;;
+    *)        out "  config:     not in config.yml (dotyard link $tool adds it)" ;;
   esac
   if [[ -n $package ]]; then
     out "  package:    $package (${PKG_MANAGER:-no package manager})"
@@ -2484,7 +2479,7 @@ _status_tool() {
 # nothing. Errors go to stderr.
 
 _list_usage() {
-  echo "usage: dotfiles list aliases|functions|tools" >&2
+  echo "usage: dotyard list aliases|functions|tools" >&2
 }
 
 # Every alias name in config/shell/aliases, sorted, each once. The file is
@@ -2699,7 +2694,7 @@ _pick_tools() {
     if [[ ${#TOOLS[@]} -eq 0 && $cmd == update ]]; then
       log info "update: no tools in config.yml yet; no hooks to run"
     elif [[ ${#TOOLS[@]} -eq 0 ]]; then
-      log info "$cmd: no tools in config.yml yet; name one: dotfiles.sh $cmd <tool> (or run dotfiles to pick)"
+      log info "$cmd: no tools in config.yml yet; name one: dotyard $cmd <tool> (or run dotyard to pick)"
     fi
   fi
   log debug "$cmd: tools: ${TOOLS[*]:-<none>}"
@@ -2746,7 +2741,7 @@ _link_one() {
 }
 
 # Run a command as root: directly when already root (a container), else
-# through sudo (dotfiles was started with sudo, so it doesn't ask again).
+# through sudo (dotyard was started with sudo, so it doesn't ask again).
 _root_cmd() {
   if [[ $EUID -eq 0 ]]; then
     run_cmd "$@"
@@ -2757,7 +2752,7 @@ _root_cmd() {
 
 # Where a system file that was in the way is kept, so unlink can put it
 # back. Not next to it: a .bak in a hooks folder would still be run.
-SYSTEM_BACKUP_DIR="/var/lib/dotfiles/backup"
+SYSTEM_BACKUP_DIR="/var/lib/dotyard/backup"
 
 # For a copied systemd unit: reload systemd when the file was just copied
 # ($4 = copied), and enable the unit when it has [Install] and isn't
@@ -2901,7 +2896,7 @@ _uncopy_path() {
 # The trade-off: until shutdown (or opsignout), anything running as you can
 # use your vaults without the password.
 #
-# sshkeys, sshregister, sshauthorize and dotfiles.sh sign in through this,
+# sshkeys, sshregister, sshauthorize and dotyard sign in through this,
 # so after a reboot the first one to need 1Password asks, once.
 #
 # Usage:
@@ -3040,7 +3035,7 @@ _inject_path() {
 
   _op_signin || true
   mkdir -p "$(dirname "$dest_path")"
-  tmp="$(mktemp "$(dirname "$dest_path")/.dotfiles-inject.XXXXXX")"
+  tmp="$(mktemp "$(dirname "$dest_path")/.dotyard-inject.XXXXXX")"
   log info "running: op inject -i ${src_path#"$DOTFILES"/} -o $shown"
   if ! err="$(op inject -f -i "$src_path" -o "$tmp" 2>&1 >/dev/null)"; then
     rm -f "$tmp"
@@ -3066,7 +3061,7 @@ _inject_path() {
     printf '%s\n' "$first" \
       "# Source: $(_tilde "$src_path") (op:// references filled in by op inject)" \
       "# Source-SHA256: $src_hash" \
-      "# Edit the source, then run: dotfiles link $tool" \
+      "# Edit the source, then run: dotyard link $tool" \
       "# Generated: $(_timestamp)"
     cat "$tmp"
   } >"$tmp.full"
@@ -3110,7 +3105,7 @@ _tighten_private_parent() {
 }
 
 # Link a full source path to a dest under $HOME, with all the conflict
-# handling (plan Section 10). Also used for dotfiles.sh's own links.
+# handling (plan Section 10). Also used for dotyard's own links.
 _link_path() {
   local tool="$1" src_path="$2" dest="$3"
   local dest_path state shown target
@@ -3244,7 +3239,7 @@ _clone_one() {
     log warn "$tool: $shown is inside the repo but not gitignored; add it to .gitignore"
   fi
   if ! command -v git >/dev/null 2>&1; then
-    log error "$tool: git is needed to clone $repo; run: dotfiles doctor"
+    log error "$tool: git is needed to clone $repo; run: dotyard doctor"
     return 1
   fi
   CHANGED=true
@@ -3402,8 +3397,8 @@ _link_configs() {
 
 # ─── hooks: config/dotfiles/hooks/<tool>.sh ─────────────────────────────
 # Runs, when it exists, after the tool's package and links (link, update,
-# interactive). Gets --dry-run, --verbose and --force as given to dotfiles,
-# and DOTFILES, DOTFILES_OS, DOTFILES_PLATFORM, DOTFILES_TOOL,
+# interactive). Gets --dry-run, --verbose and --force as given to dotyard,
+# and DOTFILES, DOTYARD_OS, DOTFILES_PLATFORM, DOTFILES_TOOL,
 # DOTFILES_COMMAND (link, update or interactive) and PKG_MANAGER in its
 # environment. Its output shows as it runs (and goes to
 # the log; the interactive screen shows it with -v only). A line
@@ -3493,7 +3488,7 @@ _next_steps() {
 #                            render into a temp folder and say what would change
 #   theme-set --no-reload <theme>
 #                            don't signal running programs (tmux, terminals)
-#   theme-set --quiet <theme>   errors only (dotfiles.sh calls it like this)
+#   theme-set --quiet <theme>   errors only (dotyard calls it like this)
 #   theme-set --help
 #
 # Bash 3.2 (macOS /bin/bash) and POSIX awk (BSD, mawk, busybox, gawk): no
@@ -4066,7 +4061,7 @@ apply_theme() {
   # The same hook Omarchy runs after a theme change (starship, bat, tmux,
   # the local VS Code themes). DOTFILES_THEME_SET=1: everything is rendered,
   # no --extras run needed. DOTFILES_PLATFORM=mac: vscode.sh looks for the
-  # app's own CLI too, as it does under dotfiles.sh.
+  # app's own CLI too, as it does under dotyard.
   if [ "$(uname -s)" = Darwin ]; then
     DOTFILES_PLATFORM="${DOTFILES_PLATFORM:-mac}"
     export DOTFILES_PLATFORM
@@ -4231,7 +4226,7 @@ _render_theme() {
   local stamp tpl tools
   tools="$(theme_set --tools)"
   stamp="$( { echo "$theme"; echo "$tools"; cat "$colors"; declare -f theme_set; cat "$DOTFILES/config/theme/tools"; for tpl in "$DOTFILES/config/theme/templates"/*.tpl; do [[ -f $tpl ]] && cat "$tpl"; done; } | _sha256)"
-  if [[ -f $THEME_STATE_DIR/.dotfiles-stamp && $(<"$THEME_STATE_DIR/.dotfiles-stamp") == "$stamp" ]]; then
+  if [[ -f $THEME_STATE_DIR/.dotyard-stamp && $(<"$THEME_STATE_DIR/.dotyard-stamp") == "$stamp" ]]; then
     log debug "theme: $theme already rendered"
     return 0
   fi
@@ -4244,7 +4239,7 @@ _render_theme() {
     log warn "theme: theme-set $theme failed"
     return 0
   fi
-  printf '%s\n' "$stamp" >"$THEME_STATE_DIR/.dotfiles-stamp"
+  printf '%s\n' "$stamp" >"$THEME_STATE_DIR/.dotyard-stamp"
   THEME_CHANGED=true
   log success "theme: rendered $(grep -c '^render' <<<"$tools") templates for $theme"
 }
@@ -4255,7 +4250,7 @@ _render_theme() {
 cmd_link() {
   _require_config
   if [[ $REQUIRED_FLAG == true && $# -eq 0 ]]; then
-    log error "link --required needs the tools to add, e.g. dotfiles link --required git"
+    log error "link --required needs the tools to add, e.g. dotyard link --required git"
     exit 2
   fi
   # settings.shell (set by hand, or a config.yml from another machine):
@@ -4373,7 +4368,7 @@ _detect_tool_package() {
 cmd_add() {
   _require_config
   if [[ $# -eq 0 ]]; then
-    log error "add needs a tool name, e.g. dotfiles add starship"
+    log error "add needs a tool name, e.g. dotyard add starship"
     exit 2
   fi
 
@@ -4467,8 +4462,8 @@ cmd_add() {
       else
         yq_entry=".tools.\"$tool\" = {\"links\": {\"$tool\": \"\$HOME/.config/$tool\"}}"
       fi
-      yq eval -i "$yq_entry" "$DOTFILES_TOOLS"
-      yq eval -i '.tools |= sort_keys(.)' "$DOTFILES_TOOLS"
+      yq eval -i "$yq_entry" "$DOTYARD_TOOLS"
+      yq eval -i '.tools |= sort_keys(.)' "$DOTYARD_TOOLS"
       log success "$tool: added to manifest.yml"
     fi
 
@@ -4517,7 +4512,7 @@ cmd_add() {
 cmd_remove() {
   _require_config
   if [[ $# -eq 0 ]]; then
-    log error "remove needs a tool name, e.g. dotfiles remove foot"
+    log error "remove needs a tool name, e.g. dotyard remove foot"
     exit 2
   fi
 
@@ -4602,7 +4597,7 @@ cmd_remove() {
     fi
 
     if [[ -n $has_tool && $has_tool != "null" && $has_tool != '""' ]]; then
-      yq eval -i "del(.tools.\"$tool\")" "$DOTFILES_TOOLS"
+      yq eval -i "del(.tools.\"$tool\")" "$DOTYARD_TOOLS"
       log success "$tool: removed from manifest.yml"
     fi
     if ! _config_set "$tool" none; then
@@ -4638,7 +4633,7 @@ _unlink_one() {
     injected | symlink)
       run_cmd rm "$dest_path"
       if [[ $DRY_RUN != true ]]; then
-        log success "$tool: removed $shown (dotfiles link fills it in again)"
+        log success "$tool: removed $shown (dotyard link fills it in again)"
       fi
       ;;
     linked)
@@ -4866,7 +4861,7 @@ _remove_package() {
 _unlink_tool() {
   local tool="$1"
   if _tool_is_required "$tool" && [[ $FORCE != true ]]; then
-    log error "$tool: required on this machine (config.yml); kept it. dotfiles unlink --force $tool removes it"
+    log error "$tool: required on this machine (config.yml); kept it. dotyard unlink --force $tool removes it"
     return 1
   fi
   if ! _remove_package "$tool"; then
@@ -4892,7 +4887,7 @@ ANSWER=""
 # Interactive mode reads answers from the terminal.
 _require_tty() {
   if ! { true </dev/tty; } 2>/dev/null; then
-    log error "interactive mode needs a terminal; name tools instead, e.g. dotfiles link nvim"
+    log error "interactive mode needs a terminal; name tools instead, e.g. dotyard link nvim"
     exit 1
   fi
 }
@@ -5066,7 +5061,7 @@ _screen_tools() {
       if [[ $'\n'$chosen$'\n' == *$'\n'"${rows[i]}"$'\n'* ]]; then
         selected[i]=true
       elif [[ ${required[i]} == true ]]; then
-        ui "  ${names[i]} is required here; dotfiles unlink --force ${names[i]} removes it."
+        ui "  ${names[i]} is required here; dotyard unlink --force ${names[i]} removes it."
         selected[i]=true
       else
         selected[i]=false
@@ -5095,7 +5090,7 @@ _screen_tools() {
     elif _parse_picks "$ANSWER" "${#names[@]}"; then
       for n in "${PICKS[@]}"; do
         if [[ ${required[n - 1]} == true ]]; then
-          ui "  ${names[n - 1]} is required here; dotfiles unlink --force ${names[n - 1]} removes it."
+          ui "  ${names[n - 1]} is required here; dotyard unlink --force ${names[n - 1]} removes it."
         elif [[ ${selected[n - 1]} == true ]]; then
           selected[n - 1]=false
         else
@@ -5134,7 +5129,7 @@ _screen_tools() {
         if [[ $'\n'$req_chosen$'\n' == *$'\n'"${names[i]}"$'\n'* ]]; then
           required[i]=true
         elif [[ ${was_required[i]} == true ]]; then
-          ui "  ${names[i]} is already required; dotfiles unlink --force ${names[i]} takes it off."
+          ui "  ${names[i]} is already required; dotyard unlink --force ${names[i]} takes it off."
         else
           required[i]=false
         fi
@@ -5158,7 +5153,7 @@ _screen_tools() {
         for n in "${PICKS[@]}"; do
           i="${picked[n - 1]}"
           if [[ ${was_required[i]} == true ]]; then
-            ui "  ${names[i]} is already required; dotfiles unlink --force ${names[i]} takes it off."
+            ui "  ${names[i]} is already required; dotyard unlink --force ${names[i]} takes it off."
           elif [[ ${required[i]} == true ]]; then
             required[i]=false
           else
@@ -5344,7 +5339,7 @@ _screen_tools() {
   fi
 }
 
-# dotfiles with no command.
+# dotyard with no command.
 _interactive_link() {
   _require_config
   local tool
@@ -5365,7 +5360,7 @@ _interactive_link() {
   fi
 }
 
-# dotfiles unlink with no tool: pick from the tools in config.yml (not the
+# dotyard unlink with no tool: pick from the tools in config.yml (not the
 # required ones).
 _interactive_unlink() {
   _require_config
@@ -5451,7 +5446,7 @@ _interactive_unlink() {
   fi
 }
 
-# ─── wipe: undo everything dotfiles set up on this machine ──────────────
+# ─── wipe: undo everything dotyard set up on this machine ──────────────
 
 # true = unlink leaves config.yml as it is (wipe).
 KEEP_CONFIG=false
@@ -5472,16 +5467,16 @@ _wipe_preview() {
     fi
   done < <(manifest_tools)
   ui ""
-  ui "Wipe: undo everything dotfiles set up on this machine"
+  ui "Wipe: undo everything dotyard set up on this machine"
   ui "  unlink:  all $count tools used on ${PLATFORM:-this platform} (links and system copies; backups go back)"
   ui "  remove:  packages of the tools in config.yml: ${WIPE_REMOVE:-none}"
   ui "  keep:    required packages: ${keep:-none}"
-  ui "  remove:  dotfiles' own link: ~/.local/bin/dotfiles"
-  ui "  keep:    $(_tilde "$DOTFILES_CONFIG"), everything in the repo, the log"
+  ui "  remove:  dotyard's own link: ~/.local/bin/dotyard"
+  ui "  keep:    $(_tilde "$DOTYARD_CONFIG"), everything in the repo, the log"
   ui ""
 }
 
-# Last step: dotfiles' own link. Nothing in the repo is touched, and
+# Last step: dotyard's own link. Nothing in the repo is touched, and
 # config.yml stays (link sets up the same tools again).
 _wipe_self() {
   local src dest
@@ -5489,7 +5484,7 @@ _wipe_self() {
     if [[ $(_link_state "$src" "$HOME/$dest") == linked ]]; then
       run_cmd rm "$HOME/$dest"
       if [[ $DRY_RUN != true ]]; then
-        log success "dotfiles: removed ~/$dest"
+        log success "dotyard: removed ~/$dest"
       fi
     fi
   done < <(_self_links)
@@ -5530,7 +5525,7 @@ cmd_wipe() {
   KEEP_CONFIG=true
   for tool in ${tools[@]+"${tools[@]}"}; do
     CHANGED=false
-    # Packages only for the tools in config.yml (dotfiles didn't install
+    # Packages only for the tools in config.yml (dotyard didn't install
     # the others), and never the required ones. Keep going when a package
     # can't be removed (pacman refuses packages others depend on): the
     # links still come out.
@@ -5556,7 +5551,7 @@ cmd_wipe() {
   if [[ $DRY_RUN == true ]]; then
     out "wipe: dry run, nothing changed"
   else
-    out "wipe: done. Set up again with: $DOTFILES/dotfiles.sh link"
+    out "wipe: done. Set up again with: $SCRIPT_DIR/dotyard link"
   fi
 }
 
@@ -5611,11 +5606,11 @@ _update_pull() {
 # Pull the repo's latest changes, run the hooks of the tools in config.yml
 # (DOTFILES_COMMAND=update: hooks that install from GitHub releases look
 # for a newer one), then show what changed when the pull reached a new
-# release. No installing and no relinking: that's dotfiles link. Linked
+# release. No installing and no relinking: that's dotyard link. Linked
 # configs follow the pull on their own (they point into the repo).
 cmd_update() {
   if ! command -v git >/dev/null 2>&1; then
-    log error "git isn't installed; run: dotfiles.sh doctor"
+    log error "git isn't installed; run: dotyard doctor"
     exit 1
   fi
   if [[ -z $DOTFILES ]] || ! git -C "$DOTFILES" rev-parse --git-dir >/dev/null 2>&1; then
@@ -5668,20 +5663,20 @@ _update_summary() {
 
 # ─── first run (plan Section 2) ─────────────────────────────────────────
 
-# The link dotfiles.sh always makes for itself: the command. (Its config
-# folder, ~/.config/dotfiles, used to be a link too; it's a real folder
-# since #51, holding this machine's config.yml.)
+# The link dotyard always makes for itself: the command. The dotfiles
+# command (~/.local/bin/dotfiles) belongs to the dotfiles repo's own script
+# and is left alone.
 _self_links() {
-  printf '%s\t%s\n' "$DOTFILES/dotfiles.sh" ".local/bin/dotfiles"
+  printf '%s\t%s\n' "$SCRIPT_DIR/dotyard" ".local/bin/dotyard"
 }
 
 # Git signs commits through 1Password's op-ssh-sign, whose path differs per
-# OS, and git's own config can't choose by OS. So dotfiles writes the path
+# OS, and git's own config can't choose by OS. So dotyard writes the path
 # for this machine into config/git/local.gitconfig (included by gitconfig,
 # gitignored), and rewrites it when it's missing or wrong.
 _op_ssh_sign_path() {
   local helper=""
-  case "$DOTFILES_OS" in
+  case "$DOTYARD_OS" in
     linux)   helper="/opt/1Password/op-ssh-sign" ;;
     macos)   helper="/Applications/1Password.app/Contents/MacOS/op-ssh-sign" ;;
     windows) helper="${LOCALAPPDATA:-$HOME/AppData/Local}/1Password/app/8/op-ssh-sign.exe" ;;
@@ -5696,7 +5691,7 @@ _op_ssh_sign_path() {
 # on and the sshkeys function fills from 1Password. True when that's how
 # this machine signs.
 _signs_through_agent() {
-  [[ $DOTFILES_OS == linux && -z $(_op_ssh_sign_path) ]] &&
+  [[ $DOTYARD_OS == linux && -z $(_op_ssh_sign_path) ]] &&
     command -v systemctl >/dev/null 2>&1 &&
     systemctl --user cat ssh-agent.socket >/dev/null 2>&1
 }
@@ -5707,7 +5702,7 @@ _setup_git_signing() {
   local helper want how file="$DOTFILES/config/git/local.gitconfig"
   helper="$(_op_ssh_sign_path)"
   if [[ -n $helper ]]; then
-    how="op-ssh-sign for $DOTFILES_OS"
+    how="op-ssh-sign for $DOTYARD_OS"
     want="$(printf '%s\n' \
       "# GENERATED FILE: do not edit. dotfiles writes this for this machine's OS." \
       "# 1Password's ssh signing helper; its path differs per OS." \
@@ -5741,7 +5736,7 @@ _setup_git_signing() {
 _setup_self_links() {
   local src dest ok=true
   while IFS=$'\t' read -r src dest; do
-    if ! _link_path dotfiles "$src" "$dest"; then
+    if ! _link_path dotyard "$src" "$dest"; then
       ok=false
     fi
   done < <(_self_links)
@@ -5770,7 +5765,7 @@ _path_check() {
     bash) file="~/.bashrc" ;;
     *) file="your shell's startup file" ;;
   esac
-  log warn "$shown isn't on PATH, so the 'dotfiles' command won't be found. Add this line to $file, then open a new terminal:"
+  log warn "$shown isn't on PATH, so the 'dotyard' command won't be found. Add this line to $file, then open a new terminal:"
   ui "  export PATH=\"\$HOME/${shown#\~/}:\$PATH\""
 }
 
@@ -5836,15 +5831,15 @@ _bootstrap() {
 # the requested command runs as usual (interactive install by default).
 _first_run_setup() {
   unset DOTFILES_FIRST_RUN
-  log info "first run: setting up dotfiles.sh"
+  log info "first run: setting up dotyard"
   _doctor_yq
   if [[ $YQ_OK != true ]]; then
-    log error "first run: yq is needed to read manifest.yml; fix the yq problem above, then run: $DOTFILES/dotfiles.sh"
+    log error "first run: yq is needed to read manifest.yml; fix the yq problem above, then run: $SCRIPT_DIR/dotyard"
     exit 1
   fi
   load_settings
   if ! _setup_self_links; then
-    log warn "first run: the dotfiles command link isn't in place (see above); dotfiles.sh still works from $DOTFILES/dotfiles.sh"
+    log warn "first run: the dotyard command link isn't in place (see above); dotyard still works from $SCRIPT_DIR/dotyard"
   fi
   _setup_git_signing || true
   _path_check
@@ -5895,13 +5890,13 @@ _doctor_self_links() {
 #
 # Usage:
 #   sshkeys          turn the agent on if needed, load the keys that aren't
-#                    loaded yet (dotfiles link ssh runs this)
+#                    loaded yet (dotyard link ssh runs this)
 #   sshkeys --auto   for shell startup (zshrc, bashrc): only on a terminal,
 #                    only when the agent is empty, and asks once per boot
 #                    (cancel it and new shells won't ask again; run
 #                    sshkeys by hand)
 #   sshkeys --check  change nothing, ask nothing: one line saying how the
-#                    agent is (dotfiles doctor uses it). Exit 0 = fine,
+#                    agent is (dotyard doctor uses it). Exit 0 = fine,
 #                    1 = agent off, 2 = no keys, 3 = no git signing key
 #
 # Does nothing when 1Password's own agent is running (desktop app).
@@ -6019,10 +6014,10 @@ sshkeys() {
 # doctor: the ssh-agent on Linux without the 1Password app (no desktop),
 # as the sshkeys function sees it (sshkeys --check: changes nothing, asks
 # nothing). Off is a failure; no keys loaded is a warning, since they're
-# loaded after a reboot by the first new shell, sshkeys or dotfiles link ssh.
+# loaded after a reboot by the first new shell, sshkeys or dotyard link ssh.
 _doctor_ssh() {
   if ! _signs_through_agent; then
-    log debug "ssh-agent: 1Password's (or nothing to check on $DOTFILES_OS)"
+    log debug "ssh-agent: 1Password's (or nothing to check on $DOTYARD_OS)"
     return 0
   fi
   local out code=0
@@ -6030,8 +6025,8 @@ _doctor_ssh() {
   out="$(set +eEu +o pipefail; trap - ERR; sshkeys --check 2>&1)" || code=$?
   case $code in
     0) _check_ok "ssh-agent: $out" ;;
-    1) _check_fail "ssh-agent: $out (or: dotfiles link ssh)" ;;
-    *) log warn "ssh-agent: $out (or: dotfiles link ssh)" ;;
+    1) _check_fail "ssh-agent: $out (or: dotyard link ssh)" ;;
+    *) log warn "ssh-agent: $out (or: dotyard link ssh)" ;;
   esac
 }
 
@@ -6046,19 +6041,19 @@ _check_ok()   { log success "$1"; }
 _check_fail() { log error "$1"; DOCTOR_FAILED=$((DOCTOR_FAILED + 1)); }
 
 _doctor_os() {
-  case "$DOTFILES_OS" in
+  case "$DOTYARD_OS" in
     "")
       _check_fail "OS: not supported ($(uname -s))"
       ;;
     linux)
       if [[ -n $DISTRO_ID ]]; then
-        _check_ok "OS: linux, $DOTFILES_DISTRO (package manager: $PKG_MANAGER)"
+        _check_ok "OS: linux, $DOTYARD_DISTRO (package manager: $PKG_MANAGER)"
       else
-        _check_fail "OS: linux, but this distro isn't supported ($DOTFILES_DISTRO)"
+        _check_fail "OS: linux, but this distro isn't supported ($DOTYARD_DISTRO)"
       fi
       ;;
     *)
-      _check_ok "OS: $DOTFILES_OS"
+      _check_ok "OS: $DOTYARD_OS"
       ;;
   esac
 }
@@ -6218,8 +6213,8 @@ _doctor_config() {
     _check_fail "manifest.yml: DOTFILES isn't set, and there's no dotfiles repo behind ~/.local/bin/dotfiles or at $(_tilde "$SUGGESTED_DOTFILES_DIR")"
     return 0
   fi
-  if [[ ! -f $DOTFILES_TOOLS ]]; then
-    _check_fail "manifest.yml: not found at $DOTFILES_TOOLS"
+  if [[ ! -f $DOTYARD_TOOLS ]]; then
+    _check_fail "manifest.yml: not found at $DOTYARD_TOOLS"
     return 0
   fi
   if [[ $YQ_OK != true ]]; then
@@ -6228,7 +6223,7 @@ _doctor_config() {
   fi
   # 2>&1 >/dev/null: keep only the error text, throw the parsed output away.
   local err
-  if ! err="$(yq eval '.' "$DOTFILES_TOOLS" 2>&1 >/dev/null)"; then
+  if ! err="$(yq eval '.' "$DOTYARD_TOOLS" 2>&1 >/dev/null)"; then
     _check_fail "manifest.yml: invalid YAML: $err"
     return 0
   fi
@@ -6242,7 +6237,7 @@ _doctor_config() {
   for hook in "$HOOKS_DIR"/*.sh; do
     [[ -f $hook ]] && hooks=$((hooks + 1))
   done
-  _check_ok "manifest.yml: valid YAML, $(grep -c . <<<"$CFG_TOOLS") tools, $hooks hooks ($DOTFILES_TOOLS)"
+  _check_ok "manifest.yml: valid YAML, $(grep -c . <<<"$CFG_TOOLS") tools, $hooks hooks ($DOTYARD_TOOLS)"
   if [[ -f $DOTFILES/config/dotfiles/config.yaml ]]; then
     log warn "config/dotfiles/config.yaml is the old layout; manifest.yml replaced it (#51). Delete it once config.yml is written"
   fi
@@ -6255,7 +6250,7 @@ _doctor_machine() {
     return 0
   fi
   local shown
-  shown="$(_tilde "$DOTFILES_CONFIG")"
+  shown="$(_tilde "$DOTYARD_CONFIG")"
   if [[ -L $CONFIG_DIR && $(_physical "$CONFIG_DIR") == "$(_physical "$DOTFILES/config/dotfiles")" ]]; then
     if [[ $DRY_RUN == true ]]; then
       log info "config.yml: $(_tilde "$CONFIG_DIR") still links into the repo (dry run; doctor without -d makes it a real folder)"
@@ -6264,7 +6259,7 @@ _doctor_machine() {
     fi
     return 0
   fi
-  if [[ ! -f $DOTFILES_CONFIG ]]; then
+  if [[ ! -f $DOTYARD_CONFIG ]]; then
     if [[ $DRY_RUN == true ]]; then
       log info "config.yml: not there yet (dry run; doctor without -d writes it)"
     else
@@ -6273,11 +6268,11 @@ _doctor_machine() {
     return 0
   fi
   local err
-  if ! err="$(yq eval '.' "$DOTFILES_CONFIG" 2>&1 >/dev/null)"; then
+  if ! err="$(yq eval '.' "$DOTYARD_CONFIG" 2>&1 >/dev/null)"; then
     _check_fail "config.yml: invalid YAML: $err"
     return 0
   fi
-  if [[ -n $(yq eval '(.required // [] | select(tag != "!!seq")), (.tools // [] | select(tag != "!!seq"))' "$DOTFILES_CONFIG" 2>/dev/null) ]]; then
+  if [[ -n $(yq eval '(.required // [] | select(tag != "!!seq")), (.tools // [] | select(tag != "!!seq"))' "$DOTYARD_CONFIG" 2>/dev/null) ]]; then
     _check_fail "config.yml: required: and tools: must be lists (required: [git, zsh])"
     return 0
   fi
@@ -6299,7 +6294,7 @@ _doctor_machine() {
   _check_ok "config.yml: $(grep -c . <<<"$CFG_REQUIRED" || true) required, $(grep -c . <<<"$CFG_USED" || true) other tools ($shown)"
 }
 
-# Everything in manifest.yml that dotfiles would skip or misread: unknown
+# Everything in manifest.yml that dotyard would skip or misread: unknown
 # fields, unknown platform names, priorities other than high, dests that
 # aren't $HOME/…, ~/… or a full path. One yq call, "tool<TAB>problem" lines.
 _doctor_yml_problems() {
@@ -6377,7 +6372,7 @@ _doctor_tools() {
 
 # doctor <tool>: _doctor_tool's checks for one tool, each shown (no -v
 # needed), plus where its links stand and its manifest.yml problems. A
-# link that isn't in place is a warning: dotfiles link fixes it.
+# link that isn't in place is a warning: dotyard link fixes it.
 _doctor_tool_detail() {
   local tool="$1" line package command src dest state shown count=0 hook="$HOOKS_DIR/$1.sh"
   while IFS= read -r line; do
@@ -6423,7 +6418,7 @@ _doctor_tool_detail() {
         ;;
       *)
         if _tool_is_listed "$tool"; then
-          log warn "$tool: config/$src -> $shown: $(_link_state_text "$state" "$(_dest_path "$dest")") (dotfiles link $tool fixes it)"
+          log warn "$tool: config/$src -> $shown: $(_link_state_text "$state" "$(_dest_path "$dest")") (dotyard link $tool fixes it)"
         else
           log info "$tool: config/$src -> $shown: $(_link_state_text "$state" "$(_dest_path "$dest")") (not in config.yml)"
         fi
@@ -6494,7 +6489,7 @@ cmd_doctor() {
 # ════════════════════════════════════════════════════════════════════════
 
 # ─── Banner ─────────────────────────────────────────────────────────────
-# "dotfiles" in figlet's fraktur font, drawn once and kept here so a new
+# "dotyard" in figlet's fraktur font, drawn once and kept here so a new
 # machine shows it before figlet is installed. It fades through the
 # terminal's ANSI colours from top to bottom (red, yellow, green, cyan,
 # blue, magenta), so the terminal's theme decides the actual colours. Only
@@ -6512,21 +6507,21 @@ _banner() {
     return 0
   fi
   IFS= read -r -d '' art <<'EOF' || true
-   ..                        s                 .          ..               .x+=:.
- dF                         :8       oec :    @88>  x .d88"               z`    ^%
-'88bu.             u.      .88      @88888    %8P    5888R                   .   <k
-'*88888bu    ...ue888b    :888ooo   8"*88%     .     '888R        .u       .@8Ned8"
-  ^"*8888N   888R Y888r -*8888888   8b.      .@88u    888R     ud8888.   .@^%8888"
- beWE "888L  888R I888>   8888     u888888> ''888E`   888R   :888'8888. x88:  `)8b.
- 888E  888E  888R I888>   8888      8888R     888E    888R   d888 '88%" 8888N=*8888
- 888E  888E  888R I888>   8888      8888P     888E    888R   8888.+"     %8"    R88
- 888E  888F u8888cJ888   .8888Lu=   *888>     888E    888R   8888L        @8Wou 9%
-.888N..888   "*888*P"    ^%888*     4888      888&   .888B . '8888c. .+ .888888P`
- `"888*""      'Y"         'Y"      '888      R888"  ^*888%   "88888%   `   ^"F
-    ""                               88R       ""      "%       "YP'
-                                     88>
-                                     48
-                                     '8
+   ..                        s                                             ..
+ dF                         :8      ..                                   dF
+'88bu.             u.      .88     @L                         .u    .   '88bu.
+'*88888bu    ...ue888b    :888ooo 9888i   .dL        u      .d88B :@8c  '*88888bu
+  ^"*8888N   888R Y888r -*8888888 `Y888k:*888.    us888u.  ="8888f8888r   ^"*8888N
+ beWE "888L  888R I888>   8888      888E  888I .@88 "8888"   4888>'88"   beWE "888L
+ 888E  888E  888R I888>   8888      888E  888I 9888  9888    4888> '     888E  888E
+ 888E  888E  888R I888>   8888      888E  888I 9888  9888    4888>       888E  888E
+ 888E  888F u8888cJ888   .8888Lu=   888E  888I 9888  9888   .d888L .+    888E  888F
+.888N..888   "*888*P"    ^%888*    x888N><888' 9888  9888   ^"8888*"    .888N..888
+ `"888*""      'Y"         'Y"      "88"  888  "888*""888"     "Y"       `"888*""
+    ""                                    88F   ^Y"   ^Y'                   ""
+                                         98"
+                                       ./"
+                                      ~`
 EOF
   # A blank line above, so it doesn't touch the line before it.
   printf '\n'
@@ -6547,7 +6542,7 @@ EOF
 
 main() {
   ORIG_ARGS=("$@")
-  # No need to start dotfiles with sudo: it asks for sudo itself when a
+  # No need to start dotyard with sudo: it asks for sudo itself when a
   # tool has system files. Started with sudo anyway: run as the user who ran
   # it, so the clone, links, config.yml and log stay theirs (sudo doesn't
   # ask again). A real root login or a container has no SUDO_USER.
@@ -6558,7 +6553,7 @@ main() {
     echo "[ERROR] don't run the first run with sudo; run it as $SUDO_USER (curl ... | bash). It asks for sudo by itself when needed." >&2
     exit 1
   fi
-  # This run always looks in ~/.local/bin too: dotfiles.sh puts its own
+  # This run always looks in ~/.local/bin too: dotyard puts its own
   # command (and yq on Debian/Ubuntu) there. Only for this process.
   case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
@@ -6570,12 +6565,12 @@ main() {
   for arg in "$@"; do
     if [[ $arg == --version ]]; then
       resolve_dotfiles
-      echo "dotfiles $(_version)"
+      echo "dotyard $(_version)"
       exit 0
     fi
   done
   init_log
-  _log_to_file "DEBUG" "──── run start: dotfiles.sh, args: $*"
+  _log_to_file "DEBUG" "──── run start: dotyard, args: $*"
 
   parse_args "$@"
   # "${ARGS[@]}" on an empty array is an "unbound variable" error in
@@ -6600,11 +6595,11 @@ main() {
   case "$cmd" in
     interactive | link | unlink | update | wipe | status | doctor | help | add | remove | list) ;;
     install | uninstall)
-      log error "'$cmd' is gone: use 'dotfiles link' (installs and links) or 'dotfiles unlink' (removes and unlinks)"
+      log error "'$cmd' is gone: use 'dotyard link' (installs and links) or 'dotyard unlink' (removes and unlinks)"
       exit 2
       ;;
     default)
-      log error "'default' is gone (#51): pick the tools for this machine with 'dotfiles' or 'dotfiles link <tool>'"
+      log error "'default' is gone (#51): pick the tools for this machine with 'dotyard' or 'dotyard link <tool>'"
       exit 2
       ;;
     *)

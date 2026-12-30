@@ -55,7 +55,8 @@ packages, shell completions, and written records of design decisions.
 | Runs also show up in `journalctl`, so a server can send them to Graylog | 2026-12-30 |
 | mise, npm, cargo and other language tools are package manager options | 2026-12-30 |
 | Every commit on `main` is signed, with no bypass | 2026-12-28 |
-| `dotyard` is the working name, and no license for now | 2026-12-27 |
+| No license for now | 2026-12-27 |
+| The name is `dotyard`. It shares no files, folders or commands with `dotfiles` | 2026-12-30 |
 
 ## 3. What goes where
 
@@ -100,8 +101,9 @@ config/dotfiles/hooks/<tool>.sh   optional extra steps
   new refuses with a clear message.
 - The dotfiles repo is found from `DOTFILES`, then `repo:` in `config.yml`,
   then by asking.
-- An existing `~/.config/dotfiles/config.yml` and state folder are moved to the
-  new names on first run. v3.0.0 drops that migration.
+- On the first run, the tool lists and settings are copied from
+  `~/.config/dotfiles/config.yml`. That file is left alone, so dotyard and the
+  old script never share a config, log or backup folder.
 
 ### Manifest fields today
 
@@ -392,7 +394,6 @@ and Homebrew core. They need:
 | Shared hooks | In dotyard, or only in each dotfiles repo | Later |
 | Releases in the dotfiles repo | Keep, or stop | Stop once the script has left |
 | License | MIT or Apache-2.0 | MIT, before it goes public |
-| Final name | `dotyard`, unless something better turns up | Check Nix and Fedora's file lists first |
 
 ## 16. Dropped or later
 
