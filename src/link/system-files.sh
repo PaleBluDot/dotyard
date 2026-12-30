@@ -184,8 +184,10 @@ enable_systemd_unit() {
 #   $1: the tool
 #   $2: the source, a path in config/
 #   $3: the full path of the copy
+# Exit code: 1 when it couldn't be removed or the old file couldn't be put back.
 remove_system_file() {
   local tool="$1" source="$2" destination_path="$3" state unit
+  local backup_path="$SYSTEM_BACKUP_DIR$3" old_file_is_back=true
   state="$(print_system_file_state "$(config_source_path "$source")" "$destination_path")"
   if [[ $state == missing ]]; then
     log info "$tool: $destination_path isn't there; nothing to do"
@@ -203,10 +205,15 @@ remove_system_file() {
     run_cmd_as_root systemctl disable --now "$unit" || log warn "$tool: couldn't disable $unit"
   fi
 
-  run_cmd_as_root rm "$destination_path"
+  if ! run_cmd_as_root rm "$destination_path"; then
+    log error "$tool: couldn't remove $destination_path"
+    return 1
+  fi
   if system_file_has_backup "$destination_path"; then
-    run_cmd_as_root mv "$SYSTEM_BACKUP_DIR$destination_path" "$destination_path"
-    if [[ $DRY_RUN != true ]]; then
+    if ! run_cmd_as_root mv "$backup_path" "$destination_path"; then
+      log error "$tool: removed $destination_path, but couldn't put the old one back; it is still at $backup_path"
+      old_file_is_back=false
+    elif [[ $DRY_RUN != true ]]; then
       log success "$tool: removed $destination_path and put the old one back"
     fi
   elif [[ $DRY_RUN != true ]]; then
@@ -216,4 +223,5 @@ remove_system_file() {
   if is_systemd_file "$destination_path"; then
     run_cmd_as_root systemctl daemon-reload || true
   fi
+  [[ $old_file_is_back == true ]]
 }
