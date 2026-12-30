@@ -1,8 +1,8 @@
 # Reads dotyard.conf, the file that says what this machine uses.
 #
 # It holds the tools of this machine, which of them are required, packages that
-# aren't a tool, and the settings. write-machine-config.sh changes the file. Its sections that change
-# the manifest of a tool aren't used here.
+# aren't a tool, and the settings. write-machine-config.sh changes the file. Its
+# sections that change the manifest of a tool aren't used here.
 #
 # A setting is kept in a variable SETTING_<name>, with an = sign in front of the
 # value to tell an empty value from none.
@@ -19,8 +19,8 @@ MACHINE_CONFIG_MISTAKES=""
 REQUIRED_TOOL_NAMES=""
 OTHER_TOOL_NAMES=""
 
-# The packages in [[packages]], one per line: the package manager, a space, and the
-# name of the package. Each line ends in a newline.
+# The lines in [[packages]]: the package manager, a space, and its packages with
+# spaces between. Each line ends in a newline.
 EXTRA_PACKAGES=""
 
 # Reads dotyard.conf, if that wasn't done yet. When nothing is there, that is the
@@ -61,21 +61,9 @@ load_machine_config() {
       settings) keep_setting "$key" "$value" ;;
       required) REQUIRED_TOOL_NAMES+="$key"$'\n' ;;
       tools) OTHER_TOOL_NAMES+="$key"$'\n' ;;
-      packages) keep_extra_packages "$key" "$value" ;;
+      packages) EXTRA_PACKAGES+="$key $value"$'\n' ;;
     esac
   done < <(read_conf_file "$DOTYARD_CONFIG" settings 2>/dev/null || true)
-}
-
-# Adds one line of [[packages]] to EXTRA_PACKAGES.
-#   $1: the package manager
-#   $2: the packages, with spaces between
-keep_extra_packages() {
-  local manager="$1" package
-  # Not quoted on purpose: one word for each package. read_conf_file has checked
-  # that the names have no * or other odd characters.
-  for package in $2; do
-    EXTRA_PACKAGES+="$manager $package"$'\n'
-  done
 }
 
 # Shows every mistake in dotyard.conf as an error. Only for when there is one.

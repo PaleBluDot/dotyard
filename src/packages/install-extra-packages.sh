@@ -3,14 +3,22 @@
 #
 # They are only ever installed. unlink and wipe leave them alone.
 
-# Prints the packages in [[packages]] for one package manager, one per line.
+# The extra packages that couldn't be installed, with commas between. Set by
+# install_extra_packages.
+FAILED_EXTRA_PACKAGES=""
+
+# Prints the packages in [[packages]] for one package manager, on one line with a
+# space between. Nothing when it has none.
 #   $1: the package manager
-list_extra_packages() {
-  local wanted_manager="$1" manager package
+print_extra_packages() {
+  local wanted_manager="$1" manager packages
+  local -a package_names
   load_machine_config
-  while read -r manager package; do
+  while read -r manager packages; do
     if [[ $manager == "$wanted_manager" ]]; then
-      echo "$package"
+      # The user can have put several spaces or tabs between the names.
+      read -r -a package_names <<<"$packages"
+      echo "${package_names[*]}"
     fi
   done <<<"$EXTRA_PACKAGES"
 }
@@ -48,28 +56,30 @@ install_extra_package() {
 
 # Installs every missing package in [[packages]], for the package managers of this
 # machine. When one fails, the others are still installed.
-# Exit code: 1 when one of them failed.
+# Sets: FAILED_EXTRA_PACKAGES.
 install_extra_packages() {
-  local manager packages package exit_code=0
+  local manager package
+  local -a packages
+  FAILED_EXTRA_PACKAGES=""
   for manager in $CONF_PACKAGE_MANAGERS; do
-    packages="$(list_extra_packages "$manager")"
-    if [[ -z $packages ]]; then
+    read -r -a packages <<<"$(print_extra_packages "$manager")"
+    if [[ ${#packages[@]} -eq 0 ]]; then
       continue
     fi
     if ! can_install_extra_packages_with "$manager"; then
       # The same dotyard.conf can have lines for other machines. Only say something
       # when this machine does have the package manager.
       if command -v "$manager" >/dev/null 2>&1; then
-        log warn "[[packages]]: dotyard can't install extra packages with $manager here; skipped: ${packages//$'\n'/ }"
+        log warn "[[packages]]: dotyard can't install extra packages with $manager here; skipped: ${packages[*]}"
       else
         log debug "[[packages]]: no $manager on this machine; skipped its packages"
       fi
       continue
     fi
-    # Not quoted on purpose: one word for each package.
-    for package in $packages; do
-      install_extra_package "$manager" "$package" || exit_code=1
+    for package in "${packages[@]}"; do
+      if ! install_extra_package "$manager" "$package"; then
+        FAILED_EXTRA_PACKAGES="${FAILED_EXTRA_PACKAGES:+$FAILED_EXTRA_PACKAGES, }$package"
+      fi
     done
   done
-  return "$exit_code"
 }
