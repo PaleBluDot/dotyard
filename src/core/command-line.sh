@@ -66,7 +66,7 @@ read_short_flags() {
 warn_unused_flags() {
   local command_name="$1"
   case "$command_name" in
-    link | unlink | update | self-update | wipe | doctor | interactive | add | remove) ;;
+    link | unlink | update | self-update | wipe | doctor | interactive | add | remove | backup | restore) ;;
     *)
       if [[ $DRY_RUN == true ]]; then
         log warn "--dry-run has no effect on '$command_name'"
