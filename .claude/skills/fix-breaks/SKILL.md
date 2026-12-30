@@ -25,7 +25,12 @@ Show the owner the short list to fix, and what the reviewer leaves alone and why
 - Put breaks with the same cause, or in the same files, in one task. Compare the files with every open pull
   request first, as CLAUDE.md says.
 - Start one `builder` for each task, with the breaks, the steps that show them, the cause and what should happen
-  instead. At most four agents at once.
+  instead. At most four agents that build or refactor at once, with those already running. The fifth
+  place is only for a review agent.
+- When a builder reports, start `code-reviewer` with the path of its worktree, and send the builder what
+  it finds. Repeat this until nothing is left to fix in this change. A finding that is wrong, or was there
+  before, doesn't hold up the commit: put it in the report with the reason. Then tell the builder to
+  commit, push and open the pull request.
 - Each break gets a test that fails without the fix.
 
 ## 4. Hand over

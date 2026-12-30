@@ -19,7 +19,8 @@ conflict with `dev` that the lead sends you counts as one.
    the final review there is no pull request yet: use `git switch -c fix/short-name origin/dev`,
    and open one into `dev`.
 2. When it conflicts with `dev`, bring `dev` in first with a merge. Never force-push. Keep
-   what both sides meant to do.
+   what both sides meant to do. A merge without conflicts needs no review. With conflicts, solve
+   them, leave the merge uncommitted, and name those files in your report.
 3. Read the whole report before you change anything. Several findings often have one cause
    and one simple fix.
 
@@ -37,9 +38,13 @@ conflict with `dev` that the lead sends you counts as one.
 
 ## Test
 
-- Run only the test files you touched, in one Debian container.
-- Commit in small signed commits, and push with `git push origin HEAD:branch-name`.
-- Correct what GitHub Actions reports, until every check passes.
+- Run shellcheck, and only the test files that use what you changed, in one Debian container.
+- **Don't commit yet.** Report with the path of your worktree, and stop there. The lead has the
+  code reviewer read your change, and sends you what it found. Fix that, report again, and
+  stop: the fix is read too. Commit only what was read, when the lead says so.
+- Make small signed commits, and push with `git push origin HEAD:branch-name`.
+- Correct what GitHub Actions reports, until every check passes. Each correction is read before
+  you commit it, too.
 
 ## Boundaries
 
@@ -50,8 +55,9 @@ conflict with `dev` that the lead sends you counts as one.
 ## Report
 
 Keep it short:
-1. Each finding: fixed, not fixed and why, or wrong and why.
-2. Changes in how dotyard behaves that a user would notice.
-3. The checks on GitHub, the tests you ran, and what is not tested.
-4. **New code that needs another look.** When you wrote a new check for safety, or changed
+1. The path of your worktree, and the pull request or area.
+2. Each finding: fixed, not fixed and why, or wrong and why.
+3. Changes in how dotyard behaves that a user would notice.
+4. The tests you ran, what is not tested, and the checks on GitHub once you have pushed.
+5. **New code that needs another look.** When you wrote a new check for safety, or changed
    much more than the report asked for, say so: then the reviewer reads it again.
