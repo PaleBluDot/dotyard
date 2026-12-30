@@ -1,18 +1,18 @@
 # Works out what kind of machine this is.
 #
-# detect_os sets the operating system, the Linux distro, the package manager
+# detect_platform sets the operating system, the Linux distro, the package manager
 # to use, and which platform names in manifest.yml apply here.
 
 DOTYARD_OS=""      # macos | linux | windows
 DOTYARD_DISTRO=""  # display only, Linux only: "<NAME> <kernel>"
-DISTRO_ID=""        # internal, Linux only: debian | pacman | fedora
+DISTRO_FAMILY=""        # internal, Linux only: debian | pacman | fedora
 PKG_MANAGER=""      # internal: pacman | apt | dnf | brew | winget
 PLATFORM=""         # the manifest.yml key: arch | debian | fedora | mac | windows
 PLATFORM_KEYS="all" # the keys that apply here, most specific first: "arch linux all"
 
 # Print one field from an os-release file. The file is read, not sourced:
 # sourcing would run it as code and overwrite variables like NAME and ID.
-_os_release_field() {
+read_os_release_field() {
   local field="$1" file="$2"
   local key value
   # "|| [[ -n $key ]]" keeps the last line when the file has no final newline.
@@ -30,7 +30,7 @@ _os_release_field() {
 
 # Map "ID ID_LIKE..." to the internal distro ID. The first word that
 # matches wins, so ID beats ID_LIKE.
-_distro_id_from() {
+find_distro_family() {
   local word
   # $1 is unquoted on purpose: "omarchy arch" splits into two words.
   for word in $1; do
@@ -42,7 +42,7 @@ _distro_id_from() {
   done
 }
 
-detect_linux() {
+detect_linux_distro() {
   local file="/etc/os-release"
   # The os-release spec: use /usr/lib/os-release when /etc has none.
   if [[ ! -r $file ]]; then
@@ -55,27 +55,27 @@ detect_linux() {
   fi
 
   local id id_like name
-  id="$(_os_release_field ID "$file")"
-  id_like="$(_os_release_field ID_LIKE "$file")"
-  name="$(_os_release_field NAME "$file")"
+  id="$(read_os_release_field ID "$file")"
+  id_like="$(read_os_release_field ID_LIKE "$file")"
+  name="$(read_os_release_field NAME "$file")"
   log debug "os-release ($file): ID=${id:-<none>} ID_LIKE=${id_like:-<none>} NAME=${name:-<none>}"
 
-  DISTRO_ID="$(_distro_id_from "$id $id_like")"
+  DISTRO_FAMILY="$(find_distro_family "$id $id_like")"
   DOTYARD_DISTRO="${name:-${id:-unknown}} $(uname -r)"
 
-  if [[ -z $DISTRO_ID ]]; then
+  if [[ -z $DISTRO_FAMILY ]]; then
     log warn "unsupported Linux distro (ID=$id, ID_LIKE=${id_like:-none}); supported: debian, arch and fedora families"
   fi
 }
 
-detect_os() {
+detect_platform() {
   local kernel
   kernel="$(uname -s)"
   log debug "uname -s: $kernel"
 
   case "$kernel" in
     Darwin)                   DOTYARD_OS="macos" ;;
-    Linux)                    DOTYARD_OS="linux"; detect_linux ;;
+    Linux)                    DOTYARD_OS="linux"; detect_linux_distro ;;
     MINGW* | MSYS* | CYGWIN*)
       DOTYARD_OS="windows"
       # Git Bash's ln -s silently copies when it can't make a symlink.
@@ -85,7 +85,7 @@ detect_os() {
     *) log warn "unsupported OS: $kernel" ;;
   esac
 
-  case "$DOTYARD_OS:$DISTRO_ID" in
+  case "$DOTYARD_OS:$DISTRO_FAMILY" in
     linux:pacman) PKG_MANAGER="pacman"; PLATFORM="arch" ;;
     linux:debian) PKG_MANAGER="apt";    PLATFORM="debian" ;;
     linux:fedora) PKG_MANAGER="dnf";    PLATFORM="fedora" ;;

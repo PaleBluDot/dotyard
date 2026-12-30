@@ -1,6 +1,6 @@
 # Loads this machine's SSH keys from 1Password into the ssh-agent.
 #
-# For machines without the 1Password app. _doctor_ssh is the check for it in
+# For machines without the 1Password app. check_ssh_agent is the check for it in
 # dotyard doctor.
 
 # sshkeys — load this machine's SSH keys from 1Password into the ssh-agent.
@@ -146,8 +146,8 @@ sshkeys() {
 # as the sshkeys function sees it (sshkeys --check: changes nothing, asks
 # nothing). Off is a failure; no keys loaded is a warning, since they're
 # loaded after a reboot by the first new shell, sshkeys or dotyard link ssh.
-_doctor_ssh() {
-  if ! _signs_through_agent; then
+check_ssh_agent() {
+  if ! git_signs_through_ssh_agent; then
     log debug "ssh-agent: 1Password's (or nothing to check on $DOTYARD_OS)"
     return 0
   fi
@@ -155,8 +155,8 @@ _doctor_ssh() {
   # In a subshell with plain shell options, as in your own shell.
   out="$(set +eEu +o pipefail; trap - ERR; sshkeys --check 2>&1)" || code=$?
   case $code in
-    0) _check_ok "ssh-agent: $out" ;;
-    1) _check_fail "ssh-agent: $out (or: dotyard link ssh)" ;;
+    0) report_passed_check "ssh-agent: $out" ;;
+    1) report_failed_check "ssh-agent: $out (or: dotyard link ssh)" ;;
     *) log warn "ssh-agent: $out (or: dotyard link ssh)" ;;
   esac
 }

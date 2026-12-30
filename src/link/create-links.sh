@@ -1,41 +1,41 @@
 # Links a tool's configs from the dotfiles repo into place.
 #
-# _link_configs handles a whole tool and _link_path one link. A file that is in
+# link_tool_configs handles a whole tool and create_symlink one link. A file that is in
 # the way is backed up first, after asking. Folders with private files are
 # kept readable only by the user.
 
 # Link one src/dest pair from manifest.yml. Returns 1 when the link isn't
 # in place afterwards.
-_link_one() {
+create_link() {
   local tool="$1" src="$2" dest="$3"
   if [[ -z $src || -z $dest ]]; then
     log error "$tool: a link in manifest.yml is missing its source or dest"
     return 1
   fi
-  _link_flags_get "$src" "$dest"
-  if [[ $LINK_COPY == true ]]; then
-    _copy_path "$tool" "$src" "$dest"
-  elif [[ $LINK_INJECT == true ]]; then
-    _inject_path "$tool" "$(_src_path "$src")" "$dest"
+  set_link_kind "$src" "$dest"
+  if [[ $LINK_IS_COPY == true ]]; then
+    install_system_file "$tool" "$src" "$dest"
+  elif [[ $LINK_HAS_SECRETS == true ]]; then
+    create_file_with_secrets "$tool" "$(config_source_path "$src")" "$dest"
   else
-    _link_path "$tool" "$(_src_path "$src")" "$dest"
+    create_symlink "$tool" "$(config_source_path "$src")" "$dest"
   fi
 }
 
 # Folders (under $HOME) that must stay owner-only: the 1Password CLI
 # refuses to run when ~/.config/op is readable by others ("permissions are
 # too broad"). A link into one creates it as 700, or tightens it to 700.
-PRIVATE_DIRS=(".config/op")
+PRIVATE_FOLDERS=(".config/op")
 
 # File mode as octal digits (755). stat differs: GNU -c, BSD/macOS -f.
-_mode() {
+print_file_permissions() {
   stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
 }
 
-# "true" when a dest's folder is one of PRIVATE_DIRS.
+# "true" when a dest's folder is one of PRIVATE_FOLDERS.
 _private_parent() {
   local dir="$1" private
-  for private in "${PRIVATE_DIRS[@]}"; do
+  for private in "${PRIVATE_FOLDERS[@]}"; do
     if [[ $dir == "$HOME/$private" ]]; then
       echo true
       return 0
@@ -45,19 +45,19 @@ _private_parent() {
 }
 
 # Make a private folder 700 when it already exists with a wider mode.
-_tighten_private_parent() {
+restrict_private_folder() {
   local tool="$1" dir="$2"
-  if [[ $(_private_parent "$dir") == true && -d $dir && ! -L $dir && $(_mode "$dir") != 700 ]]; then
+  if [[ $(_private_parent "$dir") == true && -d $dir && ! -L $dir && $(print_file_permissions "$dir") != 700 ]]; then
     run_cmd chmod 700 "$dir"
     if [[ $DRY_RUN != true ]]; then
-      log success "$tool: set $(_tilde "$dir") to 700 (owner-only)"
+      log success "$tool: set $(shorten_home_path "$dir") to 700 (owner-only)"
     fi
   fi
 }
 
 # Link a full source path to a dest under $HOME, with all the conflict
 # handling (plan Section 10). Also used for dotyard's own links.
-_link_path() {
+create_symlink() {
   local tool="$1" src_path="$2" dest="$3"
   local dest_path state shown target
   dest_path="$HOME/$dest"
@@ -68,27 +68,27 @@ _link_path() {
     return 1
   fi
 
-  state="$(_link_state "$src_path" "$dest_path")"
+  state="$(print_link_state "$src_path" "$dest_path")"
   # Dry run: the old folder link above dest would have been replaced by an
-  # empty real folder, so dest would be missing (see _unfold_tool_link).
-  if [[ $DRY_RUN == true ]] && _under_unfolded "$dest_path"; then
+  # empty real folder, so dest would be missing (see replace_folder_links).
+  if [[ $DRY_RUN == true ]] && is_under_replaced_folder_link "$dest_path"; then
     state=missing
   fi
   log debug "$tool: $shown is $state"
-  _tighten_private_parent "$tool" "$(dirname "$dest_path")"
+  restrict_private_folder "$tool" "$(dirname "$dest_path")"
 
   if [[ $state == linked ]]; then
     log success "$tool: already linked: $shown"
     if [[ $VERBOSE == true ]]; then
-      out "$(ls -ld "$dest_path")"
+      print_result "$(ls -ld "$dest_path")"
     fi
     return 0
   fi
   if [[ $state == linked-parent ]]; then
-    target="$(_linked_parent "$dest_path")"
-    log success "$tool: already linked: $shown (through the linked folder $(_tilde "$target"))"
+    target="$(nearest_linked_parent "$dest_path")"
+    log success "$tool: already linked: $shown (through the linked folder $(shorten_home_path "$target"))"
     if [[ $VERBOSE == true ]]; then
-      out "$(ls -ld "$target")"
+      print_result "$(ls -ld "$target")"
     fi
     return 0
   fi
@@ -97,9 +97,9 @@ _link_path() {
   # folder), whatever is there is the repo's own file: moving, deleting or
   # adding to it would change the repo. The folder decides, not dest
   # itself: an old symlink pointing into the repo can still be replaced.
-  if _inside_repo "$(dirname "$dest_path")" &&
-    ! { [[ $DRY_RUN == true ]] && _under_unfolded "$dest_path"; }; then
-    log error "$tool: $shown is inside the repo (through $(_tilde "$(_linked_parent "$dest_path")")); not touching it"
+  if is_inside_dotfiles_repo "$(dirname "$dest_path")" &&
+    ! { [[ $DRY_RUN == true ]] && is_under_replaced_folder_link "$dest_path"; }; then
+    log error "$tool: $shown is inside the repo (through $(shorten_home_path "$(nearest_linked_parent "$dest_path")")); not touching it"
     return 1
   fi
 
@@ -116,7 +116,7 @@ _link_path() {
         fi
         if [[ $DRY_RUN == true ]]; then
           log info "dry run, would ask: back up $shown to $shown$BACKUP_SUFFIX and link it?"
-        elif ! confirm "$tool: $shown is a real file. Back it up to $shown$BACKUP_SUFFIX and link it?"; then
+        elif ! ask_yes_or_no "$tool: $shown is a real file. Back it up to $shown$BACKUP_SUFFIX and link it?"; then
           log warn "$tool: left $shown alone"
           return 1
         fi
@@ -139,7 +139,7 @@ _link_path() {
       if [[ $FORCE != true ]]; then
         if [[ $DRY_RUN == true ]]; then
           log info "dry run, would ask: replace the symlink $shown (now -> $target)?"
-        elif ! confirm "$tool: $shown links to $target. Replace it?"; then
+        elif ! ask_yes_or_no "$tool: $shown links to $target. Replace it?"; then
           log warn "$tool: left $shown alone"
           return 1
         fi
@@ -160,29 +160,29 @@ _link_path() {
   if [[ $DRY_RUN != true ]]; then
     log success "$tool: linked $shown -> ${src_path#"$DOTYARD_REPO"/}"
     if [[ $VERBOSE == true ]]; then
-      out "$(ls -ld "$dest_path")"
+      print_result "$(ls -ld "$dest_path")"
     fi
   fi
 }
 
 # Link one tool's configs and clone its repos. Returns 1 when a link isn't
 # in place.
-_link_configs() {
+link_tool_configs() {
   local tool="$1" src dest repo ok=true
-  _unfold_tool_link "$tool"
+  replace_folder_links "$tool"
   while IFS=$'\t' read -r src dest; do
-    if ! _link_one "$tool" "$src" "$dest"; then
+    if ! create_link "$tool" "$src" "$dest"; then
       ok=false
     fi
-  done < <(tool_links "$tool")
+  done < <(list_tool_links "$tool")
   # Clones often go inside a linked folder (~/.config/zsh/oh-my-zsh), so
   # only clone once every link is in place.
   if [[ $ok == true ]]; then
     while IFS=$'\t' read -r repo dest; do
-      if ! _clone_one "$tool" "$repo" "$dest"; then
+      if ! clone_repo "$tool" "$repo" "$dest"; then
         ok=false
       fi
-    done < <(tool_clones "$tool")
+    done < <(list_tool_clones "$tool")
   fi
   [[ $ok == true ]]
 }

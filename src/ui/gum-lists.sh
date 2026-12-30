@@ -5,26 +5,26 @@
 # With gum (and a terminal), the interactive screens are checkbox lists;
 # gum shows its keys under the list (they differ between versions).
 # Without it, the numbered screens below. Only options every gum version here has (Debian 0.14).
-_use_gum() {
+can_use_gum() {
   command -v gum >/dev/null 2>&1 && { true </dev/tty; } 2>/dev/null
 }
 
 # One list row: name, then its state ("installed + linked": no commas,
 # gum's --selected takes a comma-separated list of rows).
-GUM_WIDTH=4
+GUM_NAME_WIDTH=4
 # The row under the cursor: a ▶ and the terminal's bright yellow (ANSI 11,
 # from the theme's palette), easier to see than gum's default pink >.
 GUM_CURSOR_COLOR=11
-_gum_row() {
+print_gum_row() {
   local text
-  text="$(_state_text "$1")"
-  printf '%-*s  %s%s' "$GUM_WIDTH" "$1" "${text//, / + }" "${2:+  ($2)}"
+  text="$(describe_tool_state "$1")"
+  printf '%-*s  %s%s' "$GUM_NAME_WIDTH" "$1" "${text//, / + }" "${2:+  ($2)}"
 }
 
 # gum choose --no-limit: header, the rows to start checked (comma-
 # separated), then the rows. Prints the checked rows; returns non-zero
 # when cancelled (Esc, Ctrl+C).
-_gum_pick() {
+pick_many_with_gum() {
   local header="$1" checked="$2" height
   shift 2
   height=$(($# + 2))
@@ -37,7 +37,7 @@ _gum_pick() {
 }
 
 # gum choose, one row: header, the row to start on, then the rows.
-_gum_pick_one() {
+pick_one_with_gum() {
   local header="$1" start="$2" height
   shift 2
   height=$(($# + 2))

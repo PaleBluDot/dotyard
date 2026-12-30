@@ -9,7 +9,7 @@
 # BSD date (macOS) has no -I flag, so build it from +%z (-0400).
 # Bash 4.2+ formats the time itself (printf %(…)T): no date process for
 # every log line. macOS's /bin/bash 3.2 still uses date.
-_timestamp() {
+current_timestamp() {
   local ts
   if ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2))); then
     printf -v ts '%(%Y-%m-%dT%H:%M:%S%z)T' -1
@@ -20,9 +20,9 @@ _timestamp() {
 }
 
 # Append one line to the log file. Never fails the script.
-_log_to_file() {
+write_to_log_file() {
   if [[ -n $LOG_FILE ]]; then
-    printf '%s [%s] [%s] %s\n' "$(_timestamp)" "$1" "$LOG_CMD" "$2" >>"$LOG_FILE" 2>/dev/null || true
+    printf '%s [%s] [%s] %s\n' "$(current_timestamp)" "$1" "$COMMAND_NAME" "$2" >>"$LOG_FILE" 2>/dev/null || true
   fi
 }
 
@@ -48,11 +48,11 @@ log() {
       ;;
   esac
 
-  _log_to_file "$label" "$message"
+  write_to_log_file "$label" "$message"
 
   case "$level" in
     error | warn)
-      _tool_release
+      show_held_messages
       printf '[%s] %s\n' "$label" "$message" >&2
       ;;
     debug)
@@ -61,10 +61,10 @@ log() {
       fi
       ;;
     *)
-      if [[ $TOOL_HOLD == true && $level == success ]]; then
-        TOOL_HELD+="[$label] $message"$'\n'
+      if [[ $HOLDING_SUCCESS_MESSAGES == true && $level == success ]]; then
+        HELD_SUCCESS_MESSAGES+="[$label] $message"$'\n'
       elif [[ $QUIET != true || $VERBOSE == true ]]; then
-        _tool_release
+        show_held_messages
         printf '[%s] %s\n' "$label" "$message"
       fi
       ;;
@@ -73,52 +73,52 @@ log() {
 
 # link/update: start holding one tool's success lines (not with -v, and
 # not on the interactive screens, which print their own line per tool).
-_tool_hold() {
-  TOOL_HELD=""
-  TOOL_HOLD=false
+hold_success_messages() {
+  HELD_SUCCESS_MESSAGES=""
+  HOLDING_SUCCESS_MESSAGES=false
   if [[ $VERBOSE != true && $QUIET != true ]]; then
-    TOOL_HOLD=true
+    HOLDING_SUCCESS_MESSAGES=true
   fi
 }
 
 # Print the held lines and stop holding: something is happening.
-_tool_release() {
-  if [[ $TOOL_HOLD == true ]]; then
-    TOOL_HOLD=false
-    printf '%s' "$TOOL_HELD"
-    TOOL_HELD=""
+show_held_messages() {
+  if [[ $HOLDING_SUCCESS_MESSAGES == true ]]; then
+    HOLDING_SUCCESS_MESSAGES=false
+    printf '%s' "$HELD_SUCCESS_MESSAGES"
+    HELD_SUCCESS_MESSAGES=""
   fi
 }
 
 # End of one tool: nothing changed = one line, as on the interactive
 # screen ("bat  installed, linked"); a change = the held lines.
-TOOL_WIDTH=0
-_tool_done() {
+TOOL_NAME_WIDTH=0
+finish_held_messages() {
   local tool="$1" line name
-  if [[ $TOOL_HOLD != true ]]; then
+  if [[ $HOLDING_SUCCESS_MESSAGES != true ]]; then
     return 0
   fi
-  if [[ $CHANGED == true ]]; then
-    _tool_release
+  if [[ $SOMETHING_CHANGED == true ]]; then
+    show_held_messages
     return 0
   fi
-  TOOL_HOLD=false
-  TOOL_HELD=""
+  HOLDING_SUCCESS_MESSAGES=false
+  HELD_SUCCESS_MESSAGES=""
   # The name column is as wide as the longest name in this run.
-  if [[ $TOOL_WIDTH -eq 0 ]]; then
-    for name in ${TOOLS[@]+"${TOOLS[@]}"}; do
-      if [[ ${#name} -gt $TOOL_WIDTH ]]; then
-        TOOL_WIDTH=${#name}
+  if [[ $TOOL_NAME_WIDTH -eq 0 ]]; then
+    for name in ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}; do
+      if [[ ${#name} -gt $TOOL_NAME_WIDTH ]]; then
+        TOOL_NAME_WIDTH=${#name}
       fi
     done
   fi
-  printf -v line '  %-*s  %s' "$TOOL_WIDTH" "$tool" "$(_state_text "$tool")"
-  out "$line"
+  printf -v line '  %-*s  %s' "$TOOL_NAME_WIDTH" "$tool" "$(describe_tool_state "$tool")"
+  print_result "$line"
 }
 
 # A full-width rule with a title, for -v: "===== installing x (brew) =====".
 # No title = a plain rule.
-_rule() {
+print_separator_line() {
   local title="${1:+ $1 }" total=76 left right pad
   left=$(((total - ${#title}) / 2))
   right=$((total - ${#title} - left))
@@ -128,7 +128,7 @@ _rule() {
 }
 
 # Create the log folder and file. If that fails, keep going terminal-only.
-init_log() {
+create_log_file() {
   if mkdir -p "$LOG_DIR" 2>/dev/null && touch "$LOG_DIR/dotyard.log" 2>/dev/null; then
     LOG_FILE="$LOG_DIR/dotyard.log"
   else
@@ -138,46 +138,46 @@ init_log() {
 }
 
 # Runs when the script exits for any reason.
-_on_exit() {
+log_run_end() {
   local code="$1" command="$2"
   # set -e stopped the run: say where. Not for "exit N" (the script already
-  # said why), and only when the last command is the failure _on_error saw.
-  if [[ $code -ne 0 && -n $ERR_LINE && $command == "$ERR_COMMAND" &&
+  # said why), and only when the last command is the failure remember_failed_command saw.
+  if [[ $code -ne 0 && -n $FAILED_LINE && $command == "$FAILED_COMMAND" &&
     $command != exit && $command != "exit "* ]]; then
-    log error "command failed (exit $code) at line $ERR_LINE: $ERR_COMMAND"
+    log error "command failed (exit $code) at line $FAILED_LINE: $FAILED_COMMAND"
   fi
   # What's installed now, for the next run's config.yml check: after
   # wipe, the tools it removed are still listed for link to set up again.
-  case "${LOG_CMD:-}" in
-    link | unlink | update | wipe | interactive | add | remove) _installed_state_save ;;
+  case "${COMMAND_NAME:-}" in
+    link | unlink | update | wipe | interactive | add | remove) save_installed_tools ;;
   esac
   log debug "run finished, exit code $code"
 }
 
-# Runs when a command fails: remembers where, for _on_exit. It doesn't log
+# Runs when a command fails: remembers where, for log_run_end. It doesn't log
 # itself: Bash 3.2 (macOS /bin/bash) also runs it for failures inside
 # if/|| tests in functions and $(…), which aren't errors (Bash 4+ doesn't).
-ERR_LINE=""
-ERR_COMMAND=""
-_on_error() {
-  ERR_LINE="$1"
-  ERR_COMMAND="$2"
+FAILED_LINE=""
+FAILED_COMMAND=""
+remember_failed_command() {
+  FAILED_LINE="$1"
+  FAILED_COMMAND="$2"
 }
 
-trap '_on_exit $? "$BASH_COMMAND"' EXIT
-trap '_on_error $LINENO "$BASH_COMMAND"' ERR
+trap 'log_run_end $? "$BASH_COMMAND"' EXIT
+trap 'remember_failed_command $LINENO "$BASH_COMMAND"' ERR
 
 # Program output (tables, details): stdout, and a copy in the log file.
 # Quiet mode keeps it in the log only.
-out() {
+print_result() {
   if [[ $QUIET != true || $VERBOSE == true ]]; then
     printf '%s\n' "$*"
   fi
-  _log_to_file "INFO" "$*"
+  write_to_log_file "INFO" "$*"
 }
 
 # Interactive screens and their one-line results: always shown.
-ui() {
+print_always() {
   printf '%s\n' "$*"
-  _log_to_file "INFO" "$*"
+  write_to_log_file "INFO" "$*"
 }

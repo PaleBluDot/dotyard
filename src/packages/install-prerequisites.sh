@@ -4,7 +4,7 @@
 
 # Package name of a prerequisite on this OS. Prints nothing (and the
 # reason on stderr via log) when there's no native package for it.
-_prereq_package() {
+print_prerequisite_package() {
   local tool="$1"
   # In the script, not manifest.yml: yq is needed to read the config, and
   # git to clone the repo it lives in.
@@ -15,14 +15,14 @@ _prereq_package() {
     yq:dnf)      echo "yq" ;;
     yq:brew)     echo "yq" ;;
     yq:winget)   echo "MikeFarah.yq" ;;
-    # yq:apt has no package: apt's yq is the Python one (see _install_yq_release).
+    # yq:apt has no package: apt's yq is the Python one (see install_yq_from_github).
   esac
 }
 
 # Debian/Ubuntu: apt's yq is the Python one, so get mikefarah/yq from its
 # GitHub release into ~/.local/bin, checking the published SHA-256 first.
 # The one exception to "native package managers only" (decided 2026-10-12).
-_install_yq_release() {
+install_yq_from_github() {
   local arch tag base tmp pos expected actual
   case "$(uname -m)" in
     x86_64)          arch="amd64" ;;
@@ -35,10 +35,10 @@ _install_yq_release() {
       ;;
   esac
   if ! command -v curl >/dev/null 2>&1; then
-    pm_install curl || return 1
+    install_packages curl || return 1
     hash -r
   fi
-  CHANGED=true
+  SOMETHING_CHANGED=true
   if [[ $DRY_RUN == true ]]; then
     log info "dry run, would download yq_linux_$arch from https://github.com/mikefarah/yq/releases/latest into ~/.local/bin, after checking its SHA-256"
     return 0
@@ -81,20 +81,20 @@ _install_yq_release() {
 }
 
 # Install a missing prerequisite, then look for it again.
-_doctor_install() {
+install_prerequisite() {
   local tool="$1" package
   if [[ $tool == yq && $PKG_MANAGER == apt ]]; then
     log info "yq: not installed; apt's yq is a different tool, so getting it from GitHub"
-    _install_yq_release || return 1
+    install_yq_from_github || return 1
     hash -r
     return 0
   fi
-  package="$(_prereq_package "$tool")"
+  package="$(print_prerequisite_package "$tool")"
   if [[ -z $package ]]; then
     return 1
   fi
   log info "$tool: not installed, installing package $package"
-  if ! pm_install "$package"; then
+  if ! install_packages "$package"; then
     log error "$tool: installing $package failed"
     return 1
   fi

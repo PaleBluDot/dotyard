@@ -4,7 +4,7 @@
 # linked folder, and how to show it in messages (~ for the home folder).
 
 # Absolute path with every symlink resolved. Missing paths come back as is.
-_physical() {
+resolve_symlinks() {
   local path="$1" dir
   if [[ -d $path ]]; then
     (cd -P "$path" 2>/dev/null && pwd -P) || echo "$path"
@@ -20,12 +20,12 @@ _physical() {
 }
 
 # Where a link's source lives: src is a path under config/.
-_src_path() {
+config_source_path() {
   echo "$DOTYARD_REPO/config/$1"
 }
 
 # The closest part of a path that exists: /a/b/c -> /a/b if c is missing.
-_nearest_existing() {
+nearest_existing_path() {
   local path="$1"
   while [[ ! -e $path && ! -L $path && $path != "/" ]]; do
     path="$(dirname "$path")"
@@ -34,10 +34,10 @@ _nearest_existing() {
 }
 
 # True when a path is inside the repo once symlinks are resolved.
-_inside_repo() {
+is_inside_dotfiles_repo() {
   local path repo
-  path="$(_physical "$(_nearest_existing "$1")")"
-  repo="$(_physical "$DOTYARD_REPO")"
+  path="$(resolve_symlinks "$(nearest_existing_path "$1")")"
+  repo="$(resolve_symlinks "$DOTYARD_REPO")"
   case "$path/" in
     "$repo/"*) return 0 ;;
     *) return 1 ;;
@@ -45,7 +45,7 @@ _inside_repo() {
 }
 
 # The closest folder above a path that is a symlink, for messages.
-_linked_parent() {
+nearest_linked_parent() {
   local path
   path="$(dirname "$1")"
   while [[ $path != "/" && $path != "$HOME" ]]; do
@@ -58,7 +58,7 @@ _linked_parent() {
 }
 
 # ~/... form of a path under $HOME, for messages.
-_tilde() {
+shorten_home_path() {
   case "$1" in
     "$HOME"/*) echo "~/${1#"$HOME"/}" ;;
     *) echo "$1" ;;

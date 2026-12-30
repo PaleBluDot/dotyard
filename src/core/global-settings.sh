@@ -17,7 +17,7 @@ readonly SUGGESTED_REPO_DIR="$HOME/Projects/github.com/PaleBluDot/dotfiles"
 readonly DEFAULT_REPO_URL="https://github.com/PaleBluDot/dotfiles.git"
 # dotyard's own repo, for curl | bash.
 readonly SELF_REPO_URL="https://github.com/PaleBluDot/dotyard.git"
-ORIG_PATH="$PATH"   # PATH as the user has it (the hint in _path_check checks this)
+ORIGINAL_PATH="$PATH"   # PATH as the user has it (the hint in check_command_folder_on_path checks this)
 RUNNING_FROM_FILE=false
 
 # ─── Flags (internal, never exported) ───────────────────────────────────
@@ -27,13 +27,13 @@ VERBOSE=false
 NO_COLOR_FLAG=false   # --no-color: the banner without colour
 REQUIRED_FLAG=false   # --required: link adds the tools to required: in config.yml
 QUIET=false   # interactive mode: info/success and command output go to the log only
-# link/update (#24): a tool's success lines wait in TOOL_HELD while
-# TOOL_HOLD is true. The first other line prints them (something is
+# link/update (#24): a tool's success lines wait in HELD_SUCCESS_MESSAGES while
+# HOLDING_SUCCESS_MESSAGES is true. The first other line prints them (something is
 # happening); a tool where nothing changed gets one line instead.
-TOOL_HOLD=false
-TOOL_HELD=""
+HOLDING_SUCCESS_MESSAGES=false
+HELD_SUCCESS_MESSAGES=""
 
 # ─── Logging state ──────────────────────────────────────────────────────
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotyard"
 LOG_FILE=""
-LOG_CMD="main"
+COMMAND_NAME="main"

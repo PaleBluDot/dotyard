@@ -6,7 +6,7 @@
 # blue, magenta), so the terminal's theme decides the actual colours. Only
 # on a terminal at least 84 columns wide (no banner in pipes, logs or
 # narrow windows); --no-color shows it without colour.
-_banner() {
+print_banner() {
   if [[ ! -t 1 ]]; then
     return 0
   fi

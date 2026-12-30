@@ -4,14 +4,14 @@
 # reached a new release.
 
 # The release a commit is at: the latest v* tag it contains, or nothing.
-_release_tag() {
+print_release_tag() {
   git -C "$DOTYARD_REPO" describe --tags --abbrev=0 --match 'v*' "$1" 2>/dev/null || true
 }
 
 # What changed from one commit to another, for people: the feat, fix and
 # perf commit titles (✨ feature, 🐞 fix, ⚡ faster), without the type,
 # scope or PR number. At most 10 lines, then how many more.
-_changelog() {
+print_changelog() {
   git -C "$DOTYARD_REPO" log --no-merges --format=%s "$1..$2" 2>/dev/null | awk '
     /^(feat|fix|perf)(\([^)]*\))?!?: / {
       type = $0; sub(/[(!:].*/, "", type)
@@ -25,9 +25,9 @@ _changelog() {
 
 # Fetch, show what's coming in, then pull --rebase --autostash. A dry run
 # fetches (changes no files) and stops before pulling.
-PULLED=false   # update: the pull brought new commits
-UPDATE_FROM="" # update: the commit before the pull (for the summary)
-_update_pull() {
+NEW_COMMITS_PULLED=false   # update: the pull brought new commits
+COMMIT_BEFORE_PULL="" # update: the commit before the pull (for the summary)
+pull_dotfiles_repo() {
   local upstream output incoming count
   if ! upstream="$(git -C "$DOTYARD_REPO" rev-parse --abbrev-ref '@{u}' 2>/dev/null)"; then
     log error "the current branch has no upstream to pull from; set one with: git -C \"$DOTYARD_REPO\" branch --set-upstream-to origin/<branch>"
@@ -40,7 +40,7 @@ _update_pull() {
     return 1
   fi
   if [[ -n $output ]]; then
-    _log_to_file "DEBUG" "  > $output"
+    write_to_log_file "DEBUG" "  > $output"
   fi
 
   # HEAD..@{u} = commits on the upstream that aren't here yet.
@@ -49,10 +49,10 @@ _update_pull() {
     log success "repo: up to date with $upstream"
     return 0
   fi
-  UPDATE_FROM="$(git -C "$DOTYARD_REPO" rev-parse HEAD 2>/dev/null)" || UPDATE_FROM=""
-  out "Incoming from $upstream:"
+  COMMIT_BEFORE_PULL="$(git -C "$DOTYARD_REPO" rev-parse HEAD 2>/dev/null)" || COMMIT_BEFORE_PULL=""
+  print_result "Incoming from $upstream:"
   while IFS= read -r output; do
-    out "  $output"
+    print_result "  $output"
   done <<<"$incoming"
   count="$(grep -c '' <<<"$incoming")"
 
@@ -63,7 +63,7 @@ _update_pull() {
     log error "git pull failed. Check: git -C \"$DOTYARD_REPO\" status. If a rebase is in progress, fix the files, then git rebase --continue (or git rebase --abort to undo)."
     return 1
   fi
-  PULLED=true
+  NEW_COMMITS_PULLED=true
   if [[ $DRY_RUN != true ]]; then
     log success "repo: pulled $count commit(s) from $upstream"
   fi
@@ -83,18 +83,18 @@ cmd_update() {
     log error "${DOTYARD_REPO:-the dotfiles repo} isn't a git repo; nothing to pull"
     exit 1
   fi
-  if ! _update_pull; then
+  if ! pull_dotfiles_repo; then
     exit 1
   fi
   # The pull may have changed manifest.yml or the hooks: read them again.
-  _require_config
-  if [[ $PULLED == true && $DRY_RUN != true ]]; then
-    _cfg_reload
+  require_manifest
+  if [[ $NEW_COMMITS_PULLED == true && $DRY_RUN != true ]]; then
+    reload_manifest
   fi
   local tool bad=""
-  _pick_tools update
-  for tool in ${TOOLS[@]+"${TOOLS[@]}"}; do
-    if ! _run_hook "$tool"; then
+  choose_tools update
+  for tool in ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}; do
+    if ! run_tool_hook "$tool"; then
       bad="${bad:+$bad, }$tool"
     fi
   done
@@ -102,9 +102,9 @@ cmd_update() {
     log error "update: hooks failed: $bad"
   fi
   # Without Omarchy: re-render the theme when a pulled template changed.
-  _render_theme
-  _next_steps
-  _update_summary
+  render_theme_if_changed
+  print_next_steps
+  print_new_release
   if [[ -n $bad ]]; then
     exit 1
   fi
@@ -112,17 +112,17 @@ cmd_update() {
 
 # After a pull to a new release: "dotfiles vOLD → vNEW" and what changed,
 # like oh-my-zsh after its update.
-_update_summary() {
+print_new_release() {
   local old new
-  if [[ $PULLED != true || $DRY_RUN == true || -z ${UPDATE_FROM:-} ]]; then
+  if [[ $NEW_COMMITS_PULLED != true || $DRY_RUN == true || -z ${COMMIT_BEFORE_PULL:-} ]]; then
     return 0
   fi
-  old="$(_release_tag "$UPDATE_FROM")"
-  new="$(_release_tag HEAD)"
+  old="$(print_release_tag "$COMMIT_BEFORE_PULL")"
+  new="$(print_release_tag HEAD)"
   if [[ -z $new || $new == "$old" ]]; then
     return 0
   fi
-  ui ""
-  ui "dotfiles ${old:-?} → $new"
-  _changelog "$UPDATE_FROM" HEAD
+  print_always ""
+  print_always "dotfiles ${old:-?} → $new"
+  print_changelog "$COMMIT_BEFORE_PULL" HEAD
 }

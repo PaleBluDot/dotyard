@@ -3,7 +3,7 @@
 # Clone one repo from a tool's clone: list if it isn't there yet. An
 # existing clone is never touched (oh-my-zsh updates itself). Returns 1
 # when the dest is in the way or the clone fails.
-_clone_one() {
+clone_repo() {
   local tool="$1" repo="$2" dest="$3"
   local dest_path="$HOME/$3" shown="~/$3"
   if [[ -z $repo || -z $dest ]]; then
@@ -20,15 +20,15 @@ _clone_one() {
   fi
   # Inside the repo (through a linked folder) the clone must be gitignored,
   # or it would show up as a nested repo in git status.
-  if [[ $DRY_RUN != true ]] && _inside_repo "$(dirname "$dest_path")" &&
-    ! git -C "$DOTYARD_REPO" check-ignore -q "$(_physical "$(dirname "$dest_path")")/$(basename "$dest_path")" 2>/dev/null; then
+  if [[ $DRY_RUN != true ]] && is_inside_dotfiles_repo "$(dirname "$dest_path")" &&
+    ! git -C "$DOTYARD_REPO" check-ignore -q "$(resolve_symlinks "$(dirname "$dest_path")")/$(basename "$dest_path")" 2>/dev/null; then
     log warn "$tool: $shown is inside the repo but not gitignored; add it to .gitignore"
   fi
   if ! command -v git >/dev/null 2>&1; then
     log error "$tool: git is needed to clone $repo; run: dotyard doctor"
     return 1
   fi
-  CHANGED=true
+  SOMETHING_CHANGED=true
   log info "$tool: cloning $repo into $shown"
   if ! run_cmd git clone --depth 1 "$repo" "$dest_path"; then
     log error "$tool: cloning $repo failed"
@@ -44,17 +44,17 @@ _clone_one() {
 # A clone inside the repo (through an old folder link) goes only when git
 # ignores it. Run before the links come out: an old folder link is how the
 # clone is reached.
-_unclone_tool() {
+remove_tool_clones() {
   local tool="$1" repo dest path shown url ok=true i
   local -a pairs=()
   while IFS= read -r repo; do
     pairs+=("$repo")
-  done < <(tool_clones "$tool")
+  done < <(list_tool_clones "$tool")
   # Last clone first: plugins before the clone they sit in.
   for ((i = ${#pairs[@]} - 1; i >= 0; i--)); do
     IFS=$'\t' read -r repo dest <<<"${pairs[i]}"
     path="$HOME/$dest"
-    shown="$(_tilde "$path")"
+    shown="$(shorten_home_path "$path")"
     [[ -d $path/.git ]] || continue
     url="$(git -C "$path" remote get-url origin 2>/dev/null || true)"
     if [[ ${url%.git} != "${repo%.git}" ]]; then
@@ -62,12 +62,12 @@ _unclone_tool() {
       ok=false
       continue
     fi
-    if _inside_repo "$path" && ! git -C "$DOTYARD_REPO" check-ignore -q "$(_physical "$path")" 2>/dev/null; then
+    if is_inside_dotfiles_repo "$path" && ! git -C "$DOTYARD_REPO" check-ignore -q "$(resolve_symlinks "$path")" 2>/dev/null; then
       log warn "$tool: $shown is inside the repo and not gitignored; left it alone"
       ok=false
       continue
     fi
-    CHANGED=true
+    SOMETHING_CHANGED=true
     run_cmd rm -rf "$path"
     if [[ $DRY_RUN != true ]]; then
       log success "$tool: removed the clone $shown"

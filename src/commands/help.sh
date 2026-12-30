@@ -5,7 +5,7 @@
 cmd_help() {
   local topic="${1:-}"
   case "$topic" in
-    "") _help_main ;;
+    "") show_help_overview ;;
     add)
       cat <<'EOF'
 dotyard add <tool...> [-d] [-v] [--force]
@@ -280,7 +280,7 @@ EOF
   esac
 }
 
-_help_main() {
+show_help_overview() {
   cat <<EOF
 Install, link and manage the tools in this repo.
 

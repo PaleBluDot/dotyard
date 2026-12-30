@@ -6,13 +6,13 @@
 # aliases, the shared functions, or every tool. Reads the repo; changes
 # nothing. Errors go to stderr.
 
-_list_usage() {
+show_list_usage() {
   echo "usage: dotyard list aliases|functions|tools" >&2
 }
 
 # Every alias name in config/shell/aliases, sorted, each once. The file is
 # read, not sourced, so aliases set only for zsh or only for bash show too.
-_list_aliases() {
+list_aliases() {
   local file="$DOTYARD_REPO/config/shell/aliases"
   if [[ -z $DOTYARD_REPO || ! -f $file ]]; then
     log error "no aliases file${DOTYARD_REPO:+ at $file}"
@@ -23,7 +23,7 @@ _list_aliases() {
 
 # Every function: config/shell/functions/ has one file per function, named
 # after it.
-_list_functions() {
+list_functions() {
   local dir="$DOTYARD_REPO/config/shell/functions" file
   if [[ -z $DOTYARD_REPO || ! -d $dir ]]; then
     log error "no functions folder${DOTYARD_REPO:+ at $dir}"
@@ -38,19 +38,19 @@ _list_functions() {
 
 cmd_list() {
   if [[ $# -ne 1 ]]; then
-    _list_usage
+    show_list_usage
     exit 2
   fi
   case "$1" in
-    aliases) _list_aliases ;;
-    functions) _list_functions ;;
+    aliases) list_aliases ;;
+    functions) list_functions ;;
     tools)
-      _require_config
-      manifest_tools
+      require_manifest
+      list_manifest_tools
       ;;
     *)
       log error "unknown list: $1"
-      _list_usage
+      show_list_usage
       exit 2
       ;;
   esac

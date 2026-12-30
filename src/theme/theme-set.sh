@@ -599,9 +599,9 @@ apply_theme() {
   # no --extras run needed.
   if [ -f "$HOOK" ]; then
     if [ "$RELOAD" = true ]; then
-      DOTYARD_THEME_SET=1 _hook_env bash "$HOOK" "$THEME"
+      DOTYARD_THEME_SET=1 run_with_old_variable_names bash "$HOOK" "$THEME"
     else
-      DOTYARD_THEME_SET=1 DOTYARD_THEME_NO_RELOAD=1 _hook_env bash "$HOOK" "$THEME"
+      DOTYARD_THEME_SET=1 DOTYARD_THEME_NO_RELOAD=1 run_with_old_variable_names bash "$HOOK" "$THEME"
     fi
   fi
   vscode_theme

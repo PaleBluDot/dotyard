@@ -13,20 +13,20 @@ cmd_interactive() { _interactive_link; }
 
 # dotyard with no command.
 _interactive_link() {
-  _require_config
+  require_manifest
   local tool
   local -a here=()
   while IFS= read -r tool; do
-    if _tool_is_used_here "$tool"; then
+    if tool_is_used_here "$tool"; then
       here+=("$tool")
     fi
-  done < <(manifest_tools)
-  _require_sudo link ${here[@]+"${here[@]}"}
-  _require_tty
+  done < <(list_manifest_tools)
+  ask_sudo_password link ${here[@]+"${here[@]}"}
+  require_terminal
   QUIET=true
   INTERACTIVE_FAILED=false
-  _screen_tools
-  _next_steps
+  show_setup_screen
+  print_next_steps
   if [[ $INTERACTIVE_FAILED == true ]]; then
     exit 1
   fi
@@ -34,83 +34,83 @@ _interactive_link() {
 
 # dotyard unlink with no tool: pick from the tools in config.yml (not the
 # required ones).
-_interactive_unlink() {
-  _require_config
+unlink_picked_tools() {
+  require_manifest
   local -a names=()
   local name n failed=false kept=""
   while IFS= read -r name; do
-    if _tool_is_required "$name"; then
+    if tool_is_required "$name"; then
       kept="${kept:+$kept, }$name"
     else
       names+=("$name")
     fi
-  done < <(_listed_tools)
-  _require_sudo unlink ${names[@]+"${names[@]}"}
-  _require_tty
+  done < <(list_config_tools)
+  ask_sudo_password unlink ${names[@]+"${names[@]}"}
+  require_terminal
   QUIET=true
 
-  ui ""
+  print_always ""
   if [[ ${#names[@]} -eq 0 ]]; then
-    ui "No tools in config.yml to unlink${kept:+ (required: $kept)}."
+    print_always "No tools in config.yml to unlink${kept:+ (required: $kept)}."
     return 0
   fi
-  if _use_gum; then
+  if can_use_gum; then
     local -a rows=()
     local chosen
-    GUM_WIDTH=4
+    GUM_NAME_WIDTH=4
     for name in "${names[@]}"; do
-      if [[ ${#name} -gt $GUM_WIDTH ]]; then
-        GUM_WIDTH=${#name}
+      if [[ ${#name} -gt $GUM_NAME_WIDTH ]]; then
+        GUM_NAME_WIDTH=${#name}
       fi
     done
     for name in "${names[@]}"; do
-      rows+=("$(_gum_row "$name")")
+      rows+=("$(print_gum_row "$name")")
     done
     if [[ -n $kept ]]; then
-      ui "Required, not listed (unlink --force <tool>): $kept"
+      print_always "Required, not listed (unlink --force <tool>): $kept"
     fi
-    if ! chosen="$(_gum_pick "Unlink and remove (keys below)" "" "${rows[@]}")"; then
-      ui "Cancelled; nothing changed."
+    if ! chosen="$(pick_many_with_gum "Unlink and remove (keys below)" "" "${rows[@]}")"; then
+      print_always "Cancelled; nothing changed."
       return 0
     fi
-    PICKS=()
+    PICKED_NUMBERS=()
     for ((n = 0; n < ${#names[@]}; n++)); do
       if [[ $'\n'$chosen$'\n' == *$'\n'"${rows[n]}"$'\n'* ]]; then
-        PICKS+=("$((n + 1))")
+        PICKED_NUMBERS+=("$((n + 1))")
       fi
     done
-    if [[ ${#PICKS[@]} -eq 0 ]]; then
+    if [[ ${#PICKED_NUMBERS[@]} -eq 0 ]]; then
       return 0
     fi
   else
-    ui "Tools in config.yml:"
+    print_always "Tools in config.yml:"
     for ((n = 0; n < ${#names[@]}; n++)); do
-      ui "$(printf '  %2d) %-16s %s' "$((n + 1))" "${names[n]}" "$(_state_text "${names[n]}")")"
+      print_always "$(printf '  %2d) %-16s %s' "$((n + 1))" "${names[n]}" "$(describe_tool_state "${names[n]}")")"
     done
     if [[ -n $kept ]]; then
-      ui "  Required (not listed; unlink --force <tool>): $kept"
+      print_always "  Required (not listed; unlink --force <tool>): $kept"
     fi
     while true; do
-      _ask "Unlink and remove: numbers (a = all), Enter = nothing: "
-      if [[ -z $ANSWER ]]; then
+      ask_for_answer "Unlink and remove: numbers (a = all), Enter = nothing: "
+      if [[ -z $TYPED_ANSWER ]]; then
         return 0
       fi
-      if _parse_picks "$ANSWER" "${#names[@]}"; then
+      if read_picked_numbers "$TYPED_ANSWER" "${#names[@]}"; then
         break
       fi
     done
   fi
 
-  for n in "${PICKS[@]}"; do
+  for n in "${PICKED_NUMBERS[@]}"; do
     name="${names[n - 1]}"
-    CHANGED=false
-    if ! _unlink_tool "$name"; then
-      ui "  $name: failed (see the messages above)"
+    SOMETHING_CHANGED=false
+    if ! take_down_tool "$name"; then
+      print_always "  $name: failed (see the messages above)"
       failed=true
     elif [[ $DRY_RUN == true ]]; then
-      ui "  Test: unlink $name"
+      print_always "  Test: unlink $name"
     else
-      ui "  $name: unlinked and removed"
+      print_always "  $name: unlinked and removed"
     fi
   done
   if [[ $failed == true ]]; then

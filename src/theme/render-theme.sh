@@ -1,6 +1,6 @@
 # Keeps the theme up to date on machines without Omarchy.
 #
-# _render_theme runs theme_set only when the theme, its colours, a template or
+# render_theme_if_changed runs theme_set only when the theme, its colours, a template or
 # the installed tools changed. Omarchy does this by itself.
 
 # Omarchy renders the templates on every theme change and runs the
@@ -14,7 +14,7 @@
 # colours, a template, the installed tools or theme-set changed.
 THEME_STATE_DIR="$HOME/.local/state/omarchy/current/theme"
 THEME_CHANGED=false
-_render_theme() {
+render_theme_if_changed() {
   THEME_CHANGED=false
   # theme-set writes theme.name too, so Omarchy is found by its own command.
   if command -v omarchy-theme-set >/dev/null 2>&1 || [[ -x ${OMARCHY_PATH:-/usr/share/omarchy}/bin/omarchy-theme-set ]]; then
@@ -42,7 +42,7 @@ _render_theme() {
   fi
   local stamp tpl tools
   tools="$(theme_set --tools)"
-  stamp="$( { echo "$theme"; echo "$tools"; cat "$colors"; declare -f theme_set; cat "$DOTYARD_REPO/config/theme/tools"; for tpl in "$DOTYARD_REPO/config/theme/templates"/*.tpl; do [[ -f $tpl ]] && cat "$tpl"; done; } | _sha256)"
+  stamp="$( { echo "$theme"; echo "$tools"; cat "$colors"; declare -f theme_set; cat "$DOTYARD_REPO/config/theme/tools"; for tpl in "$DOTYARD_REPO/config/theme/templates"/*.tpl; do [[ -f $tpl ]] && cat "$tpl"; done; } | calculate_sha256)"
   if [[ -f $THEME_STATE_DIR/.dotyard-stamp && $(<"$THEME_STATE_DIR/.dotyard-stamp") == "$stamp" ]]; then
     log debug "theme: $theme already rendered"
     return 0

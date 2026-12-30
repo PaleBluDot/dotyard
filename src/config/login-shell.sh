@@ -1,10 +1,10 @@
 # Makes the login shell match shell: under settings: in config.yml.
 
-SHELLS="zsh bash fish"
+SUPPORTED_SHELLS="zsh bash fish"
 
 # The login shell's name (zsh, bash, …) from the user database; $SHELL
 # when that can't be read.
-_login_shell() {
+print_login_shell() {
   local user path=""
   user="$(id -un 2>/dev/null || echo "${USER:-}")"
   if command -v getent >/dev/null 2>&1; then
@@ -20,17 +20,17 @@ _login_shell() {
 # /etc/shells is left alone: the package adds the shell there, and when it
 # didn't, that's a next step. Windows has no login shell to change.
 # Returns 1 when the shell wasn't changed (the next step says why).
-_shell_apply() {
+change_login_shell() {
   local shell path
-  shell="$(_cfg_setting shell)"
+  shell="$(print_setting shell)"
   if [[ -z $shell || $PLATFORM == windows ]]; then
     return 0
   fi
-  if [[ " $SHELLS " != *" $shell "* ]]; then
-    log warn "settings.shell: $shell isn't one of: $SHELLS; login shell left as it is"
+  if [[ " $SUPPORTED_SHELLS " != *" $shell "* ]]; then
+    log warn "settings.shell: $shell isn't one of: $SUPPORTED_SHELLS; login shell left as it is"
     return 1
   fi
-  if [[ $(_login_shell) == "$shell" ]]; then
+  if [[ $(print_login_shell) == "$shell" ]]; then
     log debug "shell: $shell is already the login shell"
     return 0
   fi
@@ -47,7 +47,7 @@ _shell_apply() {
     NEXT_STEPS+="shell: $path isn't in /etc/shells; add it (echo $path | sudo tee -a /etc/shells), then run: chsh -s $path"$'\n'
     return 1
   fi
-  ui "Login shell: $shell (chsh asks for your password)"
+  print_always "Login shell: $shell (chsh asks for your password)"
   if ! chsh -s "$path" </dev/tty; then
     NEXT_STEPS+="shell: chsh didn't change the login shell; run: chsh -s $path"$'\n'
     return 1

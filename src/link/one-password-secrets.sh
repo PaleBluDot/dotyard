@@ -1,6 +1,6 @@
 # Signs in to 1Password and fills in files that hold op:// references.
 #
-# opsignin signs in once for all shells. _inject_path writes the filled-in file
+# opsignin signs in once for all shells. create_file_with_secrets writes the filled-in file
 # outside the repo, readable only by the user.
 
 # opsignin — sign in to the 1Password CLI once, for every shell, until shutdown.
@@ -105,11 +105,11 @@ _opsignin_keepalive() {
 # password, once per run, and the session is shared from then on. Hooks
 # (the ssh functions) get it too. No terminal, or cancelled: false, and the
 # caller's op call says what failed.
-OP_SIGNIN_TRIED=false
-_op_signin() {
+ONE_PASSWORD_SIGN_IN_TRIED=false
+sign_in_to_one_password_once() {
   opsignin --check && return 0
-  [[ $OP_SIGNIN_TRIED == true ]] && return 1
-  OP_SIGNIN_TRIED=true
+  [[ $ONE_PASSWORD_SIGN_IN_TRIED == true ]] && return 1
+  ONE_PASSWORD_SIGN_IN_TRIED=true
   { : </dev/tty; } 2>/dev/null || return 1
   log info "1Password: signed out; signing in (op signin asks for your password)"
   opsignin </dev/tty 2>/dev/tty
@@ -123,7 +123,7 @@ _op_signin() {
 # The header records the source's SHA-256. When it still matches, the file
 # is left alone without calling op (no 1Password unlock prompt on every
 # update); --force fills it in again anyway, for values changed in 1Password.
-_inject_path() {
+create_file_with_secrets() {
   local tool="$1" src_path="$2" dest="$3"
   local dest_path="$HOME/$3" shown="~/$3" tmp err src_hash
   local first="# GENERATED FILE: do not edit. Changes here are overwritten."
@@ -131,7 +131,7 @@ _inject_path() {
     log error "$tool: source ${src_path#"$DOTYARD_REPO"/} doesn't exist"
     return 1
   fi
-  src_hash="$(_sha256 <"$src_path")"
+  src_hash="$(calculate_sha256 <"$src_path")"
   if [[ $FORCE != true && -f $dest_path && ! -L $dest_path && $(head -n 1 "$dest_path") == "$first" ]] &&
     head -n 5 "$dest_path" | grep -qxF "# Source-SHA256: $src_hash"; then
     log success "$tool: already up to date: $shown (source unchanged; --force fills it in from 1Password again)"
@@ -141,7 +141,7 @@ _inject_path() {
     log warn "$tool: $shown needs the 1Password CLI (op) to fill in its op:// references; skipped"
     return 1
   fi
-  if _inside_repo "$(dirname "$dest_path")"; then
+  if is_inside_dotfiles_repo "$(dirname "$dest_path")"; then
     log error "$tool: $shown is inside the repo; not writing secrets there"
     return 1
   fi
@@ -149,13 +149,13 @@ _inject_path() {
     log warn "$tool: $shown is a real folder; left it alone"
     return 1
   fi
-  CHANGED=true
+  SOMETHING_CHANGED=true
   if [[ $DRY_RUN == true ]]; then
     log info "dry run, would fill $shown from ${src_path#"$DOTYARD_REPO"/} with op inject (owner-only)"
     return 0
   fi
 
-  _op_signin || true
+  sign_in_to_one_password_once || true
   mkdir -p "$(dirname "$dest_path")"
   tmp="$(mktemp "$(dirname "$dest_path")/.dotyard-inject.XXXXXX")"
   log info "running: op inject -i ${src_path#"$DOTYARD_REPO"/} -o $shown"
@@ -172,7 +172,7 @@ _inject_path() {
     head -n 5 "$dest_path" | grep -qxF "# Source-SHA256: $src_hash" &&
     tail -n +6 "$dest_path" | cmp -s - "$tmp"; then
     rm -f "$tmp"
-    CHANGED=false
+    SOMETHING_CHANGED=false
     log success "$tool: already up to date: $shown (filled in from 1Password)"
     return 0
   fi
@@ -181,10 +181,10 @@ _inject_path() {
   fi
   {
     printf '%s\n' "$first" \
-      "# Source: $(_tilde "$src_path") (op:// references filled in by op inject)" \
+      "# Source: $(shorten_home_path "$src_path") (op:// references filled in by op inject)" \
       "# Source-SHA256: $src_hash" \
       "# Edit the source, then run: dotyard link $tool" \
-      "# Generated: $(_timestamp)"
+      "# Generated: $(current_timestamp)"
     cat "$tmp"
   } >"$tmp.full"
   chmod 600 "$tmp.full"

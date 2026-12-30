@@ -1,6 +1,6 @@
 # The setup screen, where you choose the tools for this machine.
 #
-# _screen_tools shows the lists, asks for confirmation, and then links and
+# show_setup_screen shows the lists, asks for confirmation, and then links and
 # unlinks the tools that were picked.
 
 # The interactive setup: every tool used on this platform. Step 1 picks
@@ -9,66 +9,66 @@
 # (install, link, hook) and each one switched off is unlinked (package and
 # links removed).
 INTERACTIVE_FAILED=false
-_screen_tools() {
+show_setup_screen() {
   local -a names=() selected=() before=() required=()
   local name mark i n
   while IFS= read -r name; do
-    _tool_is_used_here "$name" || continue
+    tool_is_used_here "$name" || continue
     names+=("$name")
-    if _tool_is_listed "$name"; then
+    if tool_is_in_config "$name"; then
       selected+=(true)
       before+=(true)
     else
       selected+=(false)
       before+=(false)
     fi
-    if _tool_is_required "$name"; then
+    if tool_is_required "$name"; then
       required+=(true)
     else
       required+=(false)
     fi
-  done < <(manifest_tools)
+  done < <(list_manifest_tools)
 
-  ui ""
+  print_always ""
   if [[ ${#names[@]} -eq 0 ]]; then
-    ui "Tools: none for ${PLATFORM:-this platform} (add them to manifest.yml)"
+    print_always "Tools: none for ${PLATFORM:-this platform} (add them to manifest.yml)"
     return 0
   fi
 
   # Step 1: the tools.
-  if _use_gum; then
+  if can_use_gum; then
     local -a rows=()
     local checked="" chosen row
-    GUM_WIDTH=4
+    GUM_NAME_WIDTH=4
     for name in "${names[@]}"; do
-      if [[ ${#name} -gt $GUM_WIDTH ]]; then
-        GUM_WIDTH=${#name}
+      if [[ ${#name} -gt $GUM_NAME_WIDTH ]]; then
+        GUM_NAME_WIDTH=${#name}
       fi
     done
     for ((i = 0; i < ${#names[@]}; i++)); do
-      row="$(_gum_row "${names[i]}" "$([[ ${required[i]} == true ]] && echo required)")"
+      row="$(print_gum_row "${names[i]}" "$([[ ${required[i]} == true ]] && echo required)")"
       rows+=("$row")
       if [[ ${selected[i]} == true ]]; then
         checked="${checked:+$checked,}$row"
       fi
     done
-    if ! chosen="$(_gum_pick "Tools used here (keys below; required ones stay on)" "$checked" "${rows[@]}")"; then
-      ui "Cancelled; nothing changed."
+    if ! chosen="$(pick_many_with_gum "Tools used here (keys below; required ones stay on)" "$checked" "${rows[@]}")"; then
+      print_always "Cancelled; nothing changed."
       return 0
     fi
     for ((i = 0; i < ${#names[@]}; i++)); do
       if [[ $'\n'$chosen$'\n' == *$'\n'"${rows[i]}"$'\n'* ]]; then
         selected[i]=true
       elif [[ ${required[i]} == true ]]; then
-        ui "  ${names[i]} is required here; dotyard unlink --force ${names[i]} removes it."
+        print_always "  ${names[i]} is required here; dotyard unlink --force ${names[i]} removes it."
         selected[i]=true
       else
         selected[i]=false
       fi
     done
   fi
-  while ! _use_gum; do
-    ui "Tools ([x] = used here, [R] = required here):"
+  while ! can_use_gum; do
+    print_always "Tools ([x] = used here, [R] = required here):"
     for ((i = 0; i < ${#names[@]}; i++)); do
       mark=" "
       if [[ ${required[i]} == true ]]; then
@@ -76,20 +76,20 @@ _screen_tools() {
       elif [[ ${selected[i]} == true ]]; then
         mark="x"
       fi
-      ui "$(printf '  %2d) [%s] %-16s %s' "$((i + 1))" "$mark" "${names[i]}" "$(_state_text "${names[i]}")")"
+      print_always "$(printf '  %2d) [%s] %-16s %s' "$((i + 1))" "$mark" "${names[i]}" "$(describe_tool_state "${names[i]}")")"
     done
-    _ask "Enter = continue, or numbers to switch on/off (a = all on): "
-    if [[ -z $ANSWER ]]; then
+    ask_for_answer "Enter = continue, or numbers to switch on/off (a = all on): "
+    if [[ -z $TYPED_ANSWER ]]; then
       break
     fi
-    if [[ $ANSWER == a || $ANSWER == A ]]; then
+    if [[ $TYPED_ANSWER == a || $TYPED_ANSWER == A ]]; then
       for ((i = 0; i < ${#names[@]}; i++)); do
         selected[i]=true
       done
-    elif _parse_picks "$ANSWER" "${#names[@]}"; then
-      for n in "${PICKS[@]}"; do
+    elif read_picked_numbers "$TYPED_ANSWER" "${#names[@]}"; then
+      for n in "${PICKED_NUMBERS[@]}"; do
         if [[ ${required[n - 1]} == true ]]; then
-          ui "  ${names[n - 1]} is required here; dotyard unlink --force ${names[n - 1]} removes it."
+          print_always "  ${names[n - 1]} is required here; dotyard unlink --force ${names[n - 1]} removes it."
         elif [[ ${selected[n - 1]} == true ]]; then
           selected[n - 1]=false
         else
@@ -97,7 +97,7 @@ _screen_tools() {
         fi
       done
     fi
-    ui ""
+    print_always ""
   done
 
   # Step 2: which picked tools are required here. Only the ones that
@@ -110,8 +110,8 @@ _screen_tools() {
   done
   if [[ ${#picked[@]} -gt 0 ]]; then
     local -a was_required=("${required[@]}")
-    ui ""
-    if _use_gum; then
+    print_always ""
+    if can_use_gum; then
       local -a req_rows=()
       local req_checked="" req_chosen
       for i in "${picked[@]}"; do
@@ -120,39 +120,39 @@ _screen_tools() {
           req_checked="${req_checked:+$req_checked,}${names[i]}"
         fi
       done
-      if ! req_chosen="$(_gum_pick "Required here: unlink and this screen keep them (keys below)" "$req_checked" "${req_rows[@]}")"; then
-        ui "Cancelled; nothing changed."
+      if ! req_chosen="$(pick_many_with_gum "Required here: unlink and this screen keep them (keys below)" "$req_checked" "${req_rows[@]}")"; then
+        print_always "Cancelled; nothing changed."
         return 0
       fi
       for i in "${picked[@]}"; do
         if [[ $'\n'$req_chosen$'\n' == *$'\n'"${names[i]}"$'\n'* ]]; then
           required[i]=true
         elif [[ ${was_required[i]} == true ]]; then
-          ui "  ${names[i]} is already required; dotyard unlink --force ${names[i]} takes it off."
+          print_always "  ${names[i]} is already required; dotyard unlink --force ${names[i]} takes it off."
         else
           required[i]=false
         fi
       done
     fi
-    while ! _use_gum; do
-      ui "Required here ([R] = unlink and this screen keep it):"
+    while ! can_use_gum; do
+      print_always "Required here ([R] = unlink and this screen keep it):"
       for ((n = 0; n < ${#picked[@]}; n++)); do
         i="${picked[n]}"
         mark=" "
         if [[ ${required[i]} == true ]]; then
           mark="R"
         fi
-        ui "$(printf '  %2d) [%s] %s' "$((n + 1))" "$mark" "${names[i]}")"
+        print_always "$(printf '  %2d) [%s] %s' "$((n + 1))" "$mark" "${names[i]}")"
       done
-      _ask "Enter = continue, or numbers to switch required on/off: "
-      if [[ -z $ANSWER ]]; then
+      ask_for_answer "Enter = continue, or numbers to switch required on/off: "
+      if [[ -z $TYPED_ANSWER ]]; then
         break
       fi
-      if _parse_picks "$ANSWER" "${#picked[@]}"; then
-        for n in "${PICKS[@]}"; do
+      if read_picked_numbers "$TYPED_ANSWER" "${#picked[@]}"; then
+        for n in "${PICKED_NUMBERS[@]}"; do
           i="${picked[n - 1]}"
           if [[ ${was_required[i]} == true ]]; then
-            ui "  ${names[i]} is already required; dotyard unlink --force ${names[i]} takes it off."
+            print_always "  ${names[i]} is already required; dotyard unlink --force ${names[i]} takes it off."
           elif [[ ${required[i]} == true ]]; then
             required[i]=false
           else
@@ -160,7 +160,7 @@ _screen_tools() {
           fi
         done
       fi
-      ui ""
+      print_always ""
     done
   fi
 
@@ -177,27 +177,27 @@ _screen_tools() {
     themes+=("${line:2}")
   done < <(theme_set list 2>/dev/null)
   if [[ ${#themes[@]} -gt 0 ]]; then
-    ui ""
-    if _use_gum; then
-      if ! theme_pick="$(_gum_pick_one "Theme${current_theme:+ (now: $current_theme)} (keys below)" "$current_theme" "${themes[@]}")"; then
-        ui "Cancelled; nothing changed."
+    print_always ""
+    if can_use_gum; then
+      if ! theme_pick="$(pick_one_with_gum "Theme${current_theme:+ (now: $current_theme)} (keys below)" "$current_theme" "${themes[@]}")"; then
+        print_always "Cancelled; nothing changed."
         return 0
       fi
     else
-      ui "Theme${current_theme:+ (now: $current_theme)}:"
+      print_always "Theme${current_theme:+ (now: $current_theme)}:"
       for ((n = 0; n < ${#themes[@]}; n++)); do
-        ui "$(printf '  %2d) %s' "$((n + 1))" "${themes[n]}")"
+        print_always "$(printf '  %2d) %s' "$((n + 1))" "${themes[n]}")"
       done
       while true; do
-        _ask "Theme number, Enter = keep ${current_theme:-as it is}: "
-        if [[ -z $ANSWER ]]; then
+        ask_for_answer "Theme number, Enter = keep ${current_theme:-as it is}: "
+        if [[ -z $TYPED_ANSWER ]]; then
           break
         fi
-        if [[ $ANSWER =~ ^[0-9]+$ && $ANSWER -ge 1 && $ANSWER -le ${#themes[@]} ]]; then
-          theme_pick="${themes[ANSWER - 1]}"
+        if [[ $TYPED_ANSWER =~ ^[0-9]+$ && $TYPED_ANSWER -ge 1 && $TYPED_ANSWER -le ${#themes[@]} ]]; then
+          theme_pick="${themes[TYPED_ANSWER - 1]}"
           break
         fi
-        ui "  a number from 1 to ${#themes[@]}"
+        print_always "  a number from 1 to ${#themes[@]}"
       done
     fi
   fi
@@ -208,42 +208,42 @@ _screen_tools() {
   # tools.
   local -a shells=()
   local shell_now="" shell_start="" shell_pick=""
-  if [[ $PLATFORM != windows && ( -z $(_cfg_setting shell) || $FORCE == true ) ]]; then
-    for name in $SHELLS; do
-      if _tool_is_used_here "$name"; then
+  if [[ $PLATFORM != windows && ( -z $(print_setting shell) || $FORCE == true ) ]]; then
+    for name in $SUPPORTED_SHELLS; do
+      if tool_is_used_here "$name"; then
         shells+=("$name")
       fi
     done
   fi
   if [[ ${#shells[@]} -gt 0 ]]; then
-    shell_now="$(_login_shell)"
-    shell_start="$(_cfg_setting shell)"
+    shell_now="$(print_login_shell)"
+    shell_start="$(print_setting shell)"
     if [[ -z $shell_start && " ${shells[*]} " == *" $shell_now "* ]]; then
       shell_start="$shell_now"
     fi
     shell_start="${shell_start:-zsh}"
-    ui ""
-    if _use_gum; then
-      if ! shell_pick="$(_gum_pick_one "Login shell${shell_now:+ (now: $shell_now)} (keys below)" "$shell_start" "${shells[@]}")"; then
-        ui "Cancelled; nothing changed."
+    print_always ""
+    if can_use_gum; then
+      if ! shell_pick="$(pick_one_with_gum "Login shell${shell_now:+ (now: $shell_now)} (keys below)" "$shell_start" "${shells[@]}")"; then
+        print_always "Cancelled; nothing changed."
         return 0
       fi
     else
-      ui "Login shell${shell_now:+ (now: $shell_now)}:"
+      print_always "Login shell${shell_now:+ (now: $shell_now)}:"
       for ((n = 0; n < ${#shells[@]}; n++)); do
-        ui "$(printf '  %2d) %s' "$((n + 1))" "${shells[n]}")"
+        print_always "$(printf '  %2d) %s' "$((n + 1))" "${shells[n]}")"
       done
       while true; do
-        _ask "Shell number, Enter = $shell_start: "
-        if [[ -z $ANSWER ]]; then
+        ask_for_answer "Shell number, Enter = $shell_start: "
+        if [[ -z $TYPED_ANSWER ]]; then
           shell_pick="$shell_start"
           break
         fi
-        if [[ $ANSWER =~ ^[0-9]+$ && $ANSWER -ge 1 && $ANSWER -le ${#shells[@]} ]]; then
-          shell_pick="${shells[ANSWER - 1]}"
+        if [[ $TYPED_ANSWER =~ ^[0-9]+$ && $TYPED_ANSWER -ge 1 && $TYPED_ANSWER -le ${#shells[@]} ]]; then
+          shell_pick="${shells[TYPED_ANSWER - 1]}"
           break
         fi
-        ui "  a number from 1 to ${#shells[@]}"
+        print_always "  a number from 1 to ${#shells[@]}"
       done
     fi
     for ((i = 0; i < ${#names[@]}; i++)); do
@@ -260,9 +260,9 @@ _screen_tools() {
   for pass in high required rest; do
     for ((i = 0; i < ${#names[@]}; i++)); do
       case "$pass" in
-        high) _tool_is_high "${names[i]}" || continue ;;
-        required) { ! _tool_is_high "${names[i]}" && [[ ${required[i]} == true ]]; } || continue ;;
-        rest) { ! _tool_is_high "${names[i]}" && [[ ${required[i]} != true ]]; } || continue ;;
+        high) tool_has_high_priority "${names[i]}" || continue ;;
+        required) { ! tool_has_high_priority "${names[i]}" && [[ ${required[i]} == true ]]; } || continue ;;
+        rest) { ! tool_has_high_priority "${names[i]}" && [[ ${required[i]} != true ]]; } || continue ;;
       esac
       order+=("$i")
     done
@@ -275,10 +275,10 @@ _screen_tools() {
       total=$((total + 1))
     fi
   done
-  ui ""
+  print_always ""
   for i in "${order[@]}"; do
     name="${names[i]}"
-    CHANGED=false
+    SOMETHING_CHANGED=false
     if [[ ${selected[i]} == true || ${before[i]} == true ]]; then
       step=$((step + 1))
     fi
@@ -288,24 +288,24 @@ _screen_tools() {
       if [[ ${required[i]} == true ]]; then
         as=required
       fi
-      if ! _link_tool "$name" "$as"; then
-        ui "  $at $name: failed (see the messages above)"
+      if ! set_up_tool "$name" "$as"; then
+        print_always "  $at $name: failed (see the messages above)"
         INTERACTIVE_FAILED=true
-      elif [[ $CHANGED != true ]]; then
-        ui "  $at $name: already installed and linked"
+      elif [[ $SOMETHING_CHANGED != true ]]; then
+        print_always "  $at $name: already installed and linked"
       elif [[ $DRY_RUN == true ]]; then
-        ui "  $at Test: $(_tool_with_version "$name")"
+        print_always "  $at Test: $(print_tool_with_version "$name")"
       else
-        ui "  $at $name: installed and linked ($(_tool_installed_version "$name"))"
+        print_always "  $at $name: installed and linked ($(print_installed_version "$name"))"
       fi
     elif [[ ${before[i]} == true ]]; then
-      if ! _unlink_tool "$name"; then
-        ui "  $at $name: unlinking failed (see the messages above)"
+      if ! take_down_tool "$name"; then
+        print_always "  $at $name: unlinking failed (see the messages above)"
         INTERACTIVE_FAILED=true
       elif [[ $DRY_RUN == true ]]; then
-        ui "  $at Test: unlink $name"
+        print_always "  $at Test: unlink $name"
       else
-        ui "  $at $name: unlinked and removed"
+        print_always "  $at $name: unlinked and removed"
       fi
     fi
   done
@@ -314,11 +314,11 @@ _screen_tools() {
   # omarchy-theme-set on Omarchy).
   if [[ -n $theme_pick && $theme_pick != "$current_theme" ]]; then
     if [[ $DRY_RUN == true ]]; then
-      ui "  Test: theme $theme_pick"
+      print_always "  Test: theme $theme_pick"
     elif theme_set --quiet "$theme_pick"; then
-      ui "  theme: $theme_pick"
+      print_always "  theme: $theme_pick"
     else
-      ui "  theme: switching to $theme_pick failed (see the messages above)"
+      print_always "  theme: switching to $theme_pick failed (see the messages above)"
       INTERACTIVE_FAILED=true
     fi
   fi
@@ -326,14 +326,14 @@ _screen_tools() {
   # The login shell: saved in config.yml, then chsh when it isn't the
   # login shell yet (a failed chsh is a next step).
   if [[ -n $shell_pick ]]; then
-    if ! _config_setting_set shell "$shell_pick"; then
+    if ! save_setting shell "$shell_pick"; then
       INTERACTIVE_FAILED=true
     elif [[ $shell_pick == "$shell_now" ]]; then
-      ui "  shell: $shell_pick (already the login shell)"
+      print_always "  shell: $shell_pick (already the login shell)"
     elif [[ $DRY_RUN == true ]]; then
-      ui "  Test: login shell $shell_pick (chsh)"
-    elif _shell_apply; then
-      ui "  shell: $shell_pick is the login shell (log out and back in)"
+      print_always "  Test: login shell $shell_pick (chsh)"
+    elif change_login_shell; then
+      print_always "  shell: $shell_pick is the login shell (log out and back in)"
     fi
   fi
 }

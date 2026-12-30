@@ -7,7 +7,7 @@
 # workflow creates for each version (e.g. v2.1.7). No version is written in
 # the script. Without a clone (curl | bash before cloning), the newest tag
 # on GitHub; offline, "unknown".
-_version() {
+print_dotfiles_version() {
   local tag=""
   if ! command -v git >/dev/null 2>&1; then
     echo "unknown"
@@ -24,6 +24,6 @@ _version() {
 }
 
 # One line with the version, for help, status and doctor.
-_title() {
-  printf 'dotyard %s\n\n' "$(_version)"
+print_version_title() {
+  printf 'dotyard %s\n\n' "$(print_dotfiles_version)"
 }

@@ -1,12 +1,12 @@
 # Finds the user's dotfiles repo and the folder dotyard itself is in.
 #
-# resolve_dotfiles sets DOTYARD_REPO (the dotfiles repo), SCRIPT_DIR (dotyard's
+# find_dotfiles_repo sets DOTYARD_REPO (the dotfiles repo), DOTYARD_FOLDER (dotyard's
 # own folder), RUNNING_FROM_FILE (false from curl | bash), and the paths of the
 # manifest, the hooks and config.yml.
 
 # The real folder a file is in, following symlinks to it. Nothing (and
 # false) when that folder doesn't exist.
-_real_dir() {
+folder_of_real_file() {
   local src="$1" target
   while [[ -L $src ]]; do
     target="$(readlink "$src")"
@@ -22,15 +22,15 @@ _real_dir() {
 # when set. Otherwise: the folder this script lives in, following symlinks,
 # then the repo ~/.local/bin/dotfiles links to, then SUGGESTED_REPO_DIR,
 # each only when it has a manifest.yml.
-# SCRIPT_DIR is the folder this script lives in, for its own command link.
+# DOTYARD_FOLDER is the folder this script lives in, for its own command link.
 # SELF_FILE is the file the user started. The launcher and the combined file
 # set it on their first lines, because in here BASH_SOURCE would name this
 # src/ file instead. It is empty from curl | bash.
-SCRIPT_DIR=""
-resolve_dotfiles() {
+DOTYARD_FOLDER=""
+find_dotfiles_repo() {
   if [[ -n $SELF_FILE && -f $SELF_FILE ]]; then
     RUNNING_FROM_FILE=true
-    SCRIPT_DIR="$(_real_dir "$SELF_FILE")"
+    DOTYARD_FOLDER="$(folder_of_real_file "$SELF_FILE")"
   fi
   if [[ -n ${DOTYARD_REPO:-} ]]; then
     log debug "DOTYARD_REPO from the environment: $DOTYARD_REPO"
@@ -42,10 +42,10 @@ resolve_dotfiles() {
     if [[ $RUNNING_FROM_FILE == true ]]; then
       local dir="" link="$HOME/.local/bin/dotfiles"
       if [[ -L $link && -e $link ]]; then
-        dir="$(_real_dir "$link")" || dir=""
+        dir="$(folder_of_real_file "$link")" || dir=""
       fi
-      if [[ -f $SCRIPT_DIR/config/dotfiles/manifest.yml ]]; then
-        DOTYARD_REPO="$SCRIPT_DIR"
+      if [[ -f $DOTYARD_FOLDER/config/dotfiles/manifest.yml ]]; then
+        DOTYARD_REPO="$DOTYARD_FOLDER"
         log debug "DOTYARD_REPO not set; using the script's folder: $DOTYARD_REPO"
       elif [[ -n $dir && -f $dir/config/dotfiles/manifest.yml ]]; then
         DOTYARD_REPO="$dir"

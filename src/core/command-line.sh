@@ -1,13 +1,13 @@
 # Reads the command line.
 #
-# parse_args sets the flag variables and puts everything else (the command and
-# its tools) in ARGS. warn_unused_flags says when a flag has no effect on the
+# read_command_line sets the flag variables and puts everything else (the command and
+# its tools) in COMMAND_ARGUMENTS. warn_unused_flags says when a flag has no effect on the
 # command it was given to.
 
-# Flags can go anywhere on the line. Everything else lands in ARGS.
+# Flags can go anywhere on the line. Everything else lands in COMMAND_ARGUMENTS.
 # Short flags combine: -dv = -d -v.
-ARGS=()
-parse_args() {
+COMMAND_ARGUMENTS=()
+read_command_line() {
   local arg i char
   for arg in "$@"; do
     case "$arg" in
@@ -34,7 +34,7 @@ parse_args() {
         log error "unknown flag: $arg (see: dotyard help)"
         exit 2
         ;;
-      *) ARGS+=("$arg") ;;
+      *) COMMAND_ARGUMENTS+=("$arg") ;;
     esac
   done
 }

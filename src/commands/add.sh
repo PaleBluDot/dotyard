@@ -4,7 +4,7 @@
 # manifest.yml, and links the config back into place.
 
 # Detect the package name that installed $tool on the current OS, if any.
-_detect_tool_package() {
+find_package_of_tool() {
   local tool="$1" cmd pkg="" lower real_cmd out
   cmd="$(command -v "$tool" 2>/dev/null || true)"
   if [[ -z $cmd ]]; then
@@ -71,13 +71,13 @@ _detect_tool_package() {
 # package on this machine and link to ~/.config/<tool>, backs up the original,
 # and links it into place (also adding it to config.yml tools:).
 cmd_add() {
-  _require_config
+  require_manifest
   if [[ $# -eq 0 ]]; then
     log error "add needs a tool name, e.g. dotyard add starship"
     exit 2
   fi
 
-  TOOLS=("$@")
+  SELECTED_TOOLS=("$@")
   local arg tool src_config src_copy repo_config pkg good="" bad="" has_tool target bak yq_entry
   for arg in "$@"; do
     tool="${arg%/}"
@@ -91,15 +91,15 @@ cmd_add() {
     repo_config="$DOTYARD_REPO/config/$tool"
 
     if [[ ! -e $src_config && ! -L $src_config ]]; then
-      log error "$tool: $(_tilde "$src_config") does not exist"
+      log error "$tool: $(shorten_home_path "$src_config") does not exist"
       bad="${bad:+$bad, }$tool"
       continue
     fi
 
     if [[ -L $src_config ]]; then
-      target="$(_physical "$src_config")"
-      if [[ $target == "$(_physical "$repo_config")" ]]; then
-        log warn "$tool: $(_tilde "$src_config") is already linked to the repo"
+      target="$(resolve_symlinks "$src_config")"
+      if [[ $target == "$(resolve_symlinks "$repo_config")" ]]; then
+        log warn "$tool: $(shorten_home_path "$src_config") is already linked to the repo"
         continue
       fi
     fi
@@ -116,7 +116,7 @@ cmd_add() {
       fi
     fi
 
-    has_tool="$(_yq ".tools.\"$tool\" // \"\"" 2>/dev/null || true)"
+    has_tool="$(query_yaml ".tools.\"$tool\" // \"\"" 2>/dev/null || true)"
     if [[ -n $has_tool && $has_tool != "null" && $has_tool != '""' ]]; then
       if [[ $FORCE != true ]]; then
         log error "$tool: already exists in manifest.yml; use --force to overwrite"
@@ -126,7 +126,7 @@ cmd_add() {
       log warn "$tool: --force: updating entry in manifest.yml"
     fi
 
-    pkg="$(_detect_tool_package "$tool")"
+    pkg="$(find_package_of_tool "$tool")"
     if [[ -n $pkg ]]; then
       log info "$tool: detected package on ${PLATFORM:-this platform}: $pkg"
     else
@@ -135,14 +135,14 @@ cmd_add() {
 
     # 1. Copy ~/.config/<tool> into config/<tool> in repo
     if [[ $DRY_RUN == true ]]; then
-      log info "dry run, would copy $(_tilde "$src_config") -> config/$tool"
+      log info "dry run, would copy $(shorten_home_path "$src_config") -> config/$tool"
     else
       run_cmd mkdir -p "$DOTYARD_REPO/config"
       src_copy="$src_config"
       # Copy the target's contents when ~/.config/<tool> is an existing
       # symlink. The symlink itself is moved to the backup below.
       if [[ -L $src_copy ]]; then
-        src_copy="$(_physical "$src_copy")"
+        src_copy="$(resolve_symlinks "$src_copy")"
       fi
       if [[ -d $src_config ]]; then
         run_cmd cp -R "$src_copy" "$repo_config"
@@ -153,7 +153,7 @@ cmd_add() {
         run_cmd rm -rf "$repo_config/.git"
         log warn "$tool: removed .git from repo copy (nested repos not supported)"
       fi
-      log success "$tool: copied $(_tilde "$src_config") -> config/$tool"
+      log success "$tool: copied $(shorten_home_path "$src_config") -> config/$tool"
     fi
 
     # 2. Add entry to manifest.yml
@@ -174,7 +174,7 @@ cmd_add() {
 
     # 3. Back up ~/.config/<tool> so linking won't conflict with a real folder
     if [[ $DRY_RUN == true ]]; then
-      log info "dry run, would replace $(_tilde "$src_config") with symlink -> config/$tool"
+      log info "dry run, would replace $(shorten_home_path "$src_config") with symlink -> config/$tool"
     else
       if [[ $FORCE == true ]]; then
         run_cmd rm -rf "$src_config"
@@ -184,17 +184,17 @@ cmd_add() {
           run_cmd rm -rf "$bak"
         fi
         run_cmd mv "$src_config" "$bak"
-        log warn "$tool: backed up $(_tilde "$src_config") to $(_tilde "$bak")"
+        log warn "$tool: backed up $(shorten_home_path "$src_config") to $(shorten_home_path "$bak")"
       fi
     fi
 
     # 4. Reload manifest.yml cache and link the tool
     if [[ $DRY_RUN != true ]]; then
-      CFG_LOADED=false
-      CFG_TOOLS=""
-      _cfg_load
-      CHANGED=false
-      if ! _link_tool "$tool" tools; then
+      MANIFEST_LOADED=false
+      MANIFEST_TOOL_NAMES=""
+      load_manifest
+      SOMETHING_CHANGED=false
+      if ! set_up_tool "$tool" tools; then
         bad="${bad:+$bad, }$tool"
       else
         good="${good:+$good, }$tool"
@@ -204,8 +204,8 @@ cmd_add() {
     fi
   done
 
-  _render_theme
-  _summary "added and linked" "$good" "$bad"
+  render_theme_if_changed
+  print_run_summary "added and linked" "$good" "$bad"
   if [[ -n $bad ]]; then
     exit 1
   fi

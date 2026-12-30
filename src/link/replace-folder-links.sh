@@ -9,16 +9,16 @@
 # the old folder link (~/.config/zsh/oh-my-zsh, really config/zsh/oh-my-zsh)
 # are moved out of the repo into the real folder, so they aren't left
 # behind in the repo or cloned a second time.
-UNFOLDED=""   # folder links replaced (or, in a dry run, that would have been)
-_unfold_tool_link() {
+REPLACED_FOLDER_LINKS=""   # folder links replaced (or, in a dry run, that would have been)
+replace_folder_links() {
   local tool="$1" src dest parent target repo cdest old new moves moved skip
   while IFS=$'\t' read -r src dest; do
     [[ $dest == /* || -z $dest ]] && continue
     parent="$(dirname "$HOME/$dest")"
-    [[ $'\n'$UNFOLDED$'\n' == *$'\n'"$parent"$'\n'* ]] && continue
+    [[ $'\n'$REPLACED_FOLDER_LINKS$'\n' == *$'\n'"$parent"$'\n'* ]] && continue
     if [[ -L $parent ]]; then
-      target="$(_physical "$parent")"
-      if [[ $target == "$(_physical "$DOTYARD_REPO/config/$tool")" ]]; then
+      target="$(resolve_symlinks "$parent")"
+      if [[ $target == "$(resolve_symlinks "$DOTYARD_REPO/config/$tool")" ]]; then
         # Clones under the folder. One inside another (a plugin inside
         # oh-my-zsh) moves along with it, so it isn't moved on its own.
         moves=""
@@ -35,53 +35,53 @@ _unfold_tool_link() {
           # Only what git ignores: never move something the repo tracks.
           git -C "$DOTYARD_REPO" check-ignore -q "$old" 2>/dev/null || continue
           moves+="$old"$'\t'"$new"$'\n'
-        done < <(tool_clones "$tool")
+        done < <(list_tool_clones "$tool")
         run_cmd rm "$parent"
         run_cmd mkdir -p "$parent"
-        UNFOLDED+="$parent"$'\n'
+        REPLACED_FOLDER_LINKS+="$parent"$'\n'
         if [[ $DRY_RUN != true ]]; then
-          log info "$tool: $(_tilde "$parent") linked the whole folder; it's a real folder now, with links and copies inside"
+          log info "$tool: $(shorten_home_path "$parent") linked the whole folder; it's a real folder now, with links and copies inside"
         fi
         while IFS=$'\t' read -r old new; do
           [[ -z $old ]] && continue
           run_cmd mkdir -p "$(dirname "$new")"
           run_cmd mv "$old" "$new"
           if [[ $DRY_RUN != true ]]; then
-            log info "$tool: moved the clone ${old#"$(_physical "$DOTYARD_REPO")"/} out of the repo to $(_tilde "$new")"
+            log info "$tool: moved the clone ${old#"$(resolve_symlinks "$DOTYARD_REPO")"/} out of the repo to $(shorten_home_path "$new")"
           fi
         done <<<"$moves"
       fi
     fi
-  done < <(tool_links "$tool")
+  done < <(list_tool_links "$tool")
 }
 
-# True when path is under a folder link that _unfold_tool_link replaced. In
+# True when path is under a folder link that replace_folder_links replaced. In
 # a dry run the link is still there, so such a path looks like it's inside
 # the repo; it isn't once the folder is real.
-_under_unfolded() {
+is_under_replaced_folder_link() {
   local path="$1" folder
   while IFS= read -r folder; do
     [[ -n $folder && $path == "$folder"/* ]] && return 0
-  done <<<"$UNFOLDED"
+  done <<<"$REPLACED_FOLDER_LINKS"
   return 1
 }
 
 # unlink, wipe: an old whole-folder link (~/.config/zsh -> config/zsh) from
 # before the tool linked files inside it. manifest.yml doesn't list it any
-# more, so _unlink_configs wouldn't remove it.
-_unlink_old_folder_link() {
+# more, so unlink_tool_configs wouldn't remove it.
+remove_old_folder_links() {
   local tool="$1" src dest parent done_list=""
   while IFS=$'\t' read -r src dest; do
     [[ $dest == /* || -z $dest ]] && continue
     parent="$(dirname "$HOME/$dest")"
     [[ $'\n'$done_list$'\n' == *$'\n'"$parent"$'\n'* ]] && continue
     done_list+="$parent"$'\n'
-    if [[ -L $parent && $(_physical "$parent") == "$(_physical "$DOTYARD_REPO/config/$tool")" ]]; then
-      CHANGED=true
+    if [[ -L $parent && $(resolve_symlinks "$parent") == "$(resolve_symlinks "$DOTYARD_REPO/config/$tool")" ]]; then
+      SOMETHING_CHANGED=true
       run_cmd rm "$parent"
       if [[ $DRY_RUN != true ]]; then
-        log success "$tool: unlinked the old folder link $(_tilde "$parent")"
+        log success "$tool: unlinked the old folder link $(shorten_home_path "$parent")"
       fi
     fi
-  done < <(tool_links "$tool")
+  done < <(list_tool_links "$tool")
 }

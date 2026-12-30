@@ -6,14 +6,14 @@
 # "true" when linking (link) or unlinking (unlink) a tool would change a
 # system file: for link, a copy is missing or differs, or its unit isn't
 # enabled yet; for unlink, a copy is there to remove.
-_system_needs_root() {
+system_files_would_change() {
   local tool="$1" mode="$2" src dest state
   while IFS=$'\t' read -r src dest; do
-    _link_flags_get "$src" "$dest"
-    if [[ $LINK_COPY != true ]]; then
+    set_link_kind "$src" "$dest"
+    if [[ $LINK_IS_COPY != true ]]; then
       continue
     fi
-    state="$(_copy_state "$(_src_path "$src")" "$dest")"
+    state="$(print_system_file_state "$(config_source_path "$src")" "$dest")"
     if [[ $mode == unlink ]]; then
       if [[ $state != missing ]]; then
         echo true
@@ -22,13 +22,13 @@ _system_needs_root() {
     elif [[ $state != copied ]]; then
       echo true
       return 0
-    elif [[ $LINK_ENABLE == true ]] &&
+    elif [[ $LINK_IS_SYSTEMD_UNIT == true ]] &&
       command -v systemctl >/dev/null 2>&1 &&
       ! systemctl is-enabled --quiet "$(basename "$dest")" 2>/dev/null; then
       echo true
       return 0
     fi
-  done < <(tool_links "$tool")
+  done < <(list_tool_links "$tool")
   echo false
 }
 
@@ -39,15 +39,15 @@ _system_needs_root() {
 # Only tools whose system files would actually change count: a link run
 # where every copy is already in place (and its unit enabled) doesn't ask,
 # so a repeat link or update with nothing to change doesn't prompt for one.
-#   _require_sudo link|unlink <tool...>
-_require_sudo() {
+#   ask_sudo_password link|unlink <tool...>
+ask_sudo_password() {
   local mode="$1" tool need=""
   shift
   if [[ $DRY_RUN == true || $EUID -eq 0 ]]; then
     return 0
   fi
   for tool in "$@"; do
-    if [[ $(_system_needs_root "$tool" "$mode") == true ]]; then
+    if [[ $(system_files_would_change "$tool" "$mode") == true ]]; then
       need="${need:+$need, }$tool"
     fi
   done
@@ -64,7 +64,7 @@ _require_sudo() {
     why="system files to remove"
   fi
   printf '%s\n' "$need: $why; sudo needs your password" >&2
-  _log_to_file "INFO" "$need: $why; sudo needs your password"
+  write_to_log_file "INFO" "$need: $why; sudo needs your password"
   if ! sudo -v; then
     log error "$need installs system files and sudo was refused; nothing changed"
     exit 1

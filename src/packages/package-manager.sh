@@ -1,15 +1,15 @@
 # Installs and removes packages with this machine's package manager.
 #
-# pm_install and pm_remove run pacman (or yay for the AUR), apt, dnf, brew or
-# winget, whichever detect_os found.
+# install_packages and remove_packages run pacman (or yay for the AUR), apt, dnf, brew or
+# winget, whichever detect_platform found.
 
 APT_UPDATED="${APT_UPDATED:-false}"
 
 # True when pacman can install <name> from this machine's repos: a package
 # or a group. A package that isn't is tried in the AUR (_pm,
-# package_available_version), so manifest.yml can name packages that are
+# print_available_version), so manifest.yml can name packages that are
 # in Omarchy's repo on Omarchy and in the AUR on plain Arch.
-_pacman_has() {
+pacman_repos_have_package() {
   pacman -Si "$1" >/dev/null 2>&1 || pacman -Sg "$1" >/dev/null 2>&1
 }
 
@@ -23,7 +23,7 @@ _pm() {
     # aur/<name> (manifest.yml): an AUR package, installed with yay. yay
     # runs as you and asks for sudo itself; pacman removes it like any other.
     install:pacman)
-      if [[ $package != aur/* ]] && ! _pacman_has "$package"; then
+      if [[ $package != aur/* ]] && ! pacman_repos_have_package "$package"; then
         # Not in this machine's repos (plain Arch has no [omarchy] repo, for
         # one): the AUR, with yay, when it's there.
         if command -v yay >/dev/null 2>&1 && yay -Si "$package" >/dev/null 2>&1; then
@@ -84,7 +84,7 @@ _pm() {
   fi
   # The package manager's own output (downloads, brew's warnings) goes to
   # the log; the terminal shows it only with -v. The [INFO] lines stay.
-  HIDE_OUTPUT=true
+  HIDE_COMMAND_OUTPUT=true
   # apt needs fresh package lists on a new machine; once per run is enough.
   if [[ $action == install && $PKG_MANAGER == apt && $APT_UPDATED != true ]]; then
     APT_UPDATED=true
@@ -97,30 +97,30 @@ _pm() {
 
   local code=0
   run_cmd "${cmd[@]}" || code=$?
-  HIDE_OUTPUT=false
+  HIDE_COMMAND_OUTPUT=false
   # The installed packages changed: read the list again.
-  if [[ $PKG_CACHE_LOADED == true && $DRY_RUN != true ]]; then
-    pkg_cache_load
+  if [[ $PACMAN_PACKAGES_LOADED == true && $DRY_RUN != true ]]; then
+    load_pacman_packages
   fi
   return "$code"
 }
 
 # Several names: each one that's missing is installed (each installed one
 # removed), one package manager call per name.
-pm_install() {
+install_packages() {
   local name
   for name in $1; do
-    if [[ $1 == *" "* ]] && _package_version_one "$name" >/dev/null; then
+    if [[ $1 == *" "* ]] && print_one_package_version "$name" >/dev/null; then
       log debug "package $name: already installed"
       continue
     fi
     _pm install "$name" || return 1
   done
 }
-pm_remove() {
+remove_packages() {
   local name
   for name in $1; do
-    if [[ $1 == *" "* ]] && ! _package_version_one "$name" >/dev/null; then
+    if [[ $1 == *" "* ]] && ! print_one_package_version "$name" >/dev/null; then
       continue
     fi
     _pm remove "$name" || return 1

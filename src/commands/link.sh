@@ -6,7 +6,7 @@
 # configs, run its hook, add it to config.yml (--required: to required:).
 # No tool = every tool in config.yml.
 cmd_link() {
-  _require_config
+  require_manifest
   if [[ $REQUIRED_FLAG == true && $# -eq 0 ]]; then
     log error "link --required needs the tools to add, e.g. dotyard link --required git"
     exit 2
@@ -14,43 +14,43 @@ cmd_link() {
   # settings.shell (set by hand, or a config.yml from another machine):
   # required here, so a full link installs it; chsh after the tools.
   local shell
-  shell="$(_cfg_setting shell)"
-  if [[ $# -eq 0 && -n $shell ]] && _tool_is_used_here "$shell" && ! _tool_is_required "$shell"; then
-    _config_set "$shell" required
+  shell="$(print_setting shell)"
+  if [[ $# -eq 0 && -n $shell ]] && tool_is_used_here "$shell" && ! tool_is_required "$shell"; then
+    move_tool_to_config_list "$shell" required
   fi
-  _pick_tools link "$@"
-  _require_sudo link ${TOOLS[@]+"${TOOLS[@]}"}
+  choose_tools link "$@"
+  ask_sudo_password link ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}
   local tool good="" bad="" as=tools
   if [[ $REQUIRED_FLAG == true ]]; then
     as=required
   fi
-  for tool in ${TOOLS[@]+"${TOOLS[@]}"}; do
-    CHANGED=false
-    if ! _tool_is_used_here "$tool"; then
+  for tool in ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}; do
+    SOMETHING_CHANGED=false
+    if ! tool_is_used_here "$tool"; then
       if [[ $# -gt 0 ]]; then
-        log warn "$tool: not used on ${PLATFORM:-this platform} ($(_not_used_reason "$tool")); skipped"
+        log warn "$tool: not used on ${PLATFORM:-this platform} ($(explain_why_not_used "$tool")); skipped"
       else
         log debug "$tool: not used on ${PLATFORM:-this platform}; skipped"
       fi
       continue
     fi
-    _tool_hold
-    if ! _link_tool "$tool" "$as"; then
-      _tool_release
+    hold_success_messages
+    if ! set_up_tool "$tool" "$as"; then
+      show_held_messages
       bad="${bad:+$bad, }$tool"
     else
-      _tool_done "$tool"
-      if [[ $CHANGED == true ]]; then
-        good="${good:+$good, }$(_tool_with_version "$tool")"
+      finish_held_messages "$tool"
+      if [[ $SOMETHING_CHANGED == true ]]; then
+        good="${good:+$good, }$(print_tool_with_version "$tool")"
       fi
     fi
   done
-  _render_theme
+  render_theme_if_changed
   if [[ $# -eq 0 ]]; then
-    _shell_apply || true
+    change_login_shell || true
   fi
-  _summary linked "$good" "$bad"
-  _next_steps
+  print_run_summary linked "$good" "$bad"
+  print_next_steps
   if [[ -n $bad ]]; then
     exit 1
   fi

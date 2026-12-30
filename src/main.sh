@@ -27,18 +27,18 @@ main() {
   local arg
   for arg in "$@"; do
     if [[ $arg == --version ]]; then
-      resolve_dotfiles
-      echo "dotyard $(_version)"
+      find_dotfiles_repo
+      echo "dotyard $(print_dotfiles_version)"
       exit 0
     fi
   done
-  init_log
-  _log_to_file "DEBUG" "──── run start: dotyard, args: $*"
+  create_log_file
+  write_to_log_file "DEBUG" "──── run start: dotyard, args: $*"
 
-  parse_args "$@"
-  # "${ARGS[@]}" on an empty array is an "unbound variable" error in
-  # Bash < 4.4 under set -u; the ${ARGS[@]+...} form avoids it.
-  set -- ${ARGS[@]+"${ARGS[@]}"}
+  read_command_line "$@"
+  # "${COMMAND_ARGUMENTS[@]}" on an empty array is an "unbound variable" error in
+  # Bash < 4.4 under set -u; the ${COMMAND_ARGUMENTS[@]+...} form avoids it.
+  set -- ${COMMAND_ARGUMENTS[@]+"${COMMAND_ARGUMENTS[@]}"}
 
   log debug "flags: dry-run=$DRY_RUN force=$FORCE verbose=$VERBOSE"
   log debug "log file: ${LOG_FILE:-<none>}"
@@ -48,11 +48,11 @@ main() {
   if [[ $# -gt 0 ]]; then
     shift
   fi
-  LOG_CMD="$cmd"
+  COMMAND_NAME="$cmd"
   log debug "command: $cmd, arguments: ${*:-<none>}"
 
-  resolve_dotfiles
-  detect_os
+  find_dotfiles_repo
+  detect_platform
   # Not a command: say so and show the help before anything is read or
   # written (a typo used to write config.yml first).
   case "$cmd" in
@@ -67,31 +67,31 @@ main() {
       ;;
     *)
       log error "unknown command: $cmd"
-      _title
+      print_version_title
       cmd_help
       exit 2
       ;;
   esac
   # From curl | bash: install dotyard and stop.
   if [[ $RUNNING_FROM_FILE != true ]]; then
-    _self_install
+    install_dotyard
     exit 0
   fi
   case "$cmd" in
-    interactive | update) _banner ;;
-    help | status | doctor) _title ;;
+    interactive | update) print_banner ;;
+    help | status | doctor) print_version_title ;;
   esac
   if [[ $cmd != doctor ]]; then
     load_settings
   fi
   case "$cmd" in
     help | list | update) ;;
-    *) pkg_cache_load ;;
+    *) load_pacman_packages ;;
   esac
   # config.yml follows what's installed (doctor does it after its checks).
   case "$cmd" in
     help | doctor | add | remove | list | update) ;;
-    *) _config_sync ;;
+    *) match_config_to_installed_tools ;;
   esac
   warn_unused_flags "$cmd"
 

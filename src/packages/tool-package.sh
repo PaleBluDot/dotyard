@@ -6,24 +6,24 @@
 # Install one tool's package if it's missing. A tool with nothing to
 # install here (~, no package:) is only checked: missing = a warning and a
 # next step, unless its hook installs it or says how.
-_install_package() {
+install_tool_package() {
   local tool="$1" cmd_name package path
-  cmd_name="$(tool_command "$tool")"
-  package="$(tool_package "$tool")"
+  cmd_name="$(print_tool_command "$tool")"
+  package="$(print_tool_package "$tool")"
 
-  if path="$(_tool_location "$tool")"; then
+  if path="$(print_tool_location "$tool")"; then
     # The interactive screens hide this line (log file only), so skip the
     # version there: for a tool without a package it means starting the
     # program (cspell --version takes ~1 s).
     if [[ $QUIET == true && $VERBOSE != true ]]; then
       log success "$tool: already installed: $path"
     else
-      log success "$tool: already installed: $path ($(_tool_installed_version "$tool"))"
+      log success "$tool: already installed: $path ($(print_installed_version "$tool"))"
     fi
     return 0
   fi
   if [[ -z $package ]]; then
-    if _tool_has_hook "$tool"; then
+    if tool_has_hook "$tool"; then
       log debug "$tool: not installed yet; nothing to install here, hooks/$tool.sh handles it"
     else
       log warn "$tool: $cmd_name isn't installed, and manifest.yml has nothing to install it on ${PLATFORM:-this platform}"
@@ -35,7 +35,7 @@ _install_package() {
   if [[ $package == *" "* ]]; then
     local name missing=""
     for name in $package; do
-      if ! _package_version_one "$name" >/dev/null; then
+      if ! print_one_package_version "$name" >/dev/null; then
         missing="${missing:+$missing, }$name"
       fi
     done
@@ -45,14 +45,14 @@ _install_package() {
   fi
   # -v: the package manager's output in its own block, easy to tell apart.
   if [[ $VERBOSE == true ]]; then
-    printf '\n%s\n' "$(_rule "installing $tool ($PKG_MANAGER)")"
+    printf '\n%s\n' "$(print_separator_line "installing $tool ($PKG_MANAGER)")"
   fi
   local installed=true
-  if ! pm_install "$package"; then
+  if ! install_packages "$package"; then
     installed=false
   fi
   if [[ $VERBOSE == true ]]; then
-    printf '%s\n\n' "$(_rule)"
+    printf '%s\n\n' "$(print_separator_line)"
   fi
   if [[ $installed != true ]]; then
     log error "$tool: installing $package failed; run again with -v to see why"
@@ -62,29 +62,29 @@ _install_package() {
     return 0
   fi
   hash -r
-  if ! path="$(_tool_location "$tool")"; then
+  if ! path="$(print_tool_location "$tool")"; then
     log error "$tool: $package installed, but $cmd_name still isn't on PATH"
     return 1
   fi
-  log success "$tool: installed $package: $path ($(_tool_installed_version "$tool"))"
+  log success "$tool: installed $package: $path ($(print_installed_version "$tool"))"
 }
 
 # Remove one tool's package (no question: unlink always removes it).
 # Returns 1 when removing failed, so the tool stays linked and in config.yml.
-_remove_package() {
+remove_tool_package() {
   local tool="$1" cmd_name package
-  cmd_name="$(tool_command "$tool")"
-  package="$(tool_package "$tool")"
+  cmd_name="$(print_tool_command "$tool")"
+  package="$(print_tool_package "$tool")"
 
   if [[ -z $package ]]; then
     log info "$tool: no package to remove here; if you installed it by hand, remove it the same way"
     return 0
   fi
-  # Several packages: remove whichever are installed (pm_remove skips the rest).
+  # Several packages: remove whichever are installed (remove_packages skips the rest).
   local name any=false
   if [[ $package == *" "* ]]; then
     for name in $package; do
-      if _package_version_one "$name" >/dev/null; then
+      if print_one_package_version "$name" >/dev/null; then
         any=true
       fi
     done
@@ -96,7 +96,7 @@ _remove_package() {
     return 0
   fi
 
-  if ! pm_remove "$package"; then
+  if ! remove_packages "$package"; then
     log error "$tool: removing $package failed"
     return 1
   fi

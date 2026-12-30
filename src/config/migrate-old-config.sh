@@ -7,14 +7,14 @@
 # choice is the dotfiles script's own ~/.config/dotfiles/config.yml, which is
 # only read, never changed. Then the older config.yaml with enabled:/locked:
 # per tool (enabled = used here, locked = required), from the working tree or
-# from git. Neither = a new machine: empty lists. Either way _config_sync
+# from git. Neither = a new machine: empty lists. Either way match_config_to_installed_tools
 # then lists only what's installed here.
-_config_migrate() {
+create_first_config() {
   if [[ -z $DOTYARD_REPO ]]; then
     return 0
   fi
   local shown
-  shown="$(_tilde "$CONFIG_DIR")"
+  shown="$(shorten_home_path "$CONFIG_DIR")"
   if [[ -f $DOTYARD_CONFIG ]]; then
     return 0
   fi
@@ -25,7 +25,7 @@ _config_migrate() {
     dump="$(yq eval '(.required // [] | .[] | "R\t" + (. | tostring)),
       (.tools // [] | .[] | "U\t" + (. | tostring)),
       (.settings // {} | to_entries | .[] | select((.value | tag) != "!!null") | "G\t" + .key + "\t" + (.value | tostring))' "$theirs" 2>/dev/null)" || dump=""
-    from="$(_tilde "$theirs")"
+    from="$(shorten_home_path "$theirs")"
   elif [[ -f $DOTYARD_REPO/config/dotfiles/config.yaml ]]; then
     old="$(cat "$DOTYARD_REPO/config/dotfiles/config.yaml")"
     from="config/dotfiles/config.yaml"
@@ -47,7 +47,7 @@ _config_migrate() {
     case "$kind" in
       R | U)
         # Only tools that still exist and are used on this platform.
-        _tool_exists "$a" && _tool_is_used_here "$a" || continue
+        tool_exists "$a" && tool_is_used_here "$a" || continue
         if [[ $kind == R ]]; then required+="$a"$'\n'; else used+="$a"$'\n'; fi
         ;;
       G)
@@ -70,20 +70,20 @@ _config_migrate() {
     fi
   else
     mkdir -p "$CONFIG_DIR"
-    _config_template "$settings" >"$DOTYARD_CONFIG"
+    print_new_config "$settings" >"$DOTYARD_CONFIG"
     if [[ -n $from ]]; then
-      _config_write "$required" "$used" || return 0
+      write_config_tool_lists "$required" "$used" || return 0
       log success "wrote $shown/config.yml from $from ($counts)"
     else
       log info "new machine: wrote $shown/config.yml (the tools installed here go in it); pick more with: dotyard (or dotyard link <tool>)"
     fi
   fi
   # This run uses the new lists (a dry run has no file to read them from).
-  MACHINE_LOADED=true
-  CFG_REQUIRED="$required"
-  CFG_USED="$used"
+  MACHINE_CONFIG_LOADED=true
+  REQUIRED_TOOL_NAMES="$required"
+  OTHER_TOOL_NAMES="$used"
   while IFS= read -r line; do
     [[ $line =~ ^\ \ ([A-Za-z0-9_]+):\ (.*)$ ]] || continue
-    printf -v "CFG_SET_${BASH_REMATCH[1]}" '=%s' "${BASH_REMATCH[2]}"
+    printf -v "SETTING_${BASH_REMATCH[1]}" '=%s' "${BASH_REMATCH[2]}"
   done <<<"$settings"
 }

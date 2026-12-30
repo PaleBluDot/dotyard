@@ -8,7 +8,7 @@
 # OS, and git's own config can't choose by OS. So dotyard writes the path
 # for this machine into config/git/local.gitconfig (included by gitconfig,
 # gitignored), and rewrites it when it's missing or wrong.
-_op_ssh_sign_path() {
+print_op_ssh_sign_path() {
   local helper=""
   case "$DOTYARD_OS" in
     linux)   helper="/opt/1Password/op-ssh-sign" ;;
@@ -24,17 +24,17 @@ _op_ssh_sign_path() {
 # git's default, through the systemd user ssh-agent that hooks/ssh.sh turns
 # on and the sshkeys function fills from 1Password. True when that's how
 # this machine signs.
-_signs_through_agent() {
-  [[ $DOTYARD_OS == linux && -z $(_op_ssh_sign_path) ]] &&
+git_signs_through_ssh_agent() {
+  [[ $DOTYARD_OS == linux && -z $(print_op_ssh_sign_path) ]] &&
     command -v systemctl >/dev/null 2>&1 &&
     systemctl --user cat ssh-agent.socket >/dev/null 2>&1
 }
 
-# How this machine signs, for doctor's line: set by _setup_git_signing.
+# How this machine signs, for doctor's line: set by set_up_git_signing.
 GIT_SIGNING_HOW=""
-_setup_git_signing() {
+set_up_git_signing() {
   local helper want how file="$DOTYARD_REPO/config/git/local.gitconfig"
-  helper="$(_op_ssh_sign_path)"
+  helper="$(print_op_ssh_sign_path)"
   if [[ -n $helper ]]; then
     how="op-ssh-sign for $DOTYARD_OS"
     want="$(printf '%s\n' \
@@ -42,7 +42,7 @@ _setup_git_signing() {
       "# 1Password's ssh signing helper; its path differs per OS." \
       '[gpg "ssh"]' \
       "	program = $helper")"
-  elif _signs_through_agent; then
+  elif git_signs_through_ssh_agent; then
     # No program line: git's default (ssh-keygen) signs through the agent.
     how="ssh-keygen through the ssh-agent, no 1Password app here; sshkeys loads the key"
     want="$(printf '%s\n' \

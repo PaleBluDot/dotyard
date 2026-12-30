@@ -1,7 +1,7 @@
 # Reads the config files at the start of a run and applies the settings.
 #
 # load_settings reads manifest.yml and config.yml, then sets the theme, the
-# backup suffix and the log file. _require_config stops commands that can't
+# backup suffix and the log file. require_manifest stops commands that can't
 # work without a readable manifest.yml.
 
 # ════════════════════════════════════════════════════════════════════════
@@ -15,7 +15,7 @@ BACKUP_SUFFIX=".bak"
 THEME="starburst"   # settings.theme: the theme machines without Omarchy use
 
 # Run one yq query against a file (default: manifest.yml).
-_yq() {
+query_yaml() {
   yq eval "$1" "${2:-$DOTYARD_TOOLS}"
 }
 
@@ -28,22 +28,22 @@ load_settings() {
   if [[ -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]] || ! command -v yq >/dev/null 2>&1; then
     return 0
   fi
-  _cfg_load
+  load_manifest
   # In the main shell, so every $(…) after it has the answer.
-  _gui_here || true
-  case "$LOG_CMD" in
+  has_graphical_interface || true
+  case "$COMMAND_NAME" in
     help | list) ;;
-    *) _config_migrate ;;
+    *) create_first_config ;;
   esac
-  _machine_load
+  load_machine_config
   local value
-  value="$(_cfg_setting theme)"
+  value="$(print_setting theme)"
   THEME="${value:-$THEME}"
-  value="$(_cfg_setting backup_suffix)"
+  value="$(print_setting backup_suffix)"
   if [[ -n $value ]]; then
     BACKUP_SUFFIX="$value"
   fi
-  value="$(_cfg_setting log_file)"
+  value="$(print_setting log_file)"
   # "~" in YAML is plain text; ${value/#\~/$HOME} turns a leading ~ into $HOME.
   value="${value/#\~/$HOME}"
   if [[ -n $value && $value != "$LOG_FILE" ]]; then
@@ -59,7 +59,7 @@ load_settings() {
 
 # Commands that read the tools need manifest.yml and yq. config.yml may
 # be missing (a new machine): it's written by the first link.
-_require_config() {
+require_manifest() {
   if [[ -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
     log error "manifest.yml not found${DOTYARD_TOOLS:+ at $DOTYARD_TOOLS}; run: dotyard doctor"
     exit 1
@@ -68,7 +68,7 @@ _require_config() {
     log error "yq is not installed; run: dotyard doctor"
     exit 1
   fi
-  if [[ $CFG_LOADED != true ]]; then
+  if [[ $MANIFEST_LOADED != true ]]; then
     log error "manifest.yml can't be read; run: dotyard doctor"
     exit 1
   fi
