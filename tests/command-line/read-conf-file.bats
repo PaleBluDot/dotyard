@@ -223,8 +223,8 @@ EOF
 7: [[tools]] takes one tool name on each line, and nothing else
 8: bat is in [[tools]] twice; keep one of them
 9: a comment needs its own line, not one after a tool name
-10: unknown section [[link]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
-11: unknown section [[.link]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])'
+10: unknown section [[link]] (use [[settings]], [[packages]], [[fonts]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
+11: unknown section [[.link]] (use [[settings]], [[packages]], [[fonts]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])'
 }
 
 @test "conf file: only ~ and \$HOME at the start become the home folder" {
@@ -280,15 +280,15 @@ EOF
 @test "conf file: a section or a setting without a working check is a mistake" {
   local cant_check="dotyard can't check this line, because its function"
   export READER_CHANGES='
-    CONF_SETTINGS_SECTIONS+=" fonts repos"
+    CONF_SETTINGS_SECTIONS+=" gadgets animals"
     CONF_SETTINGS+=" colour size"
-    check_line_of_section_repos() { return 1; }
+    check_line_of_section_animals() { return 1; }
     check_setting_size() { return 1; }
   '
-  printf '%s\n' '[[fonts]]' 'nerd = FiraCode' '[[repos]]' 'one = two' \
+  printf '%s\n' '[[gadgets]]' 'nerd = FiraCode' '[[animals]]' 'one = two' \
     '[[settings]]' 'colour = red' 'size = 3' 'shell = zsh' >"$CONF_FILE"
-  assert_mistakes settings "2: $cant_check check_line_of_section_fonts is missing; that is a mistake in dotyard
-4: $cant_check check_line_of_section_repos failed; that is a mistake in dotyard
+  assert_mistakes settings "2: $cant_check check_line_of_section_gadgets is missing; that is a mistake in dotyard
+4: $cant_check check_line_of_section_animals failed; that is a mistake in dotyard
 6: $cant_check check_setting_colour is missing; that is a mistake in dotyard
 7: $cant_check check_setting_size failed; that is a mistake in dotyard"
 
@@ -483,7 +483,7 @@ backup_suffix = a/b
 log_file = dotyard.log
 EOF
   assert_mistakes settings '2: check_for_updates must be true or false
-3: unknown section [[hooks]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
+3: unknown section [[hooks]] (use [[settings]], [[packages]], [[fonts]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
 6: gui must be true, or left out
 8: shell must be one of: zsh bash fish
 9: backup_suffix can have only letters, numbers, ., _ and -, such as .bak

@@ -257,6 +257,9 @@ backup_suffix = .bak
 pacman = htop jq
 brew = htop jq
 
+[[fonts]]
+nerd = FiraCode JetBrainsMono Monaspace
+
 [[required]]
 # unlink and the setup screen never remove these.
 git
@@ -289,6 +292,7 @@ Every section can be left out.
 | | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
 | | `repo`: the folder of your dotfiles repo. `dotyard init` fills it in |
 | `[[packages]]` | Package manager = the packages to install that [aren't a tool](#packages-with-no-config) |
+| `[[fonts]]` | `nerd`: the [fonts to install](#fonts), with icons |
 | `[[required]]` | One tool name on each line. `unlink`, `remove` and `archive` only take these with `--force` |
 | `[[tools]]` | One tool name on each line: the other tools used here |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
@@ -327,6 +331,44 @@ yay = some-aur-package
 aren't here yet, with the line to add. It never adds them itself. On Debian and
 Ubuntu, it leaves out the basic system, kernels, metapackages, the boot loader and
 packages that another installed package depends on or recommends.
+
+### Fonts
+
+```ini
+[[fonts]]
+nerd = FiraCode JetBrainsMono Monaspace
+```
+
+These are fonts with the icons of [Nerd Fonts](https://www.nerdfonts.com/) in them, for
+your terminal and prompt. Use the names of the files in
+[its releases](https://github.com/ryanoasis/nerd-fonts/releases/latest), without
+`.tar.xz`. For a name that doesn't exist, `dotyard doctor` shows the closest ones.
+
+- On Arch and macOS, the fonts are packages: `ttf-firacode-nerd` with pacman and
+  `font-fira-code-nerd-font` with Homebrew. The package manager also updates them.
+- Debian, Ubuntu and Fedora have no packages for them. There, dotyard downloads the
+  newest release, checks its SHA-256 and puts the font in
+  `~/.local/share/fonts/dotyard/<name>/`. It isn't updated after that. For a newer
+  version, delete that folder. dotyard then downloads the font again.
+- A font that is there already, installed in any way, isn't installed again.
+- When your fonts folder is in your dotfiles repo, dotyard writes and removes nothing
+  there, unless git ignores `dotyard/` in it.
+- A machine without a desktop gets no fonts. Neither does Windows.
+- Take a name off the list to remove the font. dotyard only removes fonts that it
+  installed, and `dotyard wipe` does the same.
+
+In the settings of a program you need the font's own name, which can be another one:
+`fc-list : family` lists them.
+
+| In `dotyard.conf` | In programs |
+|---|---|
+| `FiraCode` | `FiraCode Nerd Font` |
+| `JetBrainsMono` | `JetBrainsMono Nerd Font` |
+| `Monaspace` on Arch and macOS | `Monaspace Neon NF`, and `Argon`, `Krypton`, `Radon` and `Xenon` |
+| `Monaspace` on Debian, Ubuntu and Fedora | `MonaspiceNe Nerd Font`, and `Ar`, `Kr`, `Rn` and `Xe` |
+
+Monaspace has two names because its makers put the icons in themselves. Arch and
+Homebrew have a package of that. Nerd Fonts has to give its own version another name.
 
 ### Change a manifest
 
