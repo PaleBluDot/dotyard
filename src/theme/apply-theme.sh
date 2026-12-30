@@ -149,13 +149,16 @@ replace_current_theme() {
   printf '%s\n' "$1" >"$CURRENT_THEME_NAME_FILE.$$" && mv "$CURRENT_THEME_NAME_FILE.$$" "$CURRENT_THEME_NAME_FILE"
 }
 
-# Runs the theme hook of the dotfiles repo, which Omarchy also runs. The
-# variable tells it that all templates are filled in already.
+# Runs the theme hook of the dotfiles repo, which Omarchy also runs. THEME_SET
+# tells it that all templates are filled in already. It gets both variables under
+# the names of the old dotfiles script too.
 #   $1: the theme
 run_theme_hook() {
   local hook_path="$DOTYARD_REPO/config/omarchy/hooks/theme-set.d/60-dotfiles-theme"
   if [[ -f $hook_path ]]; then
-    DOTYARD_THEME_SET=1 run_with_old_variable_names bash "$hook_path" "$1"
+    DOTYARD_THEME_SET=1 DOTFILES_THEME_SET=1 \
+      DOTFILES_THEME_NO_RELOAD="${DOTYARD_THEME_NO_RELOAD:-}" \
+      run_with_old_variable_names bash "$hook_path" "$1"
   fi
 }
 

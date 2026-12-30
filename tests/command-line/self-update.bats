@@ -158,12 +158,12 @@ wait_for_version_check() {
 
 @test "self-update keeps a release with a changed file" {
   start_with_installed_release 1.0.0
-  echo "# my change" >>"$INSTALL_FOLDER/hooks/bash.sh"
+  echo "# my change" >>"$INSTALL_FOLDER/manifests/bash.conf"
   run --separate-stderr dotyard self-update
   assert_exit_code 0
   assert_contains "$stderr" "kept the old dotyard in $INSTALL_FOLDER.old"
   assert_installed_version 1.2.0 dotyard.old
-  assert_contains "$(cat "$INSTALL_FOLDER.old/hooks/bash.sh")" "# my change"
+  assert_contains "$(cat "$INSTALL_FOLDER.old/manifests/bash.conf")" "# my change"
 }
 
 @test "self-update never overwrites a folder that it kept earlier" {

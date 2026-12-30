@@ -2,7 +2,7 @@
     "##": [
         "Scoop manifest for dotyard on Windows. This is a template: scripts/build-packages fills in the version and the checksum.",
         "License is Unknown because Scoop needs a value and dotyard has no license yet. See docs/packaging.md.",
-        "git also brings the Bash that runs dotyard. manifests/ and hooks/ stay in the same folder as the program."
+        "git also brings the Bash that runs dotyard. manifests/ stays in the same folder as the program."
     ],
     "version": "@VERSION@",
     "description": "Install, link and manage the tools in your dotfiles repo",

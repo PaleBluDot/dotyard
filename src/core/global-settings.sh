@@ -21,10 +21,14 @@ readonly DEFAULT_REPO_FOLDER="$HOME/dotfiles"
 # path. DOTYARD_REPO itself is the folder that was found, later in the run.
 REPO_FROM_ENVIRONMENT="${DOTYARD_REPO:-}"
 
-# dotyard's own repo on GitHub, its releases, and the folder that the curl
-# install puts a release in.
+# dotyard's own repo on GitHub, and its releases.
 readonly DOTYARD_GITHUB_REPO="PaleBluDot/dotyard"
 readonly RELEASES_URL="https://github.com/$DOTYARD_GITHUB_REPO/releases"
+
+# What to do about a tool that dotyard can't install, for messages.
+readonly HOOK_HINT="a hook of your own can install it: https://github.com/$DOTYARD_GITHUB_REPO/blob/main/docs/hooks.md"
+
+# The folder that the curl install puts a release in.
 readonly INSTALL_FOLDER="${XDG_DATA_HOME:-$HOME/.local/share}/dotyard"
 
 # true while this run has a folder with a download of a new dotyard. When the run

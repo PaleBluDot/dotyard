@@ -194,7 +194,7 @@ create_first_config() {
   if [[ -n $OLD_CONFIG_ORIGIN ]]; then
     log success "wrote $shown_config_file from $OLD_CONFIG_ORIGIN ($(describe_imported_tools))$old_file_note"
   else
-    log success "new machine: wrote $shown_config_file (the tools installed here go in it); pick more with: dotyard (or dotyard link <tool>)"
+    log success "new machine: wrote $shown_config_file (the installed tools without a hook go in it); pick more with: dotyard (or dotyard link <tool>)"
   fi
 }
 

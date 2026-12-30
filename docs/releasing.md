@@ -79,7 +79,7 @@ scripts/release-notes
 | File | What it is |
 |---|---|
 | `dotyard` | The script on its own |
-| `dotyard-X.Y.Z.tar.gz` | The script with the README, `manifests/`, `hooks/`, `completions/` and `man/` |
+| `dotyard-X.Y.Z.tar.gz` | The script with the README, `manifests/`, `completions/` and `man/` |
 | `dotyard.tar.gz` | The same archive under a name that never changes, for `releases/latest/download/dotyard.tar.gz` |
 | `bootstrap.ps1` | The installer for Windows |
 | `SHA256SUMS` | Checksums of the four files above |

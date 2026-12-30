@@ -27,23 +27,26 @@ list_manifest_problems() {
 #   $1: the tool
 # Exit code: the number of problems.
 check_one_tool_quickly() {
-  local tool="$1" hook_path="$HOOKS_DIR/$1.sh" package hook_note="" source destination
+  local tool="$1" package hook_note="" source destination
   local problem_count=0 link_count=0
+  # First, also for a hook that isn't for this platform: a wrong name in its
+  # platforms line can be the reason that the tool isn't used here.
+  set_tool_hook "$tool"
+  if [[ -n $HOOK_PATH ]]; then
+    hook_note=" hook=$(shorten_home_path "$HOOK_PATH")"
+    check_hook_contents "$HOOK_PATH"
+    if [[ -n $HOOK_PROBLEM ]]; then
+      log error "$tool: hook $(shorten_home_path "$HOOK_PATH"): $HOOK_PROBLEM"
+      problem_count=$((problem_count + 1))
+    fi
+  fi
   if ! tool_is_used_here "$tool"; then
     log debug "$tool: not used on ${PLATFORM:-this platform}"
-    return 0
+    return "$problem_count"
   fi
   package="$(print_tool_package "$tool")"
-  if tool_has_hook "$tool"; then
-    hook_note=" hook=hooks/$tool.sh"
-  fi
   log debug "$tool: package=${package:-<none>} command=$(print_tool_command "$tool")$hook_note"
 
-  # bash -n reads the hook without running it.
-  if [[ -f $hook_path ]] && ! bash -n "$hook_path" 2>/dev/null; then
-    log error "$tool: hooks/$tool.sh has a syntax error (bash -n $hook_path)"
-    problem_count=$((problem_count + 1))
-  fi
   while IFS=$'\t' read -r source destination; do
     link_count=$((link_count + 1))
     log debug "$tool: link config/${source:-?} -> $(shown_destination_path "${destination:-?}")"
@@ -106,7 +109,8 @@ check_one_tool_in_detail() {
     fi
   done < <(list_manifest_problems || true)
   if ! tool_is_used_here "$tool"; then
-    log info "$tool: not used on ${PLATFORM:-this platform} (manifest.yml has no package for it here)"
+    log info "$tool: not used on ${PLATFORM:-this platform} ($(explain_why_not_used "$tool"))"
+    check_hook_of_tool "$tool"
     return 0
   fi
 
@@ -123,17 +127,47 @@ check_one_tool_in_detail() {
   check_links_of_tool "$tool"
 }
 
-# Checks that the hook of a tool, when it has one, is valid Bash.
-#   $1: the tool
-check_hook_of_tool() {
-  local tool="$1" hook_path="$HOOKS_DIR/$1.sh"
-  if [[ ! -f $hook_path ]]; then
+# Puts in HOOK_PROBLEM what is wrong with a hook. Empty when it is fine. Also
+# looks for what check_hook_can_run leaves out: mistakes inside the file.
+#   $1: the path of the hook
+check_hook_contents() {
+  local hook_path="$1" platform_name
+  local -a platform_names=()
+  check_hook_can_run "$hook_path"
+  if [[ -n $HOOK_PROBLEM ]]; then
     return 0
   fi
-  if bash -n "$hook_path" 2>/dev/null; then
-    report_passed_check "$tool: hooks/$tool.sh is valid bash"
+  # bash -n reads the hook without running it.
+  if [[ $hook_path == *.sh ]] && ! bash -n "$hook_path" 2>/dev/null; then
+    HOOK_PROBLEM="it has a syntax error (bash -n $hook_path)"
+    return 0
+  fi
+  if set_hook_header_value platforms "$hook_path"; then
+    read -r -a platform_names <<<"$HOOK_HEADER_VALUE"
+  fi
+  for platform_name in ${platform_names[@]+"${platform_names[@]}"}; do
+    if ! list_has_word "$CONF_PLATFORMS all" "$platform_name"; then
+      HOOK_PROBLEM="its platforms line has an unknown name: $platform_name"
+    fi
+  done
+}
+
+# Checks the hook of a tool, when it has one, and shows it.
+#   $1: the tool
+check_hook_of_tool() {
+  local tool="$1" shown_path
+  set_tool_hook "$tool"
+  if [[ -z $HOOK_PATH ]]; then
+    return 0
+  fi
+  shown_path="$(shorten_home_path "$HOOK_PATH")"
+  check_hook_contents "$HOOK_PATH"
+  if [[ -n $HOOK_PROBLEM ]]; then
+    report_failed_check "$tool: hook $shown_path: $HOOK_PROBLEM"
+  elif ! tool_has_hook "$tool"; then
+    log info "$tool: hook $shown_path is not for ${PLATFORM:-this platform}"
   else
-    report_failed_check "$tool: hooks/$tool.sh has a syntax error (bash -n $hook_path)"
+    report_passed_check "$tool: hook $shown_path"
   fi
 }
 
