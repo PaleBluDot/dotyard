@@ -115,3 +115,16 @@ owner asks, split by area.
 
 Subagents work in Claude Code's own worktrees, in `.claude/worktrees/`. Remove each
 one when its work is pushed. Run at most four subagents at once.
+
+### Split the work so that nothing waits
+
+A worktree keeps the files of two agents apart while they work. It doesn't help when both
+change the same lines: then one pull request has to be fitted to the other. So plan first:
+
+- **No two running tasks change the same file.** List the files of a new task, and compare
+  them with every running task and open pull request, before you start it.
+- **Give each agent its own files by name**, and the ones it may not touch.
+- **Shared parts go first, alone.** When several tasks need the same new function, build that
+  one, put it in `dev`, and then start the others side by side.
+- **When two tasks need the same file**, make them one task, or run them one after the other.
+- When every task has to change the same file, that file is the problem. Split it.
