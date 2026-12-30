@@ -285,18 +285,18 @@ print_bring_back_command() {
 # Exit code: 1 when a link couldn't be removed.
 put_away_tools_archived_elsewhere() {
   local tool
-  local -a archived_tools=()
+  local -a tools_to_put_away=()
   while IFS= read -r tool; do
     # A tool that dotyard doesn't know here has no links that it knows of.
     if [[ -n $tool ]] && tool_exists "$tool" && tool_is_archived_upstream "$tool"; then
-      archived_tools+=("$tool")
+      tools_to_put_away+=("$tool")
     fi
   done <<<"$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES"
-  if [[ ${#archived_tools[@]} -eq 0 ]]; then
+  if [[ ${#tools_to_put_away[@]} -eq 0 ]]; then
     return 0
   fi
-  ask_sudo_password unlink "${archived_tools[@]}"
-  for tool in "${archived_tools[@]}"; do
+  ask_sudo_password unlink "${tools_to_put_away[@]}"
+  for tool in "${tools_to_put_away[@]}"; do
     if [[ $DRY_RUN == true ]]; then
       log info "dry run, $tool is archived in the new commits: would remove its links and take it off dotyard.conf"
     else
