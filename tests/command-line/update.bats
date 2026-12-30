@@ -146,6 +146,44 @@ feat: a new commit on origin" "$(git -C "$DOTFILES_REPO" log -2 --format=%s)"
   assert_contains "$(cat "$DOTFILES_REPO/config/git/ignore")" "my own"
 }
 
+@test "update fails and names the files when uncommitted changes conflict" {
+  create_new_commit_on_origin
+  echo "my own" >>"$DOTFILES_REPO/config/git/ignore"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "your uncommitted changes don't fit"
+  assert_contains "$stderr" "config/git/ignore"
+  assert_contains "$stderr" "stash drop"
+  assert_not_contains "$output" "[SUCCESS] repo:"
+  assert_contains "$(git -C "$DOTFILES_REPO" stash show --patch)" "+my own"
+}
+
+@test "update fails when its branch is gone from the server" {
+  create_new_commit_on_origin
+  dotyard update
+  local branch_name prune
+  branch_name="$(git -C "$DOTFILES_REPO" symbolic-ref --short HEAD)"
+  git -C "$FAKE_MACHINE/origin" branch --quiet --move "$branch_name" new-name
+  # With prune, git also deletes its own copy of the branch.
+  for prune in false true; do
+    git -C "$DOTFILES_REPO" config fetch.prune "$prune"
+    run --separate-stderr dotyard update
+    assert_exit_code 1
+    assert_contains "$stderr" "origin/$branch_name is gone from the server"
+    assert_not_contains "$output" "up to date"
+  done
+}
+
+@test "update fails when git can't list the new commits" {
+  create_new_commit_on_origin
+  printf '#!/bin/sh\nif [ "$3" = log ]; then exit 128; fi\nexec /usr/bin/git "$@"\n' >"$FAKE_MACHINE/commands/git"
+  chmod 755 "$FAKE_MACHINE/commands/git"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't compare your repo with origin/"
+  assert_not_contains "$output" "up to date"
+}
+
 @test "update removes the links of a tool that was archived on another machine" {
   dotyard link --required fd
   dotyard link git

@@ -56,14 +56,32 @@ print_new_release() {
   fi
 }
 
+# Prints the commit of the newest git stash. Nothing when there is none.
+print_newest_stash() {
+  git -C "$DOTYARD_REPO" rev-parse --quiet --verify refs/stash || true
+}
+
+# Says that the changes that weren't committed don't fit the new commits, in which files,
+# and how to go on.
+#   $1: how many commits were pulled
+#   $2: the branch they came from
+show_conflict_with_own_changes() {
+  local files_with_conflicts
+  log error "repo: pulled $1 commit(s) from $2, but your uncommitted changes don't fit them. They are safe in git stash. Files with a conflict:"
+  # U: a file that git couldn't put together.
+  files_with_conflicts="$(git -C "$DOTYARD_REPO" diff --name-only --diff-filter=U)" || files_with_conflicts=""
+  show_file_names "${files_with_conflicts:-none that git can name; see git status}"
+  log error "correct the lines between <<<<<<< and >>>>>>> in them, then run: git -C \"$DOTYARD_REPO\" add <file>, git -C \"$DOTYARD_REPO\" stash drop, and dotyard update"
+}
+
 # Gets the newest commits of the dotfiles repo and shows them. A dry run also
 # fetches, because that changes no files, but it doesn't pull.
 # Exit code: 1 when it failed.
 pull_dotfiles_repo() {
   # The branch to pull from, such as origin/main. @{u} is git's name for it.
-  local remote_branch fetch_output new_commits commit_line commit_count
+  local remote_branch fetch_output new_commits commit_line commit_count stash_before
   if ! remote_branch="$(git -C "$DOTYARD_REPO" rev-parse --abbrev-ref '@{u}' 2>/dev/null)"; then
-    log error "the current branch has no upstream to pull from; set one with: git -C \"$DOTYARD_REPO\" branch --set-upstream-to origin/<branch>"
+    log error "the current branch has no upstream to pull from, or that branch is gone; set one with: git -C \"$DOTYARD_REPO\" branch --set-upstream-to origin/<branch>"
     return 1
   fi
 
@@ -82,8 +100,19 @@ pull_dotfiles_repo() {
     write_to_log_file "DEBUG" "  > $fetch_output"
   fi
 
+  # git keeps an old copy of a branch that was deleted on the server, so the check above
+  # doesn't see that. git writes what it fetched in FETCH_HEAD, and marks every branch
+  # but the upstream with not-for-merge.
+  if ! grep -qv not-for-merge "$(git -C "$DOTYARD_REPO" rev-parse --absolute-git-dir)/FETCH_HEAD"; then
+    log error "$remote_branch is gone from the server, so there is nothing to pull from; choose another branch with: git -C \"$DOTYARD_REPO\" branch --set-upstream-to origin/<branch>"
+    return 1
+  fi
+
   # The commits that are on the remote branch and not here.
-  new_commits="$(git -C "$DOTYARD_REPO" log --oneline 'HEAD..@{u}')"
+  if ! new_commits="$(git -C "$DOTYARD_REPO" log --oneline 'HEAD..@{u}')"; then
+    log error "git couldn't compare your repo with $remote_branch, so nothing was pulled. Check: git -C \"$DOTYARD_REPO\" status"
+    return 1
+  fi
   if [[ -z $new_commits ]]; then
     log unchanged "repo: up to date with $remote_branch"
     return 0
@@ -102,6 +131,7 @@ pull_dotfiles_repo() {
     log error "didn't pull; correct what is above and run dotyard update again"
     return 1
   fi
+  stash_before="$(print_newest_stash)"
   # The same as git pull --rebase, but the fetch is done already. A second one could
   # print an address with a login in it. --autostash puts changes that aren't committed
   # aside, and back after it. --fork-point, which pull uses too, doesn't bring back
@@ -109,6 +139,12 @@ pull_dotfiles_repo() {
   if ! run_cmd git -C "$DOTYARD_REPO" rebase --autostash --fork-point '@{u}'; then
     log error "git couldn't put your repo on top of $remote_branch. Check: git -C \"$DOTYARD_REPO\" status. If a rebase is in progress, fix the files, then git rebase --continue (or git rebase --abort to undo)."
     show_archived_folders_in_the_way
+    return 1
+  fi
+  # git ends without an error when it can't put those changes back. It then leaves them
+  # in the stash.
+  if [[ $(print_newest_stash) != "$stash_before" ]]; then
+    show_conflict_with_own_changes "$commit_count" "$remote_branch"
     return 1
   fi
   NEW_COMMITS_PULLED=true

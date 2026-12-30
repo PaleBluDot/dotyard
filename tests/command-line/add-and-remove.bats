@@ -167,49 +167,82 @@ assert_fd_was_not_added() {
   assert_same_text "" "$(git -C "$DOTFILES_REPO" status --porcelain --ignored)"
 }
 
-@test "add --force replaces a copy that git has, and keeps the config with its git history" {
+@test "add --force keeps the older copy outside the repo, and the config with its git history" {
+  local older_text
+  older_text="$(cat "$DOTFILES_REPO/config/fd/ignore")"
   create_fd_config
   git init --quiet --template= "$FAKE_HOME/.config/fd"
   git -C "$FAKE_HOME/.config/fd" add .
   commit_in_repo "$FAKE_HOME/.config/fd" "feat: only here"
   run --separate-stderr dotyard add --force fd
   assert_exit_code 0
+  assert_contains "$output$stderr" "~/.config/fd.repo.bak"
   assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
   assert_file_text "$DOTFILES_REPO/config/fd/ignore" "my own"
   assert_nothing_at "$DOTFILES_REPO/config/fd/.git"
-  assert_nothing_at "$DOTFILES_REPO/config/.fd.dotyard-old"
+  assert_file_text "$FAKE_HOME/.config/fd.repo.bak/ignore" "$older_text"
+  # It can hold secrets, so nobody else can open the folder.
+  assert_same_text "drwx------" "$(ls -ld "$FAKE_HOME/.config/fd.repo.bak" | cut -c1-10)"
   assert_file_text "$FAKE_HOME/.config/fd.bak/ignore" "my own"
   assert_contains "$(git -C "$FAKE_HOME/.config/fd.bak" log --oneline)" "only here"
 }
 
-@test "add --force refuses when the copy in the repo has something that git doesn't have" {
+@test "add --force keeps a git repo and ignored files that the older copy has inside" {
+  local fd_in_repo="$DOTFILES_REPO/config/fd"
   create_fd_config
-  local fd_in_repo="$DOTFILES_REPO/config/fd" kind
-  for kind in changed untracked ignored skipped; do
-    case "$kind" in
-      changed) echo "changed" >>"$fd_in_repo/ignore" ;;
-      untracked) echo "very-secret" >"$fd_in_repo/token" ;;
-      ignored)
-        echo "very-secret" >"$fd_in_repo/token"
-        mkdir -p "$DOTFILES_REPO/.git/info"
-        echo "token" >"$DOTFILES_REPO/.git/info/exclude"
-        ;;
-      skipped)
-        echo "changed" >>"$fd_in_repo/ignore"
-        git -C "$DOTFILES_REPO" update-index --skip-worktree config/fd/ignore
-        ;;
-    esac
-    local files_before
-    files_before="$(find "$fd_in_repo" -type f -exec cksum {} +)"
+  # git says nothing about a .git in a folder that it already tracks.
+  git init --quiet --template= "$fd_in_repo"
+  git -C "$fd_in_repo" add .
+  commit_in_repo "$fd_in_repo" "feat: only in here"
+  mkdir -p "$DOTFILES_REPO/.git/info"
+  echo "token" >"$DOTFILES_REPO/.git/info/exclude"
+  echo "very-secret" >"$fd_in_repo/token"
+  run --separate-stderr dotyard add --force fd
+  assert_exit_code 0
+  assert_contains "$(git -C "$FAKE_HOME/.config/fd.repo.bak" log --oneline)" "only in here"
+  assert_file_text "$FAKE_HOME/.config/fd.repo.bak/token" "very-secret"
+}
+
+@test "add --force keeps what a git filter hides" {
+  local fd_in_repo="$DOTFILES_REPO/config/fd"
+  create_fd_config
+  # This filter takes a token out of what git saves, so git sees no change.
+  git -C "$DOTFILES_REPO" config filter.hide-token.clean "sed 's/^token=.*/token=X/'"
+  echo "ignore filter=hide-token" >"$fd_in_repo/.gitattributes"
+  echo "token=very-secret" >"$fd_in_repo/ignore"
+  git -C "$DOTFILES_REPO" add .
+  commit_in_repo "$DOTFILES_REPO" "feat: hide the token"
+  assert_repo_unchanged
+  run --separate-stderr dotyard add --force fd
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.config/fd.repo.bak/ignore" "token=very-secret"
+}
+
+@test "add --force keeps the older copy of a single file too" {
+  echo "my own" >"$FAKE_HOME/.config/my-tool.toml"
+  echo "older" >"$DOTFILES_REPO/config/my-tool.toml"
+  run --separate-stderr dotyard add --force my-tool.toml
+  assert_exit_code 0
+  assert_linked_to_repo "$FAKE_HOME/.config/my-tool.toml" my-tool.toml
+  assert_file_text "$DOTFILES_REPO/config/my-tool.toml" "my own"
+  assert_file_text "$FAKE_HOME/.config/my-tool.toml.repo.bak" "older"
+  assert_same_text "-rw-------" "$(ls -ld "$FAKE_HOME/.config/my-tool.toml.repo.bak" | cut -c1-10)"
+}
+
+@test "add stops at an older .repo.bak or an unfinished copy, and changes nothing" {
+  local place_in_the_way files_before
+  create_fd_config
+  # The first run writes dotyard.conf. This is about the runs after it.
+  dotyard link git
+  for place_in_the_way in "$FAKE_HOME/.config/fd.repo.bak" "$DOTFILES_REPO/config/.fd.dotyard-new"; do
+    mkdir "$place_in_the_way"
+    echo "only here" >"$place_in_the_way/ignore"
+    files_before="$(describe_home_and_repo)"
     run --separate-stderr dotyard add --force fd
     assert_exit_code 1
-    assert_contains "$stderr" "Commit these or move them away"
-    assert_contains "$stderr" "config/fd/"
-    assert_same_text "$files_before" "$(find "$fd_in_repo" -type f -exec cksum {} +)"
-    assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own"
-    rm -f "$fd_in_repo/token"
-    git -C "$DOTFILES_REPO" update-index --no-skip-worktree config/fd/ignore
-    git -C "$DOTFILES_REPO" checkout --quiet -- config/fd
+    assert_contains "$stderr" "${place_in_the_way##*/} is in the way"
+    assert_same_text "$files_before" "$(describe_home_and_repo)"
+    rm -r "$place_in_the_way"
   done
 }
 
@@ -276,22 +309,17 @@ exec /bin/cp "$@"'
   assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[mise."
 }
 
-@test "add works again after Ctrl-C while it copied" {
+@test "Ctrl-C while add copies leaves the config alone and no half copy in its place" {
   create_bat_config
   # Exit code 130 is a command that Ctrl-C stopped.
   replace_command cp 'mkdir -p "$3"; echo half >"$3/half"; exit 130'
   run --separate-stderr dotyard add bat
   assert_exit_code 130
   assert_file_text "$FAKE_HOME/.config/bat/config" "--style=plain"
-  rm "$FAKE_MACHINE/commands/cp"
-  run --separate-stderr dotyard add bat
-  assert_exit_code 0
-  assert_nothing_at "$DOTFILES_REPO/config/bat/half"
-  assert_nothing_at "$DOTFILES_REPO/config/.bat.dotyard-new"
-  assert_file_text "$DOTFILES_REPO/config/bat/config" "--style=plain"
+  assert_nothing_at "$DOTFILES_REPO/config/bat"
 }
 
-@test "after Ctrl-C while it linked, add names the older copy that is still aside" {
+@test "Ctrl-C while add links loses nothing" {
   local older_text
   older_text="$(cat "$DOTFILES_REPO/config/fd/ignore")"
   create_fd_config
@@ -299,15 +327,8 @@ exec /bin/cp "$@"'
   run --separate-stderr dotyard add --force fd
   assert_exit_code 130
   assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own"
-  assert_file_text "$DOTFILES_REPO/config/.fd.dotyard-old/ignore" "$older_text"
-  rm "$FAKE_MACHINE/commands/ln"
-  # It isn't a tool.
-  run --separate-stderr dotyard list tools
-  assert_not_contains "$output" "dotyard-old"
-  run --separate-stderr dotyard add --force fd
-  assert_exit_code 1
-  assert_contains "$stderr" "config/.fd.dotyard-old"
-  assert_file_text "$DOTFILES_REPO/config/.fd.dotyard-old/ignore" "$older_text"
+  # In the repo or next to the config: one of the two has it.
+  assert_contains "$(cat "$DOTFILES_REPO/config/fd/ignore" "$FAKE_HOME/.config/fd.repo.bak/ignore" 2>/dev/null)" "$older_text"
 }
 
 @test "add shows the lines for dotyard.conf when it can't write them, and finishes later" {
