@@ -111,6 +111,7 @@ show_tool_links() {
     print_result "    source:   config/$source"
     # Sets LINK_STATE, and what kind of link it is.
     set_link_state "$source" "$destination"
+    log debug "$tool: $shown_destination is $LINK_STATE"
     if [[ $LINK_IS_COPY == true ]]; then
       print_result "    copy:     $destination  (root-owned)"
     elif [[ $LINK_HAS_SECRETS == true ]]; then

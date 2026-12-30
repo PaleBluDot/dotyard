@@ -41,7 +41,9 @@ print_banner() {
   if [[ ! -t 1 || $(print_terminal_width) -lt 84 ]]; then
     return 0
   fi
-  letters="$(print_banner_letters)"
+  # $(...) takes off the newline at the end. Put it back, for an empty line below
+  # the letters.
+  letters="$(print_banner_letters)"$'\n'
   # An empty line first, so that it doesn't touch the line above it.
   printf '\n'
   if [[ $NO_COLOR_FLAG == true ]]; then

@@ -7,9 +7,9 @@
 #   $1: the tool
 # Exit code: 1 when it failed.
 install_tool_package() {
-  local tool="$1" package
-  if tool_is_installed "$tool"; then
-    report_tool_already_installed "$tool"
+  local tool="$1" package location
+  if location="$(print_tool_location "$tool")"; then
+    report_tool_already_installed "$tool" "$location"
     return 0
   fi
   package="$(print_tool_package "$tool")"
@@ -22,9 +22,9 @@ install_tool_package() {
 
 # Says that a tool is installed, where, and which version.
 #   $1: the tool
+#   $2: where it is, from print_tool_location
 report_tool_already_installed() {
-  local tool="$1" location
-  location="$(print_tool_location "$tool")"
+  local tool="$1" location="$2"
   # The quiet screens don't show this message, so don't look up the version for
   # it: some tools have to be started for that, which can take a second.
   if [[ $QUIET == true && $VERBOSE != true ]]; then

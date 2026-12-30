@@ -47,6 +47,10 @@ apply_theme() (
     exec "${OMARCHY_PATH:-/usr/share/omarchy}/bin/omarchy-theme-set" "$theme"
   fi
 
+  if [[ ! -f $(print_theme_folder "$theme")/colors.toml ]]; then
+    stop_applying_theme "no theme '$theme' (no $(print_theme_folder "$theme")/colors.toml)"
+  fi
+
   mkdir -p "$CURRENT_THEME_PARENT" || stop_applying_theme "can't create $CURRENT_THEME_PARENT"
   # Next to the old theme, so that putting it in place is only a rename.
   NEW_THEME_FOLDER="$(mktemp -d "$CURRENT_THEME_PARENT/next-theme.XXXXXX")" ||
