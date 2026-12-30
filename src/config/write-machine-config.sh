@@ -38,7 +38,7 @@ ${settings_lines}# Take the # off a line to use it.
 # check_for_updates = false
 #
 # Where the secrets in your config files come from: 1password or none. dotyard setup
-# asks for it once.
+# only asks for it when a config of a tool you pick has secrets to fill in.
 # password_manager = 1password
 # Stay signed in to it until shutdown, instead of only for one run.
 # keep_password_session = true

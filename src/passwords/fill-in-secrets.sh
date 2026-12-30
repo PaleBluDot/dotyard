@@ -167,6 +167,32 @@ file_waits_for_password_manager() {
   file_has_secret_references "$1" && [[ $(print_password_manager) == none ]]
 }
 
+# The program that isn't installed, such as op, and its password manager, such as 1password.
+# Set by file_waits_for_password_program.
+MISSING_PASSWORD_PROGRAM=""
+MANAGER_OF_MISSING_PROGRAM=""
+
+# Says whether a file can't be filled in because the program of a password manager isn't
+# installed. No when it waits for the setting: then it isn't known yet which program.
+#   $1: the full path of the file with the references
+# Sets: MISSING_PASSWORD_PROGRAM and MANAGER_OF_MISSING_PROGRAM, when the answer is yes.
+file_waits_for_password_program() {
+  local manager program_name
+  if file_waits_for_password_manager "$1"; then
+    return 1
+  fi
+  # A manager is always one word.
+  for manager in $(list_managers_for_file "$1"); do
+    program_name="$("print_program_for_$manager")"
+    if ! command -v "$program_name" >/dev/null 2>&1; then
+      MISSING_PASSWORD_PROGRAM="$program_name"
+      MANAGER_OF_MISSING_PROGRAM="$manager"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Prints the managers that a file needs, one per line. The manager of this machine can
 # be none.
 #   $1: the full path of the file

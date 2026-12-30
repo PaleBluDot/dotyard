@@ -3,16 +3,18 @@
 #
 # link/clone-own-repos.sh clones them.
 
-# The repos that aren't there yet, and the folders where something else is, one line of
-# text for each. Set by add_own_repos_to_plan.
+# The repos that aren't there yet, the folders where something else is, and the clones that
+# aren't complete, one line of text for each. Set by add_own_repos_to_plan.
 PLAN_REPOS_TO_CLONE=""
 PLAN_REPOS_IN_THE_WAY=""
+PLAN_REPOS_INCOMPLETE=""
 
 # Puts the repos in the lines of the summary where they belong.
 add_own_repos_to_plan() {
   local address destination shown_folder
   PLAN_REPOS_TO_CLONE=""
   PLAN_REPOS_IN_THE_WAY=""
+  PLAN_REPOS_INCOMPLETE=""
   while IFS="$CONF_SEPARATOR" read -r address destination; do
     if [[ -z $address ]]; then
       continue
@@ -23,6 +25,7 @@ add_own_repos_to_plan() {
     case "$OWN_REPO_STATE" in
       absent) PLAN_REPOS_TO_CLONE+="$address -> $shown_folder"$'\n' ;;
       in-the-way) PLAN_REPOS_IN_THE_WAY+="$shown_folder (something else than $address)"$'\n' ;;
+      incomplete) PLAN_REPOS_INCOMPLETE+="$shown_folder ($address)"$'\n' ;;
     esac
   done <<<"$OWN_REPOS"
 }
@@ -31,6 +34,13 @@ add_own_repos_to_plan() {
 print_own_repo_plan() {
   print_setup_plan_paths "clone your repos" "$PLAN_REPOS_TO_CLONE"
   print_setup_plan_paths "in the way, so not cloned" "$PLAN_REPOS_IN_THE_WAY"
+  print_incomplete_own_repos
+}
+
+# Prints the clones that aren't complete. Setup can't repair them: there can be work of the
+# user in it. So they are also shown when there is nothing else to do.
+print_incomplete_own_repos() {
+  print_setup_plan_paths "not complete, see dotyard doctor" "$PLAN_REPOS_INCOMPLETE"
 }
 
 # Clones the repos in the summary, and shows how it went.

@@ -26,6 +26,10 @@ PLAN_FONTS_TO_REMOVE=""     # dotyard installed them
 PLAN_FONTS_TO_SAVE=""       # installed already, so only their name goes in dotyard.conf
 PLAN_FONTS_TO_TAKE_OFF=""   # dotyard didn't install them, so only their name goes
 
+# The package that is installed to unpack the downloaded fonts, such as xz-utils. Empty when
+# that isn't needed. Set by add_fonts_to_plan.
+PLAN_PACKAGE_TO_UNPACK_FONTS=""
+
 # ─── The question ───────────────────────────────────────────────────────
 
 # Sets SETUP_FONTS and FIRST_FONT_COUNT.
@@ -66,6 +70,16 @@ pick_fonts() {
   WANTED_NERD_FONTS="$PICKED_FONTS"
 }
 
+# Shows which fonts are picked now.
+#   $1: a text to put after "none" (optional)
+print_picked_fonts() {
+  if [[ -n $PICKED_FONTS ]]; then
+    print_on_terminal "Fonts: ${PICKED_FONTS// /, }"
+  else
+    print_on_terminal "Fonts: none${1:-}"
+  fi
+}
+
 # Asks for the fonts with gum. Afterwards it says what was picked, because gum can leave
 # out the row under the cursor, see pick_many_with_gum.
 # Exit code: gum's.
@@ -74,7 +88,7 @@ pick_fonts_with_gum() {
   for font_name in $PICKED_FONTS; do
     checked_rows+="${checked_rows:+,}$font_name"
   done
-  picked_rows="$(pick_many_with_gum "Fonts with icons (Nerd Fonts)" "$checked_rows" "${SETUP_FONTS[@]}")" || return $?
+  picked_rows="$(pick_many_with_gum "Terminal fonts with icons (optional)" "$checked_rows" "${SETUP_FONTS[@]}")" || return $?
   PICKED_FONTS=""
   # The earlier ones first, so that the line in dotyard.conf keeps its order.
   for font_name in $earlier_fonts "${SETUP_FONTS[@]}"; do
@@ -82,18 +96,14 @@ pick_fonts_with_gum() {
       PICKED_FONTS+="${PICKED_FONTS:+ }$font_name"
     fi
   done
-  if [[ -n $PICKED_FONTS ]]; then
-    print_on_terminal "Fonts: ${PICKED_FONTS// /, }"
-  else
-    print_on_terminal "Fonts: none (typing = filter)"
-  fi
+  print_picked_fonts " (typing = filter)"
 }
 
 # Shows the numbered list of fonts.
 #   $1: how many fonts to show
 show_numbered_fonts() {
   local index mark
-  print_on_terminal "Fonts with icons, from Nerd Fonts ([x] = used here):"
+  print_on_terminal "Fonts with icons, for the terminal. Not sure? Press Enter."
   for ((index = 0; index < $1; index++)); do
     mark=" "
     if list_has_word "$PICKED_FONTS" "${SETUP_FONTS[index]}"; then
@@ -119,49 +129,85 @@ switch_font() {
   PICKED_FONTS="$other_fonts"
 }
 
-# Asks for the fonts without gum. There are more than 70, so it starts with a short list.
-# Shows the list again after every answer, until the user only presses Enter.
+# Prints the font with a name, as it is in SETUP_FONTS. Nothing when there is none.
+#   $1: the name, where capitals don't matter
+print_font_with_name() {
+  printf '%s\n' "${SETUP_FONTS[@]}" | grep -ixF -- "$1" || true
+}
+
+# Switches the fonts in an answer on or off. Says which part of it is wrong.
+#   $1: the answer, with names and numbers
+#   $2: how many fonts the list shows
+switch_typed_fonts() {
+  local word font_name number
+  local -a words=()
+  # One array item per word. Commas are the same as spaces.
+  read -r -a words <<<"${1//,/ }"
+  for word in ${words[@]+"${words[@]}"}; do
+    font_name="$(print_font_with_name "$word")"
+    if [[ -n $font_name ]]; then
+      switch_font "$font_name"
+    elif [[ ! $word =~ ^([0-9-]+|a|A|all)$ ]]; then
+      print_on_terminal "  no font or number: $word"
+    elif read_picked_numbers "$word" "$2"; then
+      for number in "${PICKED_NUMBERS[@]}"; do
+        switch_font "${SETUP_FONTS[number - 1]}"
+      done
+    fi
+  done
+}
+
+# Asks for the fonts without gum, until the user only presses Enter. There are more than
+# 70, so it starts with a short list. After an answer it only shows the picked fonts: the
+# whole list would push a message off the screen.
 # Exit code: 1 when the user wants to leave.
 pick_fonts_by_number() {
-  local number shown_count="$FIRST_FONT_COUNT"
+  local shown_count="$FIRST_FONT_COUNT" more_choice="m = more, "
+  show_numbered_fonts "$shown_count"
   while true; do
-    show_numbered_fonts "$shown_count"
-    ask_for_answer "Enter = continue, q = leave, m = more fonts, or numbers to switch on/off: "
+    ask_for_answer "Enter = continue, q = leave, ${more_choice}or numbers or names to switch: "
     if answer_means_leave; then
       return 1
     fi
     if [[ -z $TYPED_ANSWER ]]; then
       return 0
     fi
-    if [[ $TYPED_ANSWER == m || $TYPED_ANSWER == M ]]; then
+    if [[ -n $more_choice && ($TYPED_ANSWER == m || $TYPED_ANSWER == M) ]]; then
       shown_count=${#SETUP_FONTS[@]}
-    elif read_picked_numbers "$TYPED_ANSWER" "$shown_count"; then
-      for number in ${PICKED_NUMBERS[@]+"${PICKED_NUMBERS[@]}"}; do
-        switch_font "${SETUP_FONTS[number - 1]}"
-      done
+      more_choice=""
+      show_numbered_fonts "$shown_count"
+    else
+      switch_typed_fonts "$TYPED_ANSWER" "$shown_count"
+      print_picked_fonts
     fi
-    print_on_terminal ""
   done
 }
 
 # ─── The summary ────────────────────────────────────────────────────────
 
-# Says whether installing a font needs root: for its package, or for xz, which unpacks a
-# downloaded font.
-#   $1: the font
-font_needs_root() {
-  package_manager_uses_root "$PKG_MANAGER" || return 1
-  font_has_package_here "$1" || ! command -v xz >/dev/null 2>&1
+# Prints the package that has to be installed to unpack downloaded fonts. Nothing when it
+# isn't needed. The same rule as in require_programs_for_fonts, which installs it.
+print_package_to_unpack_fonts() {
+  # The tar of macOS unpacks these files by itself.
+  if [[ $DOTYARD_OS == macos ]] || command -v xz >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ $PKG_MANAGER == apt ]]; then
+    echo "xz-utils"
+  else
+    echo "xz"
+  fi
 }
 
 # Puts the fonts in the lines of the summary where they belong. Also the ones that are in
 # dotyard.conf already but not installed, and the ones that the user took out of the file.
 add_fonts_to_plan() {
-  local font_name manager remembered_fonts
+  local font_name manager remembered_fonts needed_package
   PLAN_FONTS_TO_INSTALL=""
   PLAN_FONTS_TO_REMOVE=""
   PLAN_FONTS_TO_SAVE=""
   PLAN_FONTS_TO_TAKE_OFF=""
+  PLAN_PACKAGE_TO_UNPACK_FONTS=""
   if [[ -n $(print_reason_for_no_fonts) ]]; then
     return 0
   fi
@@ -169,7 +215,14 @@ add_fonts_to_plan() {
   for font_name in $PICKED_FONTS; do
     if ! font_is_installed "$font_name"; then
       PLAN_FONTS_TO_INSTALL+="${PLAN_FONTS_TO_INSTALL:+, }$font_name"
-      if font_needs_root "$font_name"; then
+      # Its own package, or the one that unpacks a downloaded font.
+      if font_has_package_here "$font_name"; then
+        needed_package="$FONT_PACKAGE"
+      else
+        needed_package="$(print_package_to_unpack_fonts)"
+        PLAN_PACKAGE_TO_UNPACK_FONTS="$needed_package"
+      fi
+      if [[ -n $needed_package ]] && package_manager_uses_root "$PKG_MANAGER"; then
         PLAN_NEEDS_ROOT+="${PLAN_NEEDS_ROOT:+, }font $font_name"
       fi
     elif ! list_has_word "$FONTS_IN_CONFIG" "$font_name"; then
@@ -198,12 +251,40 @@ add_fonts_to_plan() {
 # Prints the lines about the fonts in the summary.
 print_font_plan() {
   print_setup_plan_tools "install fonts" "$PLAN_FONTS_TO_INSTALL"
+  if [[ -n $PLAN_PACKAGE_TO_UNPACK_FONTS ]]; then
+    # On a line of its own under the fonts: together they can be wider than 80 columns.
+    print_on_terminal "$(printf '  %-24s %s' "" "(also installs $PLAN_PACKAGE_TO_UNPACK_FONTS, to unpack them)")"
+  fi
   print_setup_plan_line "remove fonts" "$PLAN_FONTS_TO_REMOVE"
   print_setup_plan_line "add to your fonts" "$PLAN_FONTS_TO_SAVE${PLAN_FONTS_TO_SAVE:+ (installed already)}"
   print_setup_plan_line "take off your fonts" "$PLAN_FONTS_TO_TAKE_OFF${PLAN_FONTS_TO_TAKE_OFF:+ (not removed)}"
 }
 
 # ─── The work ───────────────────────────────────────────────────────────
+
+# Takes all fonts out of dotyard.conf. Not for a dry run: the caller checks that.
+# [[fonts]] itself stays, with its comments.
+# Exit code: 1, with the file unchanged, when it has a mistake in it or can't be written.
+remove_fonts_from_config() {
+  # With a mistake in the file, it isn't sure which section a line belongs to.
+  read_conf_file "$DOTYARD_CONFIG" settings >/dev/null || return 1
+  replace_conf_file "$DOTYARD_CONFIG" print_config_without_fonts
+}
+
+# Prints dotyard.conf without the line nerd in [[fonts]], for remove_fonts_from_config.
+# Exit code: 1 when the file can't be read or printing fails.
+print_config_without_fonts() {
+  local line current_section=""
+  while IFS= read -r line || [[ -n $line ]]; do
+    split_conf_line "$line"
+    if [[ $LINE_KIND == section ]]; then
+      current_section="$LINE_SECTION"
+    elif [[ $LINE_KIND == value && $current_section == fonts && $LINE_KEY == nerd ]]; then
+      continue
+    fi
+    printf '%s\n' "$line" || return 1
+  done <"$DOTYARD_CONFIG"
+}
 
 # Saves the picked fonts in [[fonts]] of dotyard.conf, when they changed. This comes
 # before the tools, so that Ctrl-C during the work doesn't lose them.
@@ -218,7 +299,7 @@ save_picked_fonts() {
   if [[ -n $PICKED_FONTS ]]; then
     set_conf_value "$DOTYARD_CONFIG" fonts nerd "$PICKED_FONTS" && read_machine_config_again && return 0
   else
-    remove_conf_section "$DOTYARD_CONFIG" fonts && read_machine_config_again && return 0
+    remove_fonts_from_config && read_machine_config_again && return 0
   fi
   log error "couldn't save your fonts in $(shorten_home_path "$DOTYARD_CONFIG"), so they stay as they are"
   SETUP_FAILED=true
@@ -226,9 +307,20 @@ save_picked_fonts() {
   PLAN_FONTS_TO_REMOVE=""
 }
 
+# Prints the name that programs show for a font from Nerd Fonts. Nothing for the few fonts
+# that have several names, such as Monaspace.
+#   $1: the font
+print_font_name_in_programs() {
+  set_font_fields "$1"
+  # The files of Hack start with HackNerdFont, and programs show Hack Nerd Font.
+  if [[ $FONT_FILE_PATTERN == *NerdFont && $FONT_FILE_PATTERN != *"["* ]]; then
+    echo "${FONT_FILE_PATTERN%NerdFont} Nerd Font"
+  fi
+}
+
 # Installs and removes the fonts in the summary, and shows how it went.
 apply_picked_fonts() {
-  local font_name failed_words
+  local font_name failed_words name_in_programs="" installed_a_font=false
   if [[ -z $PLAN_FONTS_TO_INSTALL$PLAN_FONTS_TO_REMOVE ]]; then
     return 0
   fi
@@ -250,12 +342,19 @@ apply_picked_fonts() {
       print_always "  Test: install font $font_name"
     else
       print_always "  font $font_name: installed"
+      installed_a_font=true
+      name_in_programs="${name_in_programs:-$(print_font_name_in_programs "$font_name")}"
     fi
   done
+  if [[ $installed_a_font == true ]]; then
+    # Fits in 80 columns, also with the longest name.
+    NEXT_STEPS+="Choose a font in your terminal's settings${name_in_programs:+, e.g. \"$name_in_programs\"}"$'\n'
+  fi
   load_installed_font_files
   for font_name in ${PLAN_FONTS_TO_REMOVE//,/}; do
     if [[ $DRY_RUN == true ]]; then
       print_always "  Test: remove font $font_name"
+      REMOVED_TOOLS+="${REMOVED_TOOLS:+, }font $font_name (removed)"
     elif list_has_word "$failed_words" "$font_name"; then
       continue
     elif font_is_installed "$font_name"; then
@@ -263,6 +362,7 @@ apply_picked_fonts() {
       print_always "  font $font_name: off your list, but still installed"
     else
       print_always "  font $font_name: removed"
+      REMOVED_TOOLS+="${REMOVED_TOOLS:+, }font $font_name (removed)"
     fi
   done
 }

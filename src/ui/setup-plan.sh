@@ -56,7 +56,7 @@ add_obstacle_to_plan() {
   fi
   shown_path="$(shorten_home_path "$destination_path")"
   # Linking stops at this one too. The summary has a part of its own for it.
-  if is_line_in_list "$shown_path" "$FILES_WAITING_FOR_MANAGER"; then
+  if is_line_in_list "$shown_path" "$FILES_WAITING_FOR_MANAGER$FILES_WAITING_FOR_PROGRAM"; then
     return 0
   fi
   backup_path="$destination_path$BACKUP_SUFFIX"
@@ -94,7 +94,7 @@ add_obstacle_to_plan() {
 add_picked_tool_to_plan() {
   local tool="${SETUP_TOOLS[$1]}" has_work=false needs_root=false changes_system_files=false
   local source destination
-  # Before add_obstacle_to_plan, which uses FILES_WAITING_FOR_MANAGER. Also for a tool that
+  # Before add_obstacle_to_plan, which uses the files that wait. Also for a tool that
   # is linked: its source can have a new secret in it.
   add_new_secrets_of_tool "$tool"
   set_tool_package "$tool"
@@ -154,13 +154,14 @@ add_unpicked_tool_to_plan() {
   fi
 }
 
-# Fills the PLAN_ variables from the lists in setup-screen.sh, and NEW_SECRETS and
-# FILES_WAITING_FOR_MANAGER from link/allow-secrets.sh.
+# Fills the PLAN_ variables from the lists in setup-screen.sh, and NEW_SECRETS and the two
+# FILES_WAITING_FOR_ variables from link/allow-secrets.sh.
 sort_tools_into_setup_plan() {
   local index
   load_used_secrets
   NEW_SECRETS=""
   FILES_WAITING_FOR_MANAGER=""
+  FILES_WAITING_FOR_PROGRAM=""
   PLAN_TO_INSTALL=""
   PLAN_TO_LINK=""
   PLAN_TO_RUN_HOOK=""
@@ -238,9 +239,14 @@ show_setup_plan() {
   # After the line above, which empties PLAN_NEEDS_ROOT. The fonts can add to it.
   add_fonts_to_plan
   add_own_repos_to_plan
-  if [[ -z $PLAN_TO_INSTALL$PLAN_TO_LINK$PLAN_TO_RUN_HOOK$PLAN_TO_REMOVE$PLAN_TO_UNLINK$PLAN_TO_REQUIRE$PLAN_TO_ADD$PLAN_TO_TAKE_OFF$NEW_SECRETS$FILES_WAITING_FOR_MANAGER$old_config$PICKED_SHELL$PICKED_PASSWORD_MANAGER$PLAN_FONTS_TO_INSTALL$PLAN_FONTS_TO_REMOVE$PLAN_FONTS_TO_SAVE$PLAN_FONTS_TO_TAKE_OFF$PLAN_REPOS_TO_CLONE ]]; then
+  if [[ -z $PLAN_TO_INSTALL$PLAN_TO_LINK$PLAN_TO_RUN_HOOK$PLAN_TO_REMOVE$PLAN_TO_UNLINK$PLAN_TO_REQUIRE$PLAN_TO_ADD$PLAN_TO_TAKE_OFF$NEW_SECRETS$FILES_WAITING_FOR_MANAGER$FILES_WAITING_FOR_PROGRAM$old_config$PICKED_SHELL$PICKED_PASSWORD_MANAGER$PLAN_FONTS_TO_INSTALL$PLAN_FONTS_TO_REMOVE$PLAN_FONTS_TO_SAVE$PLAN_FONTS_TO_TAKE_OFF$PLAN_REPOS_TO_CLONE ]]; then
     print_always ""
-    print_always "Everything is already the way you want it; nothing changed."
+    if [[ -n $PLAN_REPOS_INCOMPLETE ]]; then
+      print_incomplete_own_repos
+      print_always "The rest is already the way you want it; nothing changed."
+    else
+      print_always "Everything is already the way you want it; nothing changed."
+    fi
     return 1
   fi
   print_on_terminal ""
@@ -265,6 +271,7 @@ show_setup_plan() {
   print_setup_plan_paths "in the way, so not linked" "$PLAN_IN_THE_WAY"
   print_setup_plan_paths "get from your password manager" "$NEW_SECRETS"
   print_setup_plan_paths "not filled in until you set password_manager in dotyard.conf" "$FILES_WAITING_FOR_MANAGER"
+  print_setup_plan_paths "not filled in until $MISSING_PASSWORD_PROGRAM is installed" "$FILES_WAITING_FOR_PROGRAM"
 }
 
 # Asks whether to go on, also with --force. Not in a dry run, which changes nothing. The

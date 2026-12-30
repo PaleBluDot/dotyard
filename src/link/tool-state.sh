@@ -147,13 +147,21 @@ print_tool_with_version() {
   fi
 }
 
+# true when a config file of the tool has a reference to a secret. Set by tool_is_linked.
+TOOL_HAS_SECRETS=false
+
 # Says whether every link of a tool is in place. A tool without links counts as
 # linked.
 #   $1: the tool
+# Sets: TOOL_HAS_SECRETS, because it looks at every link anyway.
 tool_is_linked() {
   local tool="$1" source destination all_linked=true
+  TOOL_HAS_SECRETS=false
   while IFS=$'\t' read -r source destination; do
     set_link_state "$source" "$destination"
+    if [[ $LINK_HAS_SECRETS == true ]]; then
+      TOOL_HAS_SECRETS=true
+    fi
     log debug "$tool: $(shown_destination_path "$destination") is $LINK_STATE"
     if ! link_state_is_good "$LINK_STATE"; then
       all_linked=false
