@@ -37,7 +37,7 @@ check_command_folder_on_path() {
 # Also sets up git signing and checks PATH.
 check_dotyard_command() {
   local state
-  if [[ -z $DOTYARD_REPO ]]; then
+  if ! dotfiles_repo_is_there; then
     return 0
   fi
   # A package has its own command, so no link and no PATH hint. The link would
@@ -60,8 +60,13 @@ check_dotyard_command() {
   check_command_folder_on_path
 }
 
-# For doctor: sets up git signing and says how this machine signs.
+# For doctor: sets up git signing and says how this machine signs. Only for a
+# repo whose gitconfig includes local.gitconfig, the file that this writes.
 check_git_signing() {
+  if ! grep -qs "local\.gitconfig" "$DOTYARD_REPO/config/git/gitconfig" "$DOTYARD_REPO/config/git/config"; then
+    log debug "git signing: the gitconfig in the repo doesn't include local.gitconfig; nothing to set up"
+    return 0
+  fi
   if set_up_git_signing; then
     report_passed_check "git signing: $GIT_SIGNING_METHOD"
   fi

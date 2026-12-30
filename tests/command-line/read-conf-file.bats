@@ -178,18 +178,18 @@ skipped = because the section is wrong
 [[settings]]
 EOF
   assert_mistakes manifest '1: early comes before the first [[section]]
-3: unknown key version in [[tool]]
+3: unknown key version in [[tool]] (use one of: platforms priority gui command)
 4: "just words" must be a [[section]], a "key = value" or a # comment
 5: the = in "gui =" needs a space on both sides, and a value after it
 6: the = in "gui=true" needs a space on both sides, and a value after it
-8: gui is in [[tool]] twice
+8: gui is in [[tool]] twice; keep one of them
 9: a [[section]] needs two brackets on both sides
-11: unknown key zypper in [[package]]
-12: unknown section [[links]]
-14: unknown section [[link.beos]]
-15: unknown section [[package.mac]]
-16: unknown section [[fd.package]]
-17: unknown section [[settings]]'
+11: unknown key zypper in [[package]] (use one of: pacman yay paru apt dnf brew winget choco scoop mise npm cargo)
+12: unknown section [[links]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])
+14: unknown section [[link.beos]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])
+15: unknown section [[package.mac]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])
+16: unknown section [[fd.package]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])
+17: unknown section [[settings]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])'
   # The lines without a mistake are still there.
   assert_contains "$output" "7||tool||gui|true"
 }
@@ -208,14 +208,14 @@ git # mine
 [[link]]
 [[.link]]
 EOF
-  assert_mistakes settings '2: unknown key colour in [[settings]]
+  assert_mistakes settings '2: unknown key colour in [[settings]] (use one of: repo theme shell log_file backup_suffix check_for_updates)
 3: "theme" must be a [[section]], a "key = value" or a # comment
 6: [[tools]] takes one tool name on each line, and nothing else
 7: [[tools]] takes one tool name on each line, and nothing else
-8: bat is in [[tools]] twice
+8: bat is in [[tools]] twice; keep one of them
 9: a comment needs its own line, not one after a tool name
-10: unknown section [[link]]
-11: unknown section [[.link]]'
+10: unknown section [[link]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
+11: unknown section [[.link]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])'
 }
 
 @test "conf file: only ~ and \$HOME at the start become the home folder" {
@@ -414,10 +414,17 @@ check_for_updates = no
 bash = off
 [[fd.tool]]
 gui = false
+[[settings]]
+shell = tcsh
+backup_suffix = a/b
+log_file = dotyard.log
 EOF
   assert_mistakes settings '2: check_for_updates must be true or false
-3: unknown section [[hooks]]
-6: gui must be true, or left out'
+3: unknown section [[hooks]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
+6: gui must be true, or left out
+8: shell must be one of: zsh bash fish
+9: backup_suffix can have only letters, numbers, ., _ and -, such as .bak
+10: log_file must be the full path of a file, such as ~/dotyard.log'
 }
 
 @test "conf file: wrong values in a manifest are mistakes" {

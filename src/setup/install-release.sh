@@ -275,5 +275,5 @@ install_dotyard() {
   run_cmd mkdir -p "$(dirname "$DOTYARD_COMMAND_LINK")"
   run_cmd ln -sfn "$INSTALL_FOLDER/dotyard" "$DOTYARD_COMMAND_LINK"
   check_command_folder_on_path
-  log success "dotyard $LATEST_VERSION is installed; run: dotyard doctor"
+  log success "dotyard $LATEST_VERSION is installed; run: dotyard init <address of your dotfiles repo>, or dotyard to see how to start"
 }

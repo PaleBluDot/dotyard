@@ -51,7 +51,7 @@ log_run_end() {
   # The next run compares dotyard.conf with what is installed now. After wipe,
   # the tools it removed are still in dotyard.conf, for link to set up again.
   case "$COMMAND_NAME" in
-    link | unlink | update | wipe | interactive | add | remove) save_installed_tools ;;
+    link | unlink | update | wipe | setup | add | remove) save_installed_tools ;;
   esac
   log debug "run finished, exit code $exit_code"
   if [[ $exit_code -ne 0 ]]; then

@@ -18,7 +18,9 @@ CURRENT_THEME_NAME_FILE="$CURRENT_THEME_PARENT/theme.name"
 # Prints a warning about a theme.
 #   $1: the message
 print_theme_warning() {
-  printf 'theme-set: %s\n' "$1" >&2
+  # The names and placeholders in it come from the repo.
+  set_text_without_control_characters "$1"
+  printf 'theme-set: %s\n' "$TEXT_WITHOUT_CONTROL_CHARACTERS" >&2
 }
 
 # Prints the full path of a theme's folder in the dotfiles repo.
@@ -34,12 +36,14 @@ print_current_theme() {
   fi
 }
 
-# Prints the names of the themes in the dotfiles repo, one per line.
+# Prints the names of the themes in the dotfiles repo, one per line. Leaves out a
+# name with control characters: gum would send them to the terminal.
 list_themes() {
-  local colors_file
+  local colors_file theme
   for colors_file in "$DOTYARD_REPO/config/omarchy/themes"/*/colors.toml; do
-    if [[ -f $colors_file ]]; then
-      basename "$(dirname "$colors_file")"
+    theme="$(basename "$(dirname "$colors_file")")"
+    if [[ -f $colors_file && $theme != *[[:cntrl:]]* ]]; then
+      printf '%s\n' "$theme"
     fi
   done
 }

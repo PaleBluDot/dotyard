@@ -250,20 +250,23 @@ EOF
   assert_nothing_at "$FAKE_MACHINE/installed-packages/ctrl-c-finished-package"
 }
 
-@test "a wrong package name is reported with its line, and nothing is installed" {
+@test "a wrong package name stops link, and doctor shows its line" {
   local wrong_name
   for wrong_name in "--purge" "-" "jq-" "a;b" "*" '$(id)'; do
     write_config_with_packages "$SYSTEM_MANAGER = htop $wrong_name"
     run --separate-stderr dotyard link
     assert_exit_code 1
+    assert_contains "$stderr" "dotyard.conf has an error"
+    assert_nothing_at "$FAKE_MACHINE/installed-packages/htop"
+    run --separate-stderr dotyard doctor
+    assert_exit_code 1
     assert_contains "$stderr" "dotyard.conf:4: "
     assert_contains "$stderr" "package"
-    assert_nothing_at "$FAKE_MACHINE/installed-packages/htop"
   done
   write_config_with_packages "aptitude = htop"
-  run --separate-stderr dotyard link
+  run --separate-stderr dotyard doctor
   assert_exit_code 1
-  assert_contains "$stderr" "dotyard.conf:4: unknown key aptitude in [[packages]]"
+  assert_contains "$stderr" "unknown key aptitude in [[packages]]"
 }
 
 # ─── Doctor's notes ─────────────────────────────────────────────────────

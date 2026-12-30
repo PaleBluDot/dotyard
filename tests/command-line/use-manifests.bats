@@ -133,7 +133,7 @@ starship" "$output"
   files_before="$(describe_home_and_repo)"
   run --separate-stderr dotyard link git
   assert_exit_code 1
-  assert_contains "$stderr" "unknown section [[git.lnk]]"
+  assert_contains "$stderr" "run dotyard doctor"
   assert_same_text "$files_before" "$(describe_home_and_repo)"
 }
 
@@ -300,7 +300,7 @@ EOF
     files_before="$(describe_home_and_repo)"
     run --separate-stderr dotyard link --force git
     assert_exit_code 1
-    assert_contains "$stderr" "dotyard.conf:2: "
+    assert_contains "$stderr" "run dotyard doctor"
     assert_same_text "$files_before" "$(describe_home_and_repo)"
   done
 }
@@ -311,7 +311,7 @@ EOF
     create_dotyard_conf '[[fd.package]]' "apt = $wrong_package"
     run --separate-stderr dotyard link fd
     assert_exit_code 1
-    assert_contains "$stderr" "dotyard.conf:2: "
+    assert_contains "$stderr" "run dotyard doctor"
     assert_same_text "" "$(cat "$COMMAND_LOG")"
   done
 }

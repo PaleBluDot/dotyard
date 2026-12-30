@@ -140,7 +140,7 @@ function Invoke-DotyardInstaller {
     param([string]$BashPath, [string]$DownloadFolder)
 
     # dotyard installs itself only when Bash reads it from standard input, as
-    # in "curl ... | bash". Started as a file, it opens the interactive setup.
+    # in "curl ... | bash". Started as a file, it opens the setup screen.
     # Bash does the "<", because a PowerShell pipe can change the file's bytes.
     # Going to the folder first keeps its path, which can have spaces, out of
     # the command. /usr/bin/bash is Git's own Bash, never WSL's.

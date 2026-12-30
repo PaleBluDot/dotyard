@@ -27,11 +27,17 @@ CONF_SEPARATOR=$'\x1f'
 CONF_PACKAGE_MANAGERS="pacman yay paru apt dnf brew winget choco scoop mise npm cargo"
 CONF_PLATFORMS="arch debian fedora linux mac windows"
 
+# Every key that [[settings]] in dotyard.conf can have.
+CONF_SETTINGS="repo theme shell log_file backup_suffix check_for_updates"
+
 # True (exit 0) when the space-separated list $1 has the word $2 in it.
 list_has_word() {
   local list="$1" word="$2"
   [[ " $list " == *" $word "* && -n $word && $word != *" "* ]]
 }
+
+# Every login shell that dotyard can set.
+CONF_SHELLS="zsh bash fish"
 
 # Removes the spaces and tabs around text $1, and the Windows line ending.
 # Sets: TRIMMED_TEXT.
@@ -126,15 +132,25 @@ is_name_list() {
   [[ $1 == required || $1 == tools ]]
 }
 
-# True (exit 0) when section $1 can have the key $2.
-is_known_conf_key() {
-  local section="$1" key="$2"
-  case "$section" in
-    tool) list_has_word "platforms priority gui command" "$key" ;;
-    package | command | packages) list_has_word "$CONF_PACKAGE_MANAGERS" "$key" ;;
-    settings) list_has_word "theme shell log_file backup_suffix check_for_updates" "$key" ;;
-    link | clone) ;; # the keys are paths and repos: anything
+# Finds the keys that section $1 can have.
+# Sets: KNOWN_CONF_KEYS, empty when any key is fine.
+find_known_conf_keys() {
+  case "$1" in
+    tool) KNOWN_CONF_KEYS="platforms priority gui command" ;;
+    package | command | packages) KNOWN_CONF_KEYS="$CONF_PACKAGE_MANAGERS" ;;
+    settings) KNOWN_CONF_KEYS="$CONF_SETTINGS" ;;
+    *) KNOWN_CONF_KEYS="" ;; # the keys of link and clone are paths and repos
   esac
+}
+
+# Prints which sections a kind of file can have, for messages.
+# Argument 1: the kind of file, manifest or settings.
+print_known_sections() {
+  if [[ $1 == manifest ]]; then
+    echo "[[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]]"
+  else
+    echo "[[settings]], [[packages]], [[required]], [[tools]], or a section of a tool's manifest, such as [[fd.package]]"
+  fi
 }
 
 # Looks for a mistake in the line that split_conf_line split last, which has a
@@ -157,16 +173,21 @@ find_line_mistake() {
     LINE_MISTAKE="the = in \"$LINE_KEY\" needs a space on both sides, and a value after it"
   elif [[ $LINE_KIND != value ]]; then
     LINE_MISTAKE="\"$LINE_KEY\" must be a [[section]], a \"key = value\" or a # comment"
-  elif ! is_known_conf_key "$SECTION_NAME" "$LINE_KEY"; then
-    LINE_MISTAKE="unknown key $LINE_KEY in $section_label"
   else
-    find_value_mistake
+    find_known_conf_keys "$SECTION_NAME"
+    if [[ -n $KNOWN_CONF_KEYS ]] && ! list_has_word "$KNOWN_CONF_KEYS" "$LINE_KEY"; then
+      LINE_MISTAKE="unknown key $LINE_KEY in $section_label (use one of: $KNOWN_CONF_KEYS)"
+    else
+      find_value_mistake
+    fi
   fi
 }
 
 # Looks for a wrong value, or a wrong path or repo in front of it. Uses the same
 # variables as find_line_mistake, and also sets LINE_MISTAKE.
 find_value_mistake() {
+  # expand_home_folder sets this. Nothing outside this function should see that.
+  local FULL_PATH
   case "$SECTION_NAME:$LINE_KEY" in
     tool:gui)
       if [[ $LINE_VALUE != true ]]; then
@@ -200,6 +221,23 @@ find_value_mistake() {
     settings:check_for_updates)
       if [[ $LINE_VALUE != true && $LINE_VALUE != false ]]; then
         LINE_MISTAKE="check_for_updates must be true or false"
+      fi
+      ;;
+    settings:shell)
+      if ! list_has_word "$CONF_SHELLS" "$LINE_VALUE"; then
+        LINE_MISTAKE="shell must be one of: $CONF_SHELLS"
+      fi
+      ;;
+    settings:backup_suffix)
+      # It is added to file names, so a / would name another folder.
+      if [[ $LINE_VALUE == *[!A-Za-z0-9._-]* ]]; then
+        LINE_MISTAKE="backup_suffix can have only letters, numbers, ., _ and -, such as .bak"
+      fi
+      ;;
+    settings:log_file)
+      expand_home_folder "$LINE_VALUE"
+      if [[ $FULL_PATH != /* || $FULL_PATH == */ || -d $FULL_PATH ]]; then
+        LINE_MISTAKE="log_file must be the full path of a file, such as ~/dotyard.log"
       fi
       ;;
   esac
@@ -423,7 +461,7 @@ read_conf_file() {
           add_conf_line "$line_number" "" ""
         else
           section_is_known=false
-          mistake="unknown section $section_label"
+          mistake="unknown section $section_label (use $(print_known_sections "$file_kind"))"
         fi
         ;;
       value | name)
@@ -432,7 +470,7 @@ read_conf_file() {
         fi
         find_line_mistake "$section_label"
         if [[ -z $LINE_MISTAKE && $seen_keys == *$'\n'"$section_label $LINE_KEY"$'\n'* ]]; then
-          LINE_MISTAKE="$LINE_KEY is in $section_label twice"
+          LINE_MISTAKE="$LINE_KEY is in $section_label twice; keep one of them"
         fi
         mistake="$LINE_MISTAKE"
         if [[ -z $mistake ]]; then

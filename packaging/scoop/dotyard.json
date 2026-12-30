@@ -13,7 +13,7 @@
         "main/yq"
     ],
     "suggest": {
-        "Checkbox lists in the interactive setup": "main/charm-gum"
+        "Checkbox lists on the setup screen": "main/charm-gum"
     },
     "url": "https://github.com/PaleBluDot/dotyard/releases/download/v@VERSION@/dotyard-@VERSION@.tar.gz",
     "hash": "@SHA256@",

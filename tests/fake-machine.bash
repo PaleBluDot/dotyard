@@ -169,7 +169,7 @@ dotyard_with_answer() {
   shift
   # "script" takes one line of shell code. %q quotes each word for it.
   command_line="$(printf '%q ' env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" \
-    DOTYARD_REPO="$DOTFILES_REPO" TERM=dumb LANG=C \
+    DOTYARD_REPO="$DOTFILES_REPO" TERM=dumb LANG=C "${EXTRA_ENVIRONMENT[@]}" \
     "$TEST_BASH" "$DOTYARD_PROGRAM" "$@")"
   # -q: no messages of its own. -e: dotyard's exit code. -c: what to run.
   printf '%s\n' "$typed_answer" | script -q -e -c "$command_line" /dev/null
