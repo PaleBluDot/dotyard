@@ -11,13 +11,17 @@ print (`info`, `list` and `gen-completions`).
 that was run and its output, also what the terminal only shows with `--verbose`.
 `log_file` under `[[settings]]` in dotyard.conf puts it somewhere else.
 
+Only you can read the log. dotyard also closes its own folder,
+`~/.local/state/dotyard`, for other users. A folder that you chose with `log_file`
+keeps its rights.
+
 ## The journal
 
 The journal has only what you would want to see on another machine:
 
 | What | Priority |
 |---|---|
-| The start of a run, with its command line | `info` |
+| The start of a run, with its command line. For `init` only its name | `info` |
 | What the run changed, such as a tool that was linked | `notice` |
 | Warnings | `warning` |
 | Errors | `err` |
@@ -50,4 +54,6 @@ Other users of a machine may be able to read its journal, so:
   are in no log at all.
 - A user name and password, or a token, in a URL is taken out of both logs. So is
   everything from the `?` in a URL.
+- `dotyard init` refuses an address with a password in it, and shows and logs only
+  addresses that it accepts.
 - The output of a hook goes to the log file. A hook must not print secrets.

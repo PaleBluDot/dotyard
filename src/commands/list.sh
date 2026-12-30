@@ -12,14 +12,18 @@ show_list_usage() {
 # read and not run, so that aliases for only zsh or only Bash are there too.
 # Stops the run with exit code 1 when the file isn't there.
 list_aliases() {
-  local aliases_file="$DOTYARD_REPO/config/shell/aliases"
+  local aliases_file="$DOTYARD_REPO/config/shell/aliases" alias_names
   require_dotfiles_repo
   if [[ ! -f $aliases_file ]]; then
     log error "no aliases file at $aliases_file"
     exit 1
   fi
   # Keeps "name" from lines such as: alias name='command'
-  sed -n 's/^[[:space:]]*alias[[:space:]]\{1,\}\([^=[:space:]]\{1,\}\)=.*/\1/p' "$aliases_file" | LC_ALL=C sort -u
+  alias_names="$(sed -n 's/^[[:space:]]*alias[[:space:]]\{1,\}\([^=[:space:]]\{1,\}\)=.*/\1/p' "$aliases_file" | LC_ALL=C sort -u)"
+  if [[ -n $alias_names ]]; then
+    set_text_without_control_characters "$alias_names"
+    printf '%s\n' "$TEXT_WITHOUT_CONTROL_CHARACTERS"
+  fi
 }
 
 # Prints the names of the shell functions, sorted. config/shell/functions has
@@ -34,7 +38,8 @@ list_functions() {
   fi
   for function_file in "$functions_folder"/*; do
     if [[ -f $function_file ]]; then
-      printf '%s\n' "${function_file##*/}"
+      set_text_without_control_characters "${function_file##*/}"
+      printf '%s\n' "$TEXT_WITHOUT_CONTROL_CHARACTERS"
     fi
   done | LC_ALL=C sort
 }

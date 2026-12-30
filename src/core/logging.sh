@@ -23,6 +23,29 @@ current_timestamp() {
   printf '%s:%s' "${time_without_colon%??}" "${time_without_colon: -2}"
 }
 
+# A text without control characters. Set by set_text_without_control_characters.
+TEXT_WITHOUT_CONTROL_CHARACTERS=""
+
+# Takes the control characters out of a text, and puts the result in
+# TEXT_WITHOUT_CONTROL_CHARACTERS. A name or a file in the dotfiles repo can have
+# them, and a terminal acts on them: they can hide or change what is on the screen.
+# Line breaks stay, and a tab becomes a space.
+#   $1: the text
+set_text_without_control_characters() {
+  local line cleaned_text=""
+  TEXT_WITHOUT_CONTROL_CHARACTERS="$1"
+  # Most texts have none, so there is nothing to do.
+  if [[ $1 != *[[:cntrl:]]* ]]; then
+    return 0
+  fi
+  while IFS= read -r line; do
+    line="${line//$'\t'/ }"
+    cleaned_text+="${line//[[:cntrl:]]/}"$'\n'
+  done <<<"$1"
+  # <<< adds a line break at the end.
+  TEXT_WITHOUT_CONTROL_CHARACTERS="${cleaned_text%$'\n'}"
+}
+
 # A message without passwords. Set by set_message_without_passwords.
 MESSAGE_WITHOUT_PASSWORDS=""
 
@@ -30,10 +53,12 @@ MESSAGE_WITHOUT_PASSWORDS=""
 # puts the result in MESSAGE_WITHOUT_PASSWORDS: https://me:secret@example.com
 # becomes https://example.com. The URL of a git clone can have them. Also cuts off
 # everything from the ? in a URL, where a token can be: https://example.com/a?key=b
-# becomes https://example.com/a.
+# becomes https://example.com/a. Takes the control characters out too.
 #   $1: the message
 set_message_without_passwords() {
-  local message="$1" login_part url_with_query
+  local message login_part url_with_query
+  set_text_without_control_characters "$1"
+  message="$TEXT_WITHOUT_CONTROL_CHARACTERS"
   # In a variable, because Bash versions disagree on quotes after =~.
   local login_pattern='://[^/@[:space:]]+@'
   local query_pattern='://[^?[:space:]]*[?][^[:space:]]*'
@@ -163,7 +188,8 @@ log() {
 #   $1: the line
 print_result() {
   if [[ $QUIET != true || $VERBOSE == true ]]; then
-    printf '%s\n' "$1"
+    set_text_without_control_characters "$1"
+    printf '%s\n' "$TEXT_WITHOUT_CONTROL_CHARACTERS"
   fi
   write_to_log_file "INFO" "$1"
 }
@@ -172,7 +198,8 @@ print_result() {
 # it to the log file.
 #   $1: the line
 print_always() {
-  printf '%s\n' "$1"
+  set_text_without_control_characters "$1"
+  printf '%s\n' "$TEXT_WITHOUT_CONTROL_CHARACTERS"
   write_to_log_file "INFO" "$1"
 }
 
@@ -191,10 +218,26 @@ print_separator_line() {
   printf '%s%s%s\n' "${equal_signs:0:left_width}" "$title" "${equal_signs:0:right_width}"
 }
 
-# Makes the log folder and file, and sets LOG_FILE. When that isn't possible,
-# it says so and the run goes on without a log file.
+# Makes a log file that only the user can read, because command output can have
+# private things in it. A log that is there keeps its text and gets the same rights.
+#   $1: the full path. Its folder has to be there.
+# Exit code: 1 when the file can't be written.
+make_private_log_file() {
+  touch "$1" 2>/dev/null || return 1
+  # Not for something like /dev/null, which every program needs. Not being allowed
+  # to change the rights is no reason to be without a log.
+  if [[ -f $1 ]]; then
+    chmod 600 "$1" 2>/dev/null || true
+  fi
+}
+
+# Makes the log folder and file, and sets LOG_FILE. Only the user can open them.
+# When that isn't possible, it says so and the run goes on without a log file.
 create_log_file() {
-  if mkdir -p "$LOG_DIR" 2>/dev/null && touch "$LOG_DIR/dotyard.log" 2>/dev/null; then
+  if mkdir -p "$LOG_DIR" 2>/dev/null; then
+    chmod 700 "$LOG_DIR" 2>/dev/null || true
+  fi
+  if make_private_log_file "$LOG_DIR/dotyard.log"; then
     LOG_FILE="$LOG_DIR/dotyard.log"
   else
     LOG_FILE=""
