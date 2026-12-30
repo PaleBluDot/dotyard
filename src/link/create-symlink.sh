@@ -266,7 +266,7 @@ clear_away_folder() {
   local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
   check_folder_is_without_dotfiles_repo "$tool" "$destination_path" || return 1
   if is_home_or_config_folder "$destination_path"; then
-    log error "$tool: $shown_destination is your home folder or ~/.config itself; left it alone"
+    log error "$tool: $shown_destination is your home folder or ~/.config itself; never deleted"
     return 1
   fi
   move_to_backup "$tool" "$2" folder
