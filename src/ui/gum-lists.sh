@@ -90,7 +90,8 @@ install_gum() {
 #   $2: the function that shows it with numbers. Its exit code is 1 when the user
 #       wants to leave.
 #   $3 and on: the arguments for both
-# Exit code: 1 when the user wants to leave.
+# Exit code: 1 when the user wants to leave. Ctrl-C stops the run with exit code 130,
+# as it does at every other question.
 show_list() {
   local gum_function="$1" numbers_function="$2" exit_code=0
   shift 2
@@ -105,9 +106,21 @@ show_list() {
         return 1
         ;;
       # Ctrl-C.
-      130) return 1 ;;
+      130)
+        # On the setup screen log_run_end says it.
+        if [[ $SETUP_ASKS_QUESTIONS != true ]]; then
+          print_always "Cancelled; nothing changed."
+        fi
+        exit 130
+        ;;
     esac
     GUM_IS_BROKEN=true
+    # A gum that crashes prints a long list of its own code, such as gum 2.0.2 after
+    # Tab in a list where nothing matches. Clear the screen, so that the user sees the
+    # line below and the numbered list.
+    if [[ -t 1 ]]; then
+      printf '\033[H\033[J' >/dev/tty
+    fi
     log warn "gum doesn't work here (exit code $exit_code), so the lists have numbers"
   fi
   "$numbers_function" "$@"

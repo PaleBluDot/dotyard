@@ -42,6 +42,10 @@ readonly INSTALL_FOLDER="${XDG_DATA_HOME:-$HOME/.local/share}/dotyard"
 # stops, log_run_end then cleans up. Set by create_download_folder.
 DOWNLOAD_FOLDER_IN_USE=false
 
+# true when dotyard init made the folder for the dotfiles repo in this run. When the
+# run stops and it is still empty, log_run_end removes it. Set by make_init_folder.
+INIT_FOLDER_IS_NEW=false
+
 # PATH as the user has it. main adds ~/.local/bin to PATH for this run, so the
 # check that ~/.local/bin is on PATH has to look at this one.
 ORIGINAL_PATH="$PATH"

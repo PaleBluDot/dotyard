@@ -142,6 +142,13 @@ feat: a new commit on origin" "$(git -C "$DOTFILES_REPO" log -2 --format=%s)"
   run --separate-stderr dotyard update
   assert_exit_code 1
   assert_contains "$stderr" "git rebase --continue"
+  # The same after a second update.
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "a git rebase is in progress"
+  assert_contains "$stderr" "rebase --continue"
+  assert_contains "$stderr" "rebase --abort"
+  assert_not_contains "$stderr" "upstream"
   git -C "$DOTFILES_REPO" rebase --abort
   assert_contains "$(cat "$DOTFILES_REPO/config/git/ignore")" "my own"
 }

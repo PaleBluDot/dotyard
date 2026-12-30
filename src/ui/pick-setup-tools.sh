@@ -59,7 +59,7 @@ pick_setup_tools_with_gum() {
   done
   if [[ -n $switched_on ]]; then
     print_on_terminal "Switched on: $switched_on"
-  else
+  elif [[ -z $switched_off ]]; then
     print_on_terminal "Nothing switched on (typing = filter)."
   fi
   if [[ -n $switched_off ]]; then

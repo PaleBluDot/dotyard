@@ -1,8 +1,9 @@
 # What happens when dotyard stops, for any reason.
 #
 # One trap remembers the last command that failed. Another one runs at the end:
-# it says where the run failed when nobody else did, cleans up after an install
-# of dotyard that was stopped, and saves which tools are installed now.
+# it puts back what a stopped run had moved aside, says where the run failed when
+# nobody else did, cleans up after an install of dotyard or a dotyard init that was
+# stopped, and saves which tools are installed now.
 
 # The last command that failed, and where. Empty when nothing failed.
 FAILED_COMMAND=""
@@ -41,12 +42,16 @@ log_run_end() {
   # The normal value. Ctrl-C during a "while IFS= read" gets here with the empty IFS
   # of that read, and the code below would then not split lines into words.
   local IFS=$' \t\n'
+  # For Ctrl-C at the moment when run_cmd starts or ends a command. Otherwise it is
+  # done already, and this does nothing.
+  undo_unfinished_replacement || true
   # Ctrl-C at a moment when run_cmd didn't run a command. It has said it otherwise.
   # Bash exits with 130 then, but gives this trap a 0. A run that isn't stopped never
   # ends with 0 while there is work in progress.
   if [[ ($exit_code -eq 0 || $exit_code -eq 130) && -n $WORK_IN_PROGRESS ]]; then
     exit_code=130
     log error "$(print_interrupted_work)"
+    print_how_to_go_on
   # The same for Ctrl-C at a question of the setup screen, or at sudo's.
   elif [[ ($exit_code -eq 0 || $exit_code -eq 130) && $SETUP_ASKS_QUESTIONS == true ]]; then
     exit_code=130
@@ -63,6 +68,7 @@ log_run_end() {
   if [[ $DOWNLOAD_FOLDER_IN_USE == true ]]; then
     remove_download_folder
   fi
+  remove_unused_init_folder
   # The next run compares dotyard.conf with what is installed now. After wipe,
   # the tools it removed are still in dotyard.conf, for link to set up again.
   case "$COMMAND_NAME" in

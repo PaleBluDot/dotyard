@@ -13,13 +13,14 @@ Adopt an existing tool config from ~/.config/<tool> into the dotfiles repo:
   2. Detects the package that installed the tool on this machine.
   3. Writes the package or the link in ~/.config/dotyard/dotyard.conf, only
      when dotyard's own manifest and the defaults don't fit.
-  4. Backs up ~/.config/<tool> to <tool>.bak (or deletes with --force).
-     An older <tool>.bak is never replaced: add stops before it starts.
+  4. Backs up ~/.config/<tool> to <tool>.bak, also with --force. An older
+     <tool>.bak is never replaced: add stops before it starts.
   5. Links the tool into place and adds it to [[tools]] in dotyard.conf.
 
   -d  show what would happen, change nothing
   -v  show every step
-  --force  overwrite an existing config/<tool> in the repo
+  --force  replace an existing config/<tool> in the repo; the older one is
+           kept as ~/.config/<tool>.repo.bak
 
 Example:
   dotyard add starship
@@ -207,8 +208,8 @@ you choose your tools. dotyard remembers where the repo is.
 Leaving setup keeps the repo; dotyard setup goes on later. Without a terminal, and
 with -d, init doesn't start setup.
 
-The repo goes in ~/dotfiles, or in the folder after --path. A folder that is
-already there is never changed, and nothing is pushed or made on GitHub.
+The repo goes in ~/dotfiles, or in the folder after --path. A folder with something
+in it is never changed, and nothing is pushed or made on GitHub.
 Use --path only for a repo that you made or cloned yourself: the git settings
 in a folder from somebody else can run programs.
 
@@ -280,7 +281,7 @@ Then it shows what will be installed, linked and removed, and which of your own
 files are in the way, and asks once whether to go on, also with --force. Until you
 say yes no tool changes, and Ctrl-C leaves. There is no way back to an earlier
 step: leave, and start again. After the yes, Ctrl-C stops the work, and says what
-was finished. When something needs sudo, it asks for your password once, before the
+was finished and what to pick again. When something needs sudo, it asks for your password once, before the
 work. chsh asks for it again.
 
 The yes covers your own files too: a file or folder in the way is moved to
@@ -446,7 +447,7 @@ EOF
 # Shows the help for dotyard backup.
 show_help_for_backup() {
   cat <<'EOF'
-dotyard backup <folder> [-d]
+dotyard backup <folder> [-d] [--force]
 
 Copy the files listed in config/dotyard/backup.conf, in your dotfiles repo, to
 a new or empty folder, with their permissions and owners. Also saves the
@@ -460,9 +461,13 @@ folder, but anyone who has the drive can get in: keep it somewhere safe.
 Asks for sudo when some of the files aren't yours. Refuses a folder in the
 dotfiles repo, and a drive that can't keep permissions or links (FAT, exFAT).
 
+Shows the commands from backup.conf, and asks once before it runs them. Without a
+terminal, such as from a timer, it shows them and goes on.
+
 Exit code 1 when something couldn't be copied.
 
   -d  show what would be copied, change nothing (doesn't ask for sudo)
+  --force  don't ask before running the commands from backup.conf
 
 Example:
   dotyard backup /mnt/drive/laptop
