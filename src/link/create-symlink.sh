@@ -42,7 +42,14 @@ create_symlink() {
 
   clear_the_way_for_link "$tool" "$destination" "$state" || return 1
   create_folder_for_link "$(dirname "$destination_path")"
-  run_cmd ln -s "$source_path" "$destination_path"
+  if ! run_cmd ln -s "$source_path" "$destination_path"; then
+    log error "$tool: couldn't link $shown_destination -> $shown_source"
+    # Only then clear_away_file has just moved the user's file aside.
+    if [[ $state == file && $FORCE != true ]]; then
+      put_back_file "$tool" "$destination" || true
+    fi
+    return 1
+  fi
   if [[ $DRY_RUN != true ]]; then
     log success "$tool: linked $shown_destination -> $shown_source"
     show_link_details "$destination_path"
@@ -119,6 +126,22 @@ clear_away_file() {
   if [[ $DRY_RUN != true ]]; then
     log warn "$tool: backup made: $shown_backup (delete it once you're sure)"
   fi
+}
+
+# Puts the user's file back that clear_away_file has just backed up, because the
+# link couldn't be made.
+#   $1: the tool
+#   $2: the destination, a path in the home folder
+# Exit code: 1 when it is still in the backup, after saying so.
+put_back_file() {
+  local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
+  local backup_path="$destination_path$BACKUP_SUFFIX"
+  # Never replace something that is there by now.
+  if [[ -e $destination_path || -L $destination_path ]] || ! run_cmd mv "$backup_path" "$destination_path"; then
+    log error "$tool: couldn't put your file back; it is at $shown_destination$BACKUP_SUFFIX"
+    return 1
+  fi
+  log success "$tool: put your file back at $shown_destination"
 }
 
 # Removes a real folder, but only with --force: there is no backup.

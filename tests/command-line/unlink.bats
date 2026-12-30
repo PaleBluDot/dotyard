@@ -137,3 +137,13 @@ make_rm_fail_for() {
   assert_contains "$stderr" "couldn't remove the old folder link ~/.config/fd"
   assert_same_text "fd git" "$(tools_in_config tools)"
 }
+
+@test "link says so when it can't replace an old link to a whole folder" {
+  dotyard link fd
+  printf '\n[[fd.link]]\nignore = ~/.config/fd/ignore\n' >>"$DOTYARD_CONFIG_FILE"
+  make_rm_fail_for "$FAKE_HOME/.config/fd"
+  run --separate-stderr dotyard link fd
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't make ~/.config/fd a real folder"
+  assert_repo_unchanged
+}

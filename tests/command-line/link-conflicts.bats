@@ -140,3 +140,28 @@ setup() {
   dotyard link fd
   assert_contains "$(cat "$COMMAND_LOG")" " update"
 }
+
+# Puts a pretend ln on the fake machine that can't make a link.
+make_ln_fail() {
+  printf '#!/bin/sh\necho "ln: Permission denied" >&2\nexit 1\n' >"$FAKE_MACHINE/commands/ln"
+  chmod 755 "$FAKE_MACHINE/commands/ln"
+}
+
+@test "a link that can't be made is a failure" {
+  make_ln_fail
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't link ~/.gitconfig"
+  assert_not_contains "$output" "linked ~/.gitconfig"
+}
+
+@test "a real file is put back when the link can't be made" {
+  skip_without_terminal_support
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  make_ln_fail
+  run dotyard_with_answer y link git
+  assert_exit_code 1
+  assert_contains "$output" "put your file back at ~/.gitconfig"
+  assert_file_text "$FAKE_HOME/.gitconfig" "my own"
+  assert_nothing_at "$FAKE_HOME/.gitconfig.bak"
+}
