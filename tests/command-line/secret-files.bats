@@ -10,6 +10,9 @@ setup() {
   ln -s "$TESTS_FOLDER/fake-commands/op" "$FAKE_MACHINE/commands/op"
   echo "value: op://vault/item/field" >"$DOTFILES_REPO/config/git/ignore"
   SECRET_FILE="$FAKE_HOME/.config/git/ignore"
+  # As after a yes in an earlier run. password-manager.bats tests that question.
+  mkdir -p "$FAKE_HOME/.local/state/dotyard"
+  echo "op://vault/item/field -> ~/.config/git/ignore" >"$FAKE_HOME/.local/state/dotyard/used-secrets"
 }
 
 # Makes a file of the user's own where the filled-in file has to go.

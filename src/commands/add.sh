@@ -104,6 +104,7 @@ add_one_tool() {
 
   check_folder_is_without_dotfiles_repo "$tool" "$config_path" || return 0
   check_config_has_no_links_into_repo "$tool" "$config_path" || return 0
+  check_config_has_no_real_secrets "$tool" "$config_path" || return 0
   check_place_is_free "$tool" "$config_path$BACKUP_SUFFIX" "an old backup" || return 0
   check_place_is_free "$tool" "$UNFINISHED_COPY" "a copy that another add didn't finish," || return 0
   check_repo_copy_can_be_replaced "$tool" "$repo_path" || return 0
@@ -160,6 +161,55 @@ check_config_has_no_links_into_repo() {
     find "$config_path" -prune -type l -print0
     find "$config_path/" -type l -print0 2>/dev/null
   )
+}
+
+# Says whether a file is the same file on the disk as one of the others, also through a
+# link.
+#   $1: the full path of the file
+#   $2 and further: the full paths of the others. They don't have to exist.
+is_same_file_as_one_of() {
+  local file_path="$1" other_path
+  shift
+  for other_path in "$@"; do
+    if [[ $file_path -ef $other_path ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Checks that a config has no file with real secrets from a password manager. A copy in
+# the repo would publish them with the next git push. Also with --force.
+#
+# The content alone can't tell: a program can have replaced the file with only the value.
+# So every file in a place where dotyard fills one in counts, and so does its backup.
+#   $1: the tool
+#   $2: the config, a file, a folder, or a link to one
+# Exit code: 1 when it has one, after naming them all.
+check_config_has_no_real_secrets() {
+  local tool="$1" config_path="$2" file_path place has_secrets=false
+  local -a places_with_secrets=()
+  while IFS= read -r place; do
+    places_with_secrets+=("$place" "$place$BACKUP_SUFFIX")
+  done < <(list_places_with_secrets)
+  # Two times find, as in check_config_has_no_links_into_repo. A link to another folder
+  # isn't followed: cp doesn't do that either.
+  while IFS= read -r -d '' file_path; do
+    # .dotyard-inject: what stays behind when dotyard is killed while it fills in a file.
+    if [[ ${file_path##*/} == .dotyard-inject.* ]] || file_has_header_of_secret_file "$file_path" ||
+      { [[ -f $file_path ]] &&
+        is_same_file_as_one_of "$file_path" ${places_with_secrets[@]+"${places_with_secrets[@]}"}; }; then
+      log error "$tool: $(shorten_home_path "$file_path") can have real secrets in it, from your password manager"
+      has_secrets=true
+    fi
+  done < <(
+    find "$config_path" -prune -print0
+    find "$config_path/" \( -type f -o -type l \) -print0 2>/dev/null
+  )
+  if [[ $has_secrets == true ]]; then
+    log error "$tool: not added, also not with --force: the secrets would end up in your dotfiles repo. Delete all files named above, or move them out of ~/.config, then run add again. Giving them another name isn't enough"
+    return 1
+  fi
 }
 
 # Checks that nothing is in a place that add needs. It can be the only copy of

@@ -263,7 +263,8 @@ remember_source_content() {
   local source_path content="checked"
   source_path="$DOTYARD_REPO/config/$1"
   if [[ -f $source_path ]]; then
-    if grep -q 'op://' "$source_path" 2>/dev/null; then
+    # A reference to a secret. See passwords/fill-in-secrets.sh.
+    if grep -qE '(op|secret)://' "$source_path" 2>/dev/null; then
       content+=" secrets"
     fi
     if grep -q '^\[Install\]' "$source_path" 2>/dev/null; then

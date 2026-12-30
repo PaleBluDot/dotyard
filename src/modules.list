@@ -54,11 +54,17 @@ packages/install-extra-packages.sh
 packages/install-fonts.sh
 packages/install-prerequisites.sh
 
+# The password manager. A new one is one more file here.
+passwords/password-manager.sh
+passwords/one-password-session.sh
+passwords/1password.sh
+passwords/fill-in-secrets.sh
+
 # Linking configs, and setting up one tool.
 link/link-state.sh
 link/tool-state.sh
 link/system-files.sh
-link/one-password-session.sh
+link/allow-secrets.sh
 link/secret-files.sh
 link/private-folders.sh
 link/clone-repos.sh

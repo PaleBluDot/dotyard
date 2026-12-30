@@ -425,6 +425,99 @@ exit 1'
 winget = someone.bat"
 }
 
+# Makes a file as dotyard fills it in from a password manager. Argument 1: its path.
+create_filled_in_file() {
+  mkdir -p "$(dirname "$1")"
+  printf '%s\n' "# GENERATED FILE: do not edit. Changes here are overwritten." "token = made-up-secret" >"$1"
+}
+
+@test "add never copies a file with real secrets into the repo, also with --force" {
+  local secret_file force_flag files_before
+  # The first run writes dotyard.conf. This is about the runs after it.
+  dotyard link git
+  # Also in a folder and under another name.
+  for secret_file in bat/token bat/folder/token.bak fd/ignore; do
+    create_filled_in_file "$FAKE_HOME/.config/$secret_file"
+    files_before="$(describe_home_and_repo)"
+    for force_flag in "" --force --dry-run; do
+      # Not quoted on purpose: without the flag there is no argument.
+      run --separate-stderr dotyard add $force_flag "${secret_file%%/*}"
+      assert_exit_code 1
+      assert_contains "$stderr" "~/.config/$secret_file can have real secrets in it"
+      assert_same_text "$files_before" "$(describe_home_and_repo)"
+    done
+    rm -r "$FAKE_HOME/.config/${secret_file%%/*}"
+  done
+}
+
+@test "add finds a file with real secrets behind a link and as a single file" {
+  local tool
+  create_filled_in_file "$FAKE_HOME/other/token"
+  mkdir "$FAKE_HOME/.config/bat"
+  ln -s "$FAKE_HOME/other/token" "$FAKE_HOME/.config/bat/token"
+  ln -s "$FAKE_HOME/other" "$FAKE_HOME/.config/my-folder"
+  ln -s "$FAKE_HOME/other/token" "$FAKE_HOME/.config/my-link.toml"
+  create_filled_in_file "$FAKE_HOME/.config/my-tool.toml"
+  for tool in bat my-folder my-link.toml my-tool.toml; do
+    run --separate-stderr dotyard add --force "$tool"
+    assert_exit_code 1
+    assert_contains "$stderr" "can have real secrets in it"
+    assert_nothing_at "$DOTFILES_REPO/config/$tool"
+  done
+}
+
+# Checks that add refuses a tool, names a file, and copies nothing.
+# Argument 1: the tool. Argument 2: the file, as in the message.
+assert_add_refuses_secrets() {
+  local files_before
+  files_before="$(describe_home_and_repo)"
+  run --separate-stderr dotyard add --force "$1"
+  assert_exit_code 1
+  assert_contains "$stderr" "$2 can have real secrets in it"
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+}
+
+@test "add knows a filled-in file by its place, also without the header" {
+  ln -s "$TESTS_FOLDER/fake-commands/op" "$FAKE_MACHINE/commands/op"
+  echo "token = {{ op://vault/item/field }}" >"$DOTFILES_REPO/config/git/ignore"
+  dotyard link --force git
+  local secret_file="$FAKE_HOME/.config/git/ignore"
+  # Only the value is left, and a backup of that.
+  echo "made-up-secret" >"$secret_file"
+  cp "$secret_file" "$secret_file.bak"
+  assert_add_refuses_secrets git "~/.config/git/ignore"
+  assert_contains "$stderr" "~/.config/git/ignore.bak can have real secrets in it"
+  assert_contains "$stderr" "Giving them another name isn't enough"
+  # Without the file, the backup still counts.
+  rm "$secret_file"
+  assert_add_refuses_secrets git "~/.config/git/ignore.bak"
+}
+
+@test "add knows the place of a secret of another tool, also after its link is gone" {
+  ln -s "$TESTS_FOLDER/fake-commands/op" "$FAKE_MACHINE/commands/op"
+  echo "{{ op://vault/item/field }}" >"$DOTFILES_REPO/config/git/token"
+  printf '[[git.link]]\ntoken = ~/.config/newtool/config\n' >"$DOTYARD_CONFIG_FILE"
+  # Before dotyard has filled it in: only the link names the place.
+  mkdir "$FAKE_HOME/.config/newtool"
+  echo "made-up-secret" >"$FAKE_HOME/.config/newtool/config"
+  dotyard list tools
+  assert_add_refuses_secrets newtool "~/.config/newtool/config"
+  # After that, the machine remembers it.
+  dotyard link --force git
+  echo "made-up-secret" >"$FAKE_HOME/.config/newtool/config"
+  echo "nothing secret" >"$DOTFILES_REPO/config/git/token"
+  assert_add_refuses_secrets newtool "~/.config/newtool/config"
+}
+
+@test "add knows a copy of a filled-in file that was changed at the top" {
+  mkdir "$FAKE_HOME/.config/bat"
+  # The first run writes dotyard.conf. This is about the run after it.
+  dotyard link git
+  printf '%s\n' "# my own line" "# Source: somewhere" "# Source-SHA256: 0123" "made-up-secret" \
+    >"$FAKE_HOME/.config/bat/copy"
+  assert_add_refuses_secrets bat "~/.config/bat/copy"
+}
+
 @test "remove puts everything back as it was before add" {
   create_bat_config
   dotyard add bat
