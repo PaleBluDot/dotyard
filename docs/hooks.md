@@ -117,6 +117,28 @@ it once with `dotyard link theme-set`.
 - It doesn't run when its own tool failed, or when you stop the run with Ctrl-C.
 - When it fails, the tool counts as failed, but it stays in `dotyard.conf`.
 
+## Programs in your git config
+
+These aren't dotyard's hooks, but git runs them too. A gitconfig can name programs, and a
+linked one can come from somebody else's dotfiles repo. So dotyard turns off what it
+doesn't need when it calls git itself:
+
+- **Always off:** git's own hooks (also the ones in `.git/hooks`), `core.fsmonitor`, the
+  pager, and checking signatures in `git log`.
+- **Commands that only look**, such as `status`, `doctor`, `info` and `archive`, start no
+  program from your git config at all.
+- **What still runs:** `init`, `update` and a clone of a tool's plugin need your login
+  helper, SSH command and other settings for reaching a server, filters such as git-crypt,
+  merge drivers, and the program that signs your commits. After getting new commits git can
+  also clean up, which runs `gc.recentObjectsHook` when you have one. `update --dry-run`
+  gets new commits too, so it can start the programs for reaching a server and cleaning up.
+
+git 2.54 can also have hooks written in the config itself, and can't turn them all off at
+once. There they still run during `init`, `update` and a clone. Newer versions can.
+
+When you call git yourself, everything in your git config runs as usual. So read a gitconfig
+from somebody else before you link it.
+
 ## Lines at the top
 
 All are comments in the first 30 lines, and you can leave them out. Other

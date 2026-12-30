@@ -100,6 +100,9 @@ yet, so try a change on a real Windows machine.
 - It has to work on Bash 3.2, so no associative arrays, `mapfile` or `${name,,}`.
 - `--dry-run` changes nothing and never asks for sudo. Use `run_cmd` for
   commands that change something.
+- Call git with `safe_git`, in `src/core/safe-git.sh`. It runs no hooks or other programs
+  that a linked git config names. For only reading, don't use `git diff` or `git status`:
+  they run filters.
 - Keep it simple. Write the plain way, not the short or clever way.
 - Messages from `log` also go to the system's journal, which others may read. Never
   put a secret or the output of `op` in one. See [Where dotyard logs](logging.md).

@@ -208,7 +208,7 @@ print_owner_and_repo() {
 repo_is_cloned_already() {
   local cloned_from
   folder_is_dotfiles_repo "$INIT_FOLDER" || return 1
-  cloned_from="$(git -C "$INIT_FOLDER" config --get remote.origin.url 2>/dev/null)" || return 1
+  cloned_from="$(safe_git -C "$INIT_FOLDER" config --get remote.origin.url 2>/dev/null)" || return 1
   [[ $(print_owner_and_repo "$cloned_from") == "$(print_owner_and_repo "$1")" ]]
 }
 
@@ -221,14 +221,18 @@ clone_dotfiles_repo() {
   log info "cloning $address into $(shorten_home_path "$INIT_FOLDER")"
   # gh uses the login that the user has there, so a private repo works too.
   if is_github_repo_name "$address" && gh auth token >/dev/null 2>&1; then
-    if run_cmd gh repo clone "$address" "$INIT_FOLDER"; then
+    # gh starts git itself, so the two most important settings of safe_git go along in
+    # the environment. git before 2.31 doesn't read them there.
+    if GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null \
+      GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1="" \
+      run_cmd gh repo clone "$address" "$INIT_FOLDER"; then
       return 0
     fi
   else
     if is_github_repo_name "$address"; then
       address="https://github.com/$address.git"
     fi
-    if run_cmd git clone -- "$address" "$INIT_FOLDER"; then
+    if run_cmd safe_git clone -- "$address" "$INIT_FOLDER"; then
       return 0
     fi
   fi
@@ -248,12 +252,12 @@ create_empty_dotfiles_repo() {
   # git doesn't keep an empty folder, so config/ gets an empty file.
   if ! run_cmd mkdir "$INIT_FOLDER/config" ||
     ! run_cmd touch "$INIT_FOLDER/config/.gitkeep" ||
-    ! run_cmd git init --quiet "$INIT_FOLDER" ||
-    ! run_cmd git -C "$INIT_FOLDER" add config/.gitkeep; then
+    ! run_cmd safe_git init --quiet "$INIT_FOLDER" ||
+    ! run_cmd safe_git -C "$INIT_FOLDER" add config/.gitkeep; then
     stop_at_incomplete_repo
   fi
   # The repo works without the commit, so this is no reason to stop.
-  if ! run_cmd git -C "$INIT_FOLDER" commit --quiet -m "chore: start my dotfiles"; then
+  if ! run_cmd safe_git -C "$INIT_FOLDER" commit --quiet -m "chore: start my dotfiles"; then
     log warn "git couldn't make the first commit (see above). Later, run: git -C \"$INIT_FOLDER\" commit -m \"chore: start my dotfiles\""
   fi
 }

@@ -168,17 +168,25 @@ assert_remembered_repo() {
 }
 
 # Puts a pretend git on the fake machine. Cloning with it runs the given code, and
-# everything else goes to the real git. In the code, $PPID is dotyard and the last
-# argument is the folder to clone into.
+# everything else goes to the real git. In the code, $dotyard_process is dotyard and the
+# last argument is the folder to clone into.
 # Argument 1: the code.
 make_pretend_git_clone() {
-  printf '#!/bin/bash\nif [[ $1 == clone ]]; then\n%s\nfi\nexec "%s" "$@"\n' "$1" "$(command -v git)" \
-    >"$FAKE_MACHINE/commands/git"
+  cat >"$FAKE_MACHINE/commands/git" <<EOF
+#!/bin/bash
+if [[ " \$* " == *" clone "* ]]; then
+  # The parent is the subshell that runs safe_git, and the parent of that is dotyard.
+  dotyard_process="\$(cut -d ' ' -f 4 "/proc/\$PPID/stat")"
+  $1
+fi
+exec "$(command -v git)" "\$@"
+EOF
   chmod 755 "$FAKE_MACHINE/commands/git"
 }
 
 @test "Ctrl-C while cloning removes the new empty folder, and init works again" {
-  make_pretend_git_clone 'kill -s INT "$PPID"; exit 128'
+  skip_on_macos
+  make_pretend_git_clone 'kill -s INT "$dotyard_process"; exit 128'
   run --separate-stderr dotyard init "$DOTFILES_REPO"
   assert_exit_code 130
   assert_contains "$stderr" "stopped by Ctrl-C"
@@ -197,7 +205,8 @@ make_pretend_git_clone() {
 }
 
 @test "Ctrl-C while cloning never removes a folder with something in it" {
-  make_pretend_git_clone 'echo "half" >"${@: -1}/file"; kill -s INT "$PPID"; exit 128'
+  skip_on_macos
+  make_pretend_git_clone 'echo "half" >"${@: -1}/file"; kill -s INT "$dotyard_process"; exit 128'
   run --separate-stderr dotyard init "$DOTFILES_REPO"
   assert_exit_code 130
   assert_file_text "$FAKE_HOME/dotfiles/file" "half"

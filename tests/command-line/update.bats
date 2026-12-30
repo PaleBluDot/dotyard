@@ -82,10 +82,11 @@ connect_to_origin() {
   cat >"$FAKE_MACHINE/commands/git" <<'EOF'
 #!/bin/sh
 # A pretend git that can't fetch. Anything else goes to the real one.
-if [ "$3" = fetch ]; then
+case " $* " in *" fetch "*)
   echo "fatal: unable to access 'https://me:very-secret@example.com/dotfiles.git/'" >&2
   exit 128
-fi
+  ;;
+esac
 exec /usr/bin/git "$@"
 EOF
   chmod 755 "$FAKE_MACHINE/commands/git"
@@ -100,10 +101,11 @@ EOF
   # A pretend git that takes the origin away once it was fetched.
   cat >"$FAKE_MACHINE/commands/git" <<EOF
 #!/bin/sh
-if [ "\$3" = fetch ]; then
+case " \$* " in *" fetch "*)
   /usr/bin/git "\$@" || exit
   exec mv "$FAKE_MACHINE/origin" "$FAKE_MACHINE/origin-away"
-fi
+  ;;
+esac
 exec /usr/bin/git "\$@"
 EOF
   chmod 755 "$FAKE_MACHINE/commands/git"
@@ -183,7 +185,7 @@ feat: a new commit on origin" "$(git -C "$DOTFILES_REPO" log -2 --format=%s)"
 
 @test "update fails when git can't list the new commits" {
   create_new_commit_on_origin
-  printf '#!/bin/sh\nif [ "$3" = log ]; then exit 128; fi\nexec /usr/bin/git "$@"\n' >"$FAKE_MACHINE/commands/git"
+  printf '#!/bin/sh\ncase " $* " in *" log "*) exit 128 ;; esac\nexec /usr/bin/git "$@"\n' >"$FAKE_MACHINE/commands/git"
   chmod 755 "$FAKE_MACHINE/commands/git"
   run --separate-stderr dotyard update
   assert_exit_code 1

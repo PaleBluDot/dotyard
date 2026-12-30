@@ -151,15 +151,15 @@ list_what_cannot_be_archived() {
     sed 's/$/ (ignored by git)/' || return 1
   # A filter, such as git-crypt, is set for a path. In another folder git add would
   # commit the file as plain text.
-  git -C "$DOTYARD_REPO" ls-files --cached --others --exclude-standard -- "config/$tool" |
-    git -C "$DOTYARD_REPO" check-attr --stdin filter |
+  safe_git -C "$DOTYARD_REPO" ls-files --cached --others --exclude-standard -- "config/$tool" |
+    safe_git -C "$DOTYARD_REPO" check-attr --stdin filter |
     sed -n -e '/: filter: unspecified$/d' -e '/: filter: unset$/d' -e 's/: filter: .*$/ (has a git filter)/p' || return 1
   # Mode 160000 is a submodule. Its path is also in .gitmodules.
-  git -C "$DOTYARD_REPO" ls-files --stage -- "config/$tool" |
+  safe_git -C "$DOTYARD_REPO" ls-files --stage -- "config/$tool" |
     sed -n 's/^160000 [0-9a-f]* [0-3][[:space:]]\(.*\)$/\1 (a submodule)/p' || return 1
   # git doesn't show changes in these files, so they can differ from what it has. S is
   # skip-worktree, and a small letter is assume-unchanged.
-  git -C "$DOTYARD_REPO" ls-files -v -- "config/$tool" |
+  safe_git -C "$DOTYARD_REPO" ls-files -v -- "config/$tool" |
     sed -n 's/^[S[:lower:]] \(.*\)$/\1 (git skips changes in it; undo that with git update-index --no-skip-worktree --no-assume-unchanged)/p' || return 1
   # git can't commit the files of a git repo inside this one. It prints only the
   # folder of such a repo, with a / at the end.
@@ -225,9 +225,9 @@ list_places_git_would_ignore() {
   # --no-index: also look at the rules for a file that git has already. Exit code 1
   # of check-ignore only means that no rule fits. git puts a quote in front of a
   # name with special characters, so sed has to expect one.
-  git -C "$DOTYARD_REPO" ls-files --cached --others --exclude-standard -- "$folder_now/$tool" |
+  safe_git -C "$DOTYARD_REPO" ls-files --cached --others --exclude-standard -- "$folder_now/$tool" |
     sed "s|^\(\"\{0,1\}\)$folder_now/|\1$new_folder/|" |
-    { git -C "$DOTYARD_REPO" check-ignore --no-index --verbose --stdin || [[ $? -eq 1 ]]; } |
+    { safe_git -C "$DOTYARD_REPO" check-ignore --no-index --verbose --stdin || [[ $? -eq 1 ]]; } |
     awk -F '\t' '
       # A rule that starts with ! takes the file back in.
       $1 ~ /^[^:]*:[0-9]+:!/ { next }
@@ -244,7 +244,7 @@ list_untracked_files() {
   shift
   # Not with --directory, which makes the list shorter: with --ignored it leaves out
   # ignored files in a folder that isn't ignored itself.
-  git -C "$DOTYARD_REPO" ls-files --others "$@" -- "config/$tool"
+  safe_git -C "$DOTYARD_REPO" ls-files --others "$@" -- "config/$tool"
 }
 
 # Prints the system files of a tool that were changed after dotyard copied them,
@@ -400,7 +400,7 @@ check_pull_leaves_nothing_behind() {
 tool_is_archived_upstream() {
   local common_commit
   # @{u} is git's name for the branch to pull from.
-  common_commit="$(git -C "$DOTYARD_REPO" merge-base HEAD '@{u}')" || return 1
+  common_commit="$(safe_git -C "$DOTYARD_REPO" merge-base HEAD '@{u}')" || return 1
   commit_has_path "$common_commit" "config/$1" &&
     commit_has_path '@{u}' "archive/$1" &&
     ! commit_has_path '@{u}' "config/$1"
@@ -412,7 +412,7 @@ tool_is_archived_upstream() {
 commit_has_path() {
   # The ./ makes the path start at the dotfiles folder, also when that is a folder
   # in a bigger repo.
-  git -C "$DOTYARD_REPO" cat-file -e "$1:./$2" 2>/dev/null
+  safe_git -C "$DOTYARD_REPO" cat-file -e "$1:./$2" 2>/dev/null
 }
 
 # For update, after a failed pull: names the folders in archive/ that the new

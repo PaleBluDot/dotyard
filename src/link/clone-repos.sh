@@ -3,7 +3,7 @@
 # Says whether git ignores a path in the dotfiles repo.
 #   $1: the real path, without links in it
 git_ignores_path() {
-  git -C "$DOTYARD_REPO" check-ignore -q "$1" 2>/dev/null
+  safe_git -C "$DOTYARD_REPO" check-ignore -q "$1" 2>/dev/null
 }
 
 # Clones a repo when it isn't there yet. A clone that is there is never changed.
@@ -39,7 +39,7 @@ clone_repo() {
   fi
   log info "$tool: cloning $repo into $shown_clone"
   # --depth 1: only the newest commit, which is much faster.
-  if ! run_cmd git clone --depth 1 "$repo" "$clone_path"; then
+  if ! run_cmd safe_git clone --depth 1 "$repo" "$clone_path"; then
     log error "$tool: cloning $repo failed"
     return 1
   fi
@@ -59,7 +59,7 @@ remove_clone() {
     return 0
   fi
   shown_clone="$(shorten_home_path "$clone_path")"
-  actual_repo="$(git -C "$clone_path" remote get-url origin 2>/dev/null || true)"
+  actual_repo="$(safe_git -C "$clone_path" remote get-url origin 2>/dev/null || true)"
   # A URL means the same with and without .git at the end.
   if [[ ${actual_repo%.git} != "${repo%.git}" ]]; then
     log warn "$tool: $shown_clone is a clone of ${actual_repo:-something else}, not $repo; left it alone"
