@@ -44,7 +44,6 @@ starship" "$(dotyard list tools)"
   run --separate-stderr dotyard archive --force fd
   assert_exit_code 1
   assert_contains "$stderr" "already archived"
-
 }
 
 @test "the line that archive prints brings the tool back" {
@@ -95,6 +94,7 @@ starship" "$(dotyard list tools)"
   assert_contains "$stderr" "required"
   assert_repo_unchanged
 }
+
 # Runs dotyard archive --force, and checks that it stops before it changes
 # anything. Argument 1: a part of the message. The rest: the tools.
 assert_archive_refused() {
@@ -131,28 +131,88 @@ assert_archive_refused() {
   dotyard link fd
   echo "changed" >"$FAKE_MACHINE/system-file"
   printf '\n[[fd.link]]\nfolder = ~/.config/fd\nignore = %s\n' "$FAKE_MACHINE/system-file" >>"$DOTYARD_CONFIG_FILE"
-  assert_archive_refused "$FAKE_MACHINE/system-file differs" fd
+  assert_archive_refused "$FAKE_MACHINE/system-file (differs" fd
 }
 
-@test "archive refuses when git would see an ignored file in archive/" {
+# The names can say something private, and other people can read the journal.
+@test "archive names ignored files on the terminal and in the log, not in the journal" {
+  skip_on_macos
   dotyard link fd
   echo "config/fd/token" >"$DOTFILES_REPO/.gitignore"
   echo "very-secret" >"$DOTFILES_REPO/config/fd/token"
-  assert_archive_refused "config/fd/token" fd
+  assert_archive_refused "config/fd/token (ignored by git)" fd
   assert_not_contains "$output$stderr" "very-secret"
+  assert_contains "$(cat "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "config/fd/token"
+  assert_not_contains "$(cat "$JOURNAL")" "token"
 }
 
-@test "archive takes ignored files along when git ignores them there too" {
+@test "archive refuses ignored files, whatever rule ignores them" {
   dotyard link fd
-  # One rule for every folder, and one in the tool's own folder, which moves too.
-  echo "token" >"$DOTFILES_REPO/.gitignore"
+  # One rule in the tool's own folder, one for the whole repo, and one that is only
+  # on this machine, for a file in a folder with nothing committed.
   echo "/cache" >"$DOTFILES_REPO/config/fd/.gitignore"
-  touch "$DOTFILES_REPO/config/fd/token" "$DOTFILES_REPO/config/fd/cache"
+  echo "token" >"$DOTFILES_REPO/.gitignore"
+  mkdir "$DOTFILES_REPO/config/fd/new" "$DOTFILES_REPO/.git/info"
+  echo "*.key" >"$DOTFILES_REPO/.git/info/exclude"
+  touch "$DOTFILES_REPO/config/fd/"{cache,token,new/my.key,new/other}
+  assert_archive_refused "config/fd/cache (ignored" fd
+  assert_contains "$stderr" "config/fd/token (ignored"
+  assert_contains "$stderr" "config/fd/new/my.key (ignored"
+}
+
+@test "archive refuses a file with a git filter" {
+  dotyard link fd
+  echo "config/fd/** filter=git-crypt" >"$DOTFILES_REPO/.gitattributes"
+  assert_archive_refused "config/fd/ignore (has a git filter)" fd
+}
+
+@test "archive refuses a tool with a submodule" {
+  dotyard link fd
+  # Any commit will do: git only keeps its number.
+  git -C "$DOTFILES_REPO" update-index --add --cacheinfo \
+    "160000,$(git -C "$DOTFILES_REPO" rev-parse HEAD),config/fd/plugin"
+  assert_archive_refused "config/fd/plugin (a submodule)" fd
+}
+
+@test "archive refuses links to folders" {
+  dotyard link fd
+  ln -s fd "$DOTFILES_REPO/config/other-name"
+  assert_archive_refused "config/other-name (a link to config/fd)" fd
+  assert_archive_refused "config/other-name (a link)" other-name
+  rm "$DOTFILES_REPO/config/other-name"
+  mkdir "$FAKE_MACHINE/somewhere-else"
+  ln -s "$FAKE_MACHINE/somewhere-else" "$DOTFILES_REPO/archive"
+  assert_archive_refused "archive (a link)" fd
+}
+
+# dotyard can't ask git which files it ignores then.
+@test "archive refuses when the dotfiles repo isn't a git repo" {
+  dotyard link fd
+  rm -rf "$DOTFILES_REPO/.git"
+  assert_archive_refused "git can't say" fd
+}
+
+@test "archive never puts a config inside a folder that is in archive/ by then" {
+  dotyard link fd
+  # A pretend rm that makes the folder while archive runs.
+  printf '#!/bin/sh\nmkdir -p "%s"\nexec /bin/rm "$@"\n' "$DOTFILES_REPO/archive/fd" >"$FAKE_MACHINE/commands/rm"
+  chmod 755 "$FAKE_MACHINE/commands/rm"
   run --separate-stderr dotyard archive --force fd
-  assert_exit_code 0
-  git -C "$DOTFILES_REPO" add .
-  assert_not_contains "$(git -C "$DOTFILES_REPO" ls-files)" "token"
-  assert_not_contains "$(git -C "$DOTFILES_REPO" ls-files)" "cache"
+  assert_exit_code 1
+  assert_contains "$stderr" "archive/fd is there now"
+  assert_nothing_at "$DOTFILES_REPO/archive/fd/fd"
+  assert_repo_unchanged
+}
+
+@test "archive says what to do when the move fails" {
+  dotyard link fd
+  printf '#!/bin/sh\ncase "$*" in *archive/fd) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$FAKE_MACHINE/commands/mv"
+  chmod 755 "$FAKE_MACHINE/commands/mv"
+  run --separate-stderr dotyard archive --force fd
+  assert_exit_code 1
+  assert_contains "$stderr" "incomplete archive/fd"
+  assert_same_text "fd git" "$(tools_in_config tools)"
+  assert_repo_unchanged
 }
 
 @test "archive refuses a tool whose files another tool links" {
@@ -175,15 +235,21 @@ assert_archive_refused() {
 @test "archive refuses a name that leads out of config/" {
   run --separate-stderr dotyard archive --force ..
   assert_exit_code 2
-  assert_contains "$stderr" "invalid tool name"
+  assert_contains "$stderr" "unknown tool: .."
   assert_repo_unchanged
 }
 
-@test "doctor says that a tool in dotyard.conf is archived" {
-  dotyard link fd
-  # As after a git pull without dotyard.
+@test "after a plain git pull, doctor names the command that removes the links" {
+  mkdir "$FAKE_HOME/.config/fd.bak"
+  echo "my own" >"$FAKE_HOME/.config/fd.bak/ignore"
+  dotyard link git fd
   mkdir "$DOTFILES_REPO/archive"
   mv "$DOTFILES_REPO/config/fd" "$DOTFILES_REPO/archive/fd"
   run --separate-stderr dotyard doctor
-  assert_contains "$stderr" "archived in your dotfiles repo, skipped: fd"
+  assert_contains "$stderr" "dotyard unlink fd"
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own"
+  assert_same_text "git" "$(tools_in_config tools)"
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
 }

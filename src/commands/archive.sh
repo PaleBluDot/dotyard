@@ -4,11 +4,15 @@
 # dotfiles repo, and takes the tool off dotyard.conf. Nothing is deleted, the
 # package and the clones stay, and nothing is committed. On the user's other
 # machines, dotyard update removes the links before it gets the change.
+#
+# One rule keeps this safe: only a folder of plain files that git keeps as they are
+# is moved. list_what_cannot_be_archived names everything else, and the user moves
+# or removes that first.
 
 # Runs dotyard archive.
 #   $@: the tools
 # Exit code: 1 when a tool can't be archived or the user says no, 2 without a
-# tool name, or for an unknown tool or a wrong name.
+# tool name, or for an unknown tool.
 cmd_archive() {
   local tool archived_tools="" failed_tools=""
   require_manifest
@@ -17,7 +21,6 @@ cmd_archive() {
     log error "archive needs a tool name, e.g. dotyard archive foot"
     exit 2
   fi
-  stop_at_wrong_tool_name "$@"
   stop_at_archived_tool "$@"
   choose_tools archive "$@"
   # Everything is checked before the first change.
@@ -40,19 +43,6 @@ cmd_archive() {
   fi
 }
 
-# Stops the run with exit code 2 when a name can't be the name of a tool. The
-# names become paths, and .. would be the whole dotfiles repo.
-#   $@: the tools
-stop_at_wrong_tool_name() {
-  local tool
-  for tool in "$@"; do
-    if ! tool_name_is_valid "$tool"; then
-      log error "$tool: invalid tool name (use letters, numbers, ., _ or -)"
-      exit 2
-    fi
-  done
-}
-
 # Stops the run with exit code 1 when one of the tools is archived already.
 # Without this the message would be that the tool is unknown.
 #   $@: the tools
@@ -72,6 +62,7 @@ stop_at_archived_tool() {
 # Exit code: 1 when it can't, after saying why.
 check_tool_can_be_archived() {
   local tool="$1" config_path="$DOTYARD_REPO/config/$1" archived_path="$DOTYARD_REPO/archive/$1"
+  local files_in_the_way
   check_tool_is_not_required "$tool" archive || return 1
   if [[ ! -e $config_path && ! -L $config_path ]]; then
     log error "$tool: there is no config/$tool in your dotfiles repo to archive"
@@ -84,8 +75,15 @@ check_tool_can_be_archived() {
   fi
   check_no_other_tool_uses_config "$tool" || return 1
   check_theme_stays "$tool" || return 1
-  check_system_files_can_be_removed "$tool" || return 1
-  check_ignored_files_stay_ignored "$tool"
+  if ! files_in_the_way="$(list_what_cannot_be_archived "$tool")"; then
+    log error "$tool: git can't say which files it keeps in config/$tool, so nothing changed"
+    return 1
+  fi
+  if [[ -n $files_in_the_way ]]; then
+    log error "$tool: only a folder of plain files that git keeps can be archived. Move or remove these, then run it again:"
+    show_file_names "$files_in_the_way"
+    return 1
+  fi
 }
 
 # Checks that no other tool links a file in this tool's config. Tools that are
@@ -125,12 +123,68 @@ check_theme_stays() {
   fi
 }
 
-# Checks that no system file of the tool was changed after dotyard copied it.
-# Unlink leaves such a file alone, and once the tool is archived nothing knows
-# that the file came from dotyard.
+# Shows names of files on the terminal and in the log file. Not through log: its
+# errors also go to the system's journal, which other people can read.
+#   $1: the names, one per line
+show_file_names() {
+  printf '%s\n' "$1" >&2
+  write_to_log_file "DEBUG" "  > $1"
+}
+
+# Prints everything of a tool that archive doesn't move, one per line, with the
+# reason. Nothing when the tool can be archived. git puts quotes around a name with
+# special characters, so a name can't break the lines or the terminal.
 #   $1: the tool
-# Exit code: 1 when there is one, after naming it.
-check_system_files_can_be_removed() {
+# Exit code: 1 when git failed, also when the dotfiles repo isn't a git repo.
+list_what_cannot_be_archived() {
+  local tool="$1" config_path="$DOTYARD_REPO/config/$1" other_path
+  list_changed_system_files "$tool"
+  if [[ -L $DOTYARD_REPO/archive ]]; then
+    echo "archive (a link)"
+  fi
+  # git doesn't look behind a link, so it can't say more about this one.
+  if [[ -L $config_path ]]; then
+    echo "config/$tool (a link)"
+    return 0
+  fi
+  for other_path in "$DOTYARD_REPO/config"/*; do
+    # -ef: both are the same file or folder on the disk.
+    if [[ -L $other_path && $other_path -ef $config_path ]]; then
+      echo "config/${other_path##*/} (a link to config/$tool)"
+    fi
+  done
+  # In archive/ another ignore rule counts, or none: git add could then commit a
+  # token.
+  list_untracked_files "$tool" --ignored --exclude-standard |
+    sed 's/$/ (ignored by git)/' || return 1
+  # A filter, such as git-crypt, is set for a path. In another folder git add would
+  # commit the file as plain text.
+  git -C "$DOTYARD_REPO" ls-files --cached --others --exclude-standard -- "config/$tool" |
+    git -C "$DOTYARD_REPO" check-attr --stdin filter |
+    sed -n -e '/: filter: unspecified$/d' -e '/: filter: unset$/d' -e 's/: filter: .*$/ (has a git filter)/p' || return 1
+  # Mode 160000 is a submodule. Its path is also in .gitmodules.
+  git -C "$DOTYARD_REPO" ls-files --stage -- "config/$tool" |
+    sed -n 's/^160000 [0-9a-f]* [0-3][[:space:]]\(.*\)$/\1 (a submodule)/p' || return 1
+}
+
+# Prints the files in a tool's config that git doesn't have, one per line, as paths
+# in the repo.
+#   $1: the tool
+#   $2 and on: more options for git ls-files, to print only some of them
+# Exit code: not 0 when git failed.
+list_untracked_files() {
+  local tool="$1"
+  shift
+  # Not with --directory, which makes the list shorter: with --ignored it leaves out
+  # ignored files in a folder that isn't ignored itself.
+  git -C "$DOTYARD_REPO" ls-files --others "$@" -- "config/$tool"
+}
+
+# Prints the system files of a tool that were changed after dotyard copied them,
+# one per line. Unlink leaves such a file alone, and once the tool is archived
+# nothing knows that the file came from dotyard.
+#   $1: the tool
+list_changed_system_files() {
   local tool="$1" source destination
   # Without this the file can be the system's own: dotyard never copied it.
   if ! tool_is_in_config "$tool"; then
@@ -140,68 +194,9 @@ check_system_files_can_be_removed() {
     set_link_state "$source" "$destination"
     # Only a system file can have this state.
     if [[ $LINK_STATE == differs ]]; then
-      log error "$tool: $destination differs from config/$source, so it would stay behind; run dotyard link $tool first, or remove the file"
-      return 1
+      echo "$destination (differs from config/$source; dotyard link $tool copies it again)"
     fi
   done < <(list_tool_links "$tool")
-}
-
-# Checks that git also ignores the tool's ignored files once they are in
-# archive/. Such a file can have a token in it, and "git add" would commit it.
-#   $1: the tool
-# Exit code: 1 when git would see one, after naming the files.
-check_ignored_files_stay_ignored() {
-  local tool="$1" visible_files
-  if ! git -C "$DOTYARD_REPO" rev-parse --git-dir >/dev/null 2>&1; then
-    return 0
-  fi
-  if ! visible_files="$(list_files_ignored_only_in_config "$tool")"; then
-    log error "$tool: couldn't ask git which files in config/$tool it ignores"
-    return 1
-  fi
-  if [[ -n $visible_files ]]; then
-    log error "$tool: git ignores these files now, but wouldn't in archive/$tool. Add them to .gitignore under archive/ too, or move them away:"
-    # Not in the message above: that also goes to the system's journal.
-    printf '%s\n' "$visible_files" >&2
-    write_to_log_file "DEBUG" "  > $visible_files"
-    return 1
-  fi
-}
-
-# Prints the files of a tool that git ignores in config/ and wouldn't ignore in
-# archive/, one per line, as paths in the repo.
-#   $1: the tool
-# Exit code: not 0 when git failed.
-list_files_ignored_only_in_config() {
-  local tool="$1" rule_file rule file_path
-  # -z puts a zero byte after every name, so that any name can be read back.
-  git -C "$DOTYARD_REPO" ls-files -z --others --ignored --exclude-standard -- "config/$tool" |
-    print_ignore_rules |
-    while IFS= read -r -d '' rule_file && IFS= read -r -d '' _ &&
-      IFS= read -r -d '' rule && IFS= read -r -d '' file_path; do
-      # A .gitignore in the tool's own folder moves along, so it keeps working.
-      if [[ $rule_file != "config/$tool/"* ]]; then
-        printf 'archive/%s\0' "${file_path#config/}"
-      fi
-    done |
-    print_ignore_rules |
-    while IFS= read -r -d '' rule_file && IFS= read -r -d '' _ &&
-      IFS= read -r -d '' rule && IFS= read -r -d '' file_path; do
-      # No rule, or one that starts with ! and so takes the file back in.
-      if [[ -z $rule_file || $rule == '!'* ]]; then
-        echo "config/${file_path#archive/}"
-      fi
-    done
-}
-
-# Reads paths in the repo from standard input, and prints for each one the last
-# ignore rule that fits it: the file with the rule, the line in it, the rule and
-# the path. A zero byte ends each of the four, and each path in the input. The
-# first three are empty when no rule fits. The paths don't have to exist.
-# Exit code: not 0 when git failed.
-print_ignore_rules() {
-  # Exit code 1 only means that git ignores none of them.
-  git -C "$DOTYARD_REPO" check-ignore -z --verbose --non-matching --stdin || [[ $? -eq 1 ]]
 }
 
 # Asks once whether to archive the tools. --force and a dry run don't ask.
@@ -224,7 +219,7 @@ ask_to_archive() {
 #   $1: the tool
 # Exit code: 1 when a step failed.
 archive_one_tool() {
-  local tool="$1"
+  local tool="$1" archived_path="$DOTYARD_REPO/archive/$1"
   # Before the links go, so that nothing has changed yet when this fails.
   if ! run_cmd mkdir -p "$DOTYARD_REPO/archive"; then
     log error "$tool: couldn't make archive/ in your dotfiles repo; nothing changed"
@@ -232,8 +227,14 @@ archive_one_tool() {
   fi
   # Like unlink, but without removing the package and the clones.
   remove_all_links_of_tool "$tool" || return 1
-  if ! run_cmd mv "$DOTYARD_REPO/config/$tool" "$DOTYARD_REPO/archive/$tool"; then
-    log error "$tool: couldn't move config/$tool to archive/; dotyard link $tool sets it up again"
+  # Again, because the user may have taken a while to answer the question. mv would
+  # put the config inside a folder that is there.
+  if [[ -e $archived_path || -L $archived_path ]]; then
+    log error "$tool: archive/$tool is there now, so config/$tool stays; dotyard link $tool sets it up again"
+    return 1
+  fi
+  if ! run_cmd mv "$DOTYARD_REPO/config/$tool" "$archived_path"; then
+    log error "$tool: couldn't move config/$tool to archive/; dotyard link $tool sets it up again. If there is an incomplete archive/$tool, you can delete it once you see that config/$tool still has everything"
     return 1
   fi
   if [[ $DRY_RUN != true ]]; then
@@ -242,32 +243,6 @@ archive_one_tool() {
     print_result "$(print_bring_back_command "$tool")"
   fi
   move_tool_to_config_list "$tool" none
-}
-
-# Removes the links of a tool as unlink does, and makes sure that they are gone:
-# without its config, a link that stays would be broken.
-#   $1: the tool
-# Exit code: 1 when one is still there, after naming it.
-remove_all_links_of_tool() {
-  local tool="$1" source destination all_removed=true
-  unlink_tool_configs "$tool" || return 1
-  remove_old_folder_links "$tool"
-  # In a dry run they are all still there.
-  if [[ $DRY_RUN == true ]]; then
-    return 0
-  fi
-  # The functions above don't notice every failed command: Bash doesn't stop at
-  # one inside an "if" or before "||".
-  while IFS=$'\t' read -r source destination; do
-    set_link_state "$source" "$destination"
-    case "$LINK_STATE" in
-      linked | linked-parent | injected | symlink | copied)
-        log error "$tool: couldn't remove $(shown_destination_path "$destination"), so config/$tool stays; dotyard link $tool sets it up again"
-        all_removed=false
-        ;;
-    esac
-  done < <(list_tool_links "$tool")
-  [[ $all_removed == true ]]
 }
 
 # Prints the command that brings an archived tool back. That is one move, so
@@ -282,7 +257,8 @@ print_bring_back_command() {
 # For update, before the pull: removes the links of the tools that were archived
 # on another machine, and takes them off dotyard.conf. After the pull their
 # configs are gone, and dotyard doesn't know the tools any more.
-# Exit code: 1 when a link couldn't be removed.
+# Exit code: 1 when there are files that the pull would leave behind, before
+# anything changed, or when a link couldn't be removed.
 put_away_tools_archived_elsewhere() {
   local tool
   local -a tools_to_put_away=()
@@ -295,6 +271,9 @@ put_away_tools_archived_elsewhere() {
   if [[ ${#tools_to_put_away[@]} -eq 0 ]]; then
     return 0
   fi
+  for tool in "${tools_to_put_away[@]}"; do
+    check_pull_leaves_nothing_behind "$tool" || return 1
+  done
   ask_sudo_password unlink "${tools_to_put_away[@]}"
   for tool in "${tools_to_put_away[@]}"; do
     if [[ $DRY_RUN == true ]]; then
@@ -307,11 +286,53 @@ put_away_tools_archived_elsewhere() {
   done
 }
 
-# Says whether a tool is archived in the commits that git fetch got.
+# Checks that a pull that archives a tool takes all of its files along. A file that
+# git doesn't have stays behind in config/, and an ignore rule for it can be gone
+# after the pull.
+#   $1: the tool
+# Exit code: 1 when one would stay behind, after naming it, or when git failed.
+check_pull_leaves_nothing_behind() {
+  local tool="$1" files_left_behind
+  if ! files_left_behind="$(list_changed_system_files "$tool" && list_untracked_files "$tool")"; then
+    log error "$tool: git can't say which files it keeps in config/$tool"
+    return 1
+  fi
+  if [[ -n $files_left_behind ]]; then
+    log error "$tool is archived in the new commits, and these files would stay behind. Move or remove them first:"
+    show_file_names "$files_left_behind"
+    return 1
+  fi
+}
+
+# Says whether the commits that git fetch got archive a tool. Not when it was
+# archived before those: then the user has brought it back here.
 #   $1: the tool
 tool_is_archived_upstream() {
-  # @{u} is git's name for the branch to pull from. The ./ makes the path start
-  # at the dotfiles folder, also when that is a folder in a bigger repo.
-  git -C "$DOTYARD_REPO" cat-file -e "@{u}:./archive/$1" 2>/dev/null &&
-    ! git -C "$DOTYARD_REPO" cat-file -e "@{u}:./config/$1" 2>/dev/null
+  local common_commit
+  # @{u} is git's name for the branch to pull from.
+  common_commit="$(git -C "$DOTYARD_REPO" merge-base HEAD '@{u}')" || return 1
+  commit_has_path "$common_commit" "config/$1" &&
+    commit_has_path '@{u}' "archive/$1" &&
+    ! commit_has_path '@{u}' "config/$1"
+}
+
+# Says whether a commit has a file or folder.
+#   $1: the commit
+#   $2: its path in the dotfiles repo
+commit_has_path() {
+  # The ./ makes the path start at the dotfiles folder, also when that is a folder
+  # in a bigger repo.
+  git -C "$DOTYARD_REPO" cat-file -e "$1:./$2" 2>/dev/null
+}
+
+# For update, after a failed pull: names the folders in archive/ that the new
+# commits have too and that were never committed here. git doesn't replace those.
+show_archived_folders_in_the_way() {
+  local archived_path folder
+  for archived_path in "$DOTYARD_REPO/archive"/*; do
+    folder="archive/${archived_path##*/}"
+    if commit_has_path '@{u}' "$folder" && ! commit_has_path HEAD "$folder"; then
+      log error "$folder is in the new commits too, and yours isn't committed. Move it out of the repo, then run dotyard update again"
+    fi
+  done
 }

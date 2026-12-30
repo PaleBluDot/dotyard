@@ -2,14 +2,16 @@
 #
 # An archived tool has its config in archive/ in the dotfiles repo instead of in
 # config/. It isn't a tool for any command until its config is back in config/.
+# Only unlink still takes it, to remove links that were left behind.
 
 # Says whether a tool is archived. Its config in config/ goes first: after
-# "dotyard add" makes a new one, it is a tool again.
+# "dotyard add" makes a new one, it is a tool again. A name that can't be a tool
+# never is: it becomes a part of paths, and .. would lead out of archive/.
 #   $1: the tool
 tool_is_archived() {
   local archived_path="$DOTYARD_REPO/archive/$1" config_path="$DOTYARD_REPO/config/$1"
   # -e is false for a link to nothing, so that needs -L.
-  [[ -e $archived_path || -L $archived_path ]] && [[ ! -e $config_path && ! -L $config_path ]]
+  tool_name_is_valid "$1" && [[ -e $archived_path || -L $archived_path ]] && [[ ! -e $config_path && ! -L $config_path ]]
 }
 
 # Takes the archived tools out of MANIFEST_TOOL_NAMES, the list that every

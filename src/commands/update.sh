@@ -94,12 +94,13 @@ pull_dotfiles_repo() {
     log info "dry run: the hooks below are the ones the repo has now; the pull may change it"
   fi
   if ! put_away_tools_archived_elsewhere; then
-    log error "didn't pull, because the links above would be broken after it; correct them and run dotyard update again"
+    log error "didn't pull; correct what is above and run dotyard update again"
     return 1
   fi
   # --autostash puts changes that aren't committed aside, and back after it.
   if ! run_cmd git -C "$DOTYARD_REPO" pull --rebase --autostash; then
     log error "git pull failed. Check: git -C \"$DOTYARD_REPO\" status. If a rebase is in progress, fix the files, then git rebase --continue (or git rebase --abort to undo)."
+    show_archived_folders_in_the_way
     return 1
   fi
   NEW_COMMITS_PULLED=true

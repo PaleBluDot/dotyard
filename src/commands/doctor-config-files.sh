@@ -115,7 +115,7 @@ warn_about_tools_in_config() {
     fi
   done <<<"$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES"
   if [[ -n $archived_tools ]]; then
-    log warn "dotyard.conf: archived in your dotfiles repo, skipped: $archived_tools. Take them off dotyard.conf, or move them from archive/ back to config/"
+    log warn "dotyard.conf: archived in your dotfiles repo, skipped: $archived_tools. Remove what is left of their links with: dotyard unlink $archived_tools. Or move them from archive/ back to config/"
   fi
   if [[ -n $unknown_tools ]]; then
     log warn "dotyard.conf: not tools (not a name that a tool can have): $unknown_tools"

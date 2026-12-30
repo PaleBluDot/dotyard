@@ -76,6 +76,7 @@ connect_to_origin() {
   assert_exit_code 1
   assert_contains "$stderr" "no upstream"
 }
+
 @test "update removes the links of a tool that was archived on another machine" {
   dotyard link --required fd
   dotyard link git
@@ -110,4 +111,66 @@ connect_to_origin() {
   assert_contains "$stderr" "didn't pull"
   assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
   assert_contains "$(tools_in_config tools)" "fd"
+}
+
+# Runs dotyard update, and checks that it stops before it changes the links or
+# pulls. Argument 1: a part of the message.
+assert_update_stops_before_pull() {
+  local commit_before
+  commit_before="$(git -C "$DOTFILES_REPO" rev-parse HEAD)"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "$1"
+  assert_contains "$stderr" "didn't pull"
+  assert_same_text "$commit_before" "$(git -C "$DOTFILES_REPO" rev-parse HEAD)"
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
+  assert_contains "$(tools_in_config tools)" "fd"
+}
+
+@test "update doesn't pull when files of an archived tool would stay behind" {
+  dotyard link fd
+  archive_fd_on_origin
+  echo "very-secret" >"$DOTFILES_REPO/config/fd/token"
+  assert_update_stops_before_pull "config/fd/token"
+  # An ignored file too: the pull can take its ignore rule away.
+  mkdir "$DOTFILES_REPO/.git/info"
+  echo "token" >"$DOTFILES_REPO/.git/info/exclude"
+  assert_update_stops_before_pull "config/fd/token"
+  assert_file_text "$DOTFILES_REPO/config/fd/token" "very-secret"
+}
+
+@test "update doesn't pull when a system file of an archived tool was changed" {
+  dotyard link fd
+  archive_fd_on_origin
+  echo "changed" >"$FAKE_MACHINE/system-file"
+  printf '\n[[fd.link]]\nfolder = ~/.config/fd\nignore = %s\n' "$FAKE_MACHINE/system-file" >>"$DOTYARD_CONFIG_FILE"
+  assert_update_stops_before_pull "$FAKE_MACHINE/system-file (differs"
+}
+
+@test "update leaves a tool alone that was archived and brought back here" {
+  local origin_folder="$FAKE_MACHINE/origin"
+  archive_fd_on_origin
+  dotyard update
+  mv "$DOTFILES_REPO/archive/fd" "$DOTFILES_REPO/config/fd"
+  dotyard link fd
+  echo "*.log" >>"$origin_folder/config/git/ignore"
+  git -C "$origin_folder" add .
+  commit_in_repo "$origin_folder" "feat: a new commit on origin"
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_contains "$output" "a new commit on origin"
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
+  assert_contains "$(tools_in_config tools)" "fd"
+}
+
+@test "update names an archived folder that is in the way of the pull" {
+  dotyard link fd
+  archive_fd_on_origin
+  # Archived here too, and not committed.
+  dotyard archive --force fd
+  echo "only here" >>"$DOTFILES_REPO/archive/fd/ignore"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "archive/fd is in the new commits too"
+  assert_contains "$(cat "$DOTFILES_REPO/archive/fd/ignore")" "only here"
 }
