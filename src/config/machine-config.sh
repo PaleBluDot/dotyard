@@ -68,6 +68,20 @@ show_config_mistakes() {
   done <<<"$MACHINE_CONFIG_MISTAKES"
 }
 
+# Warns when dotyard.conf has a mistake in it. For commands that only show
+# something: they go on with the lines that are fine.
+warn_about_config_mistakes() {
+  if [[ -z $MACHINE_CONFIG_MISTAKES ]]; then
+    return 0
+  fi
+  if [[ ! -f $DOTYARD_CONFIG ]]; then
+    # A broken link, or a folder.
+    log warn "$MACHINE_CONFIG_MISTAKES; so nothing in it is used here"
+  else
+    log warn "dotyard.conf has mistakes in it, so this can be incomplete; run: dotyard doctor"
+  fi
+}
+
 # Reads dotyard.conf once more, because the user can have changed it during this
 # run. When it is gone, what was read before still counts.
 # Exit code: 1 when it has a mistake in it now, after showing them all. The lists

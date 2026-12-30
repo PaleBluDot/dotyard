@@ -67,11 +67,12 @@ wait_for_version_check() {
   assert_same_text "dotyard 1.0.0" "$output"
 }
 
-@test "help starts with dotyard's own version, not the dotfiles repo's" {
+@test "info shows dotyard's own version and how it was installed" {
   start_with_installed_release 1.0.0
-  run --separate-stderr dotyard help
+  run --separate-stderr dotyard info
   assert_exit_code 0
-  assert_same_text "dotyard 1.0.0" "${lines[0]}"
+  assert_contains "$output" "version:         1.0.0"
+  assert_contains "$output" "installed as:    release"
 }
 
 @test "--version in a clone shows what git describes" {

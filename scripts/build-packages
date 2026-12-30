@@ -52,7 +52,7 @@ trap 'rm -rf "$WORK_FOLDER"' EXIT
 unpack_archive() {
   local needed_path
   tar --extract --gzip --file="$ARCHIVE_PATH" --directory="$WORK_FOLDER"
-  for needed_path in dotyard README.md manifests hooks; do
+  for needed_path in dotyard README.md manifests hooks completions man; do
     [[ -e $WORK_FOLDER/$ARCHIVE_FOLDER_NAME/$needed_path ]] ||
       exit_with_error "$ARCHIVE_PATH has no $needed_path"
   done

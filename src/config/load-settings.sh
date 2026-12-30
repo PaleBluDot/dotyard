@@ -39,26 +39,19 @@ load_settings() {
   load_manifest
   # Asked once here, so that every $(...) after this has the answer already.
   has_graphical_interface || true
-  # help, list and status only read, so they don't make a dotyard.conf.
-  case "$COMMAND_NAME" in
-    help | list | status) ;;
-    *) create_first_config ;;
-  esac
+  # A command that only prints doesn't make a dotyard.conf, and status doesn't
+  # either: it only reads, but it does write a log.
+  if ! command_only_prints "$COMMAND_NAME" && [[ $COMMAND_NAME != status ]]; then
+    create_first_config
+  fi
   load_machine_config
   case "$COMMAND_NAME" in
-    # These don't need the file.
-    help | list) ;;
+    # It doesn't need the file.
+    list) ;;
     # doctor shows the mistakes as failed checks.
     doctor) ;;
     # status changes nothing, so it can go on with the lines that are fine.
-    status)
-      if [[ -n $MACHINE_CONFIG_MISTAKES && ! -f $DOTYARD_CONFIG ]]; then
-        # A broken link, or a folder.
-        log warn "$MACHINE_CONFIG_MISTAKES; so this doesn't show which tools are in it"
-      elif [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
-        log warn "dotyard.conf has mistakes in it, so this can be incomplete; run: dotyard doctor"
-      fi
-      ;;
+    status) warn_about_config_mistakes ;;
     *) stop_at_config_mistakes ;;
   esac
 
@@ -68,7 +61,10 @@ load_settings() {
   THEME="${value:-$THEME}"
   value="$(print_setting backup_suffix)"
   BACKUP_SUFFIX="${value:-$BACKUP_SUFFIX}"
-  use_log_file_setting
+  # That makes the log file, so not for a command that only prints either.
+  if ! command_only_prints "$COMMAND_NAME"; then
+    use_log_file_setting
+  fi
   log debug "settings: backup_suffix=$BACKUP_SUFFIX log_file=${LOG_FILE:-<none>}"
 }
 

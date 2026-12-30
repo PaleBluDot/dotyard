@@ -1,8 +1,9 @@
 # Where dotyard logs
 
 Every run is written down in two places: in a log file, on every system, and in
-the system's journal, on Linux with systemd. `dotyard --version` is the only
-command that writes in neither.
+the system's journal, on Linux with systemd. These write in
+neither: `--version`, `--help`, a wrong flag or command, and the commands that only
+print (`info`, `list` and `gen-completions`).
 
 ## The log file
 
