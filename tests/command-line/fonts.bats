@@ -95,7 +95,8 @@ installed="$fake_machine/installed-packages/$package"
 case "$1" in
   -Si) [[ $package == ttf-firacode-nerd ]] ;;
   -S) touch "$installed" ;;
-  -R) rm "$installed" ;;
+  # The file pacman-refuses makes it act as if something else needs the package.
+  -R) [[ ! -e $fake_machine/pacman-refuses ]] && rm "$installed" ;;
   -Qq) [[ -f $installed ]] && echo "$package" ;;
   -Q) [[ $# -gt 1 && -f $installed ]] && echo "$package 1.0" ;;
   *) exit 1 ;;
@@ -257,6 +258,99 @@ assert_font_refused() {
   assert_file_text "$FONTS_FOLDER/FiraCode" "my own"
 }
 
+@test "fonts: an archive with far too much in it isn't unpacked" {
+  release_font JetBrainsMono JetBrainsMonoNerdFont
+  write_config_with_fonts "FiraCode JetBrainsMono"
+  mkdir -p "$FAKE_MACHINE/new-font"
+  # An empty file that says it is 4 GB, so it takes no space.
+  truncate -s 4G "$FAKE_MACHINE/new-font/FiraCodeNerdFont-Regular.ttf"
+  release_font_files FiraCode --sparse
+  assert_font_refused "FiraCode.tar.xz has far more in it than a font"
+
+  mkdir -p "$FAKE_MACHINE/new-font"
+  (cd "$FAKE_MACHINE/new-font" && touch FiraCodeNerdFont-{1..2100}.ttf)
+  release_font_files FiraCode
+  assert_font_refused "FiraCode.tar.xz has far more in it than a font"
+}
+
+@test "fonts: a font that can't be copied completely isn't installed" {
+  release_font FiraCode FiraCodeNerdFont
+  write_config_with_fonts FiraCode
+  # A full disk, only for the font itself.
+  create_command cp <<'EOF'
+if [[ $1 == *.ttf ]]; then
+  echo "cp: No space left on device" >&2
+  exit 1
+fi
+exec /bin/cp "$@"
+EOF
+  run --separate-stderr dotyard link
+  assert_exit_code 1
+  assert_contains "$stderr" "font FiraCode: couldn't copy it"
+  assert_same_text "" "$(ls -A "$FONTS_FOLDER")"
+
+  rm "$FAKE_MACHINE/commands/cp"
+  # What Ctrl-C can leave behind.
+  mkdir "$FONTS_FOLDER/.FiraCode.abc123"
+  touch "$FONTS_FOLDER/.FiraCode.abc123/FiraCodeNerdFont-Regular.ttf"
+  create_command fc-list <<<'true'
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_same_text "FiraCode" "$(ls -A "$FONTS_FOLDER")"
+}
+
+@test "fonts: without a network there is one try, and one error" {
+  write_config_with_fonts "FiraCode JetBrainsMono Hack"
+  run --separate-stderr dotyard link
+  assert_exit_code 1
+  assert_same_text "1" "$(grep -c '^curl' "$COMMAND_LOG")"
+  assert_contains "$stderr" "SHA-256.txt failed"
+}
+
+# ─── A fonts folder in the dotfiles repo ────────────────────────────────
+
+# Makes the fonts folder a link to config/fonts in the dotfiles repo.
+link_fonts_folder_to_repo() {
+  mkdir -p "$DOTFILES_REPO/config/fonts" "$FAKE_HOME/.local/share"
+  ln -s "$DOTFILES_REPO/config/fonts" "$FAKE_HOME/.local/share/fonts"
+}
+
+@test "fonts: nothing is written in the dotfiles repo, unless git ignores it" {
+  release_font FiraCode FiraCodeNerdFont
+  write_config_with_fonts FiraCode
+  link_fonts_folder_to_repo
+  run --separate-stderr dotyard link
+  assert_exit_code 1
+  assert_contains "$stderr" "font FiraCode: not installed, because ~/.local/share/fonts/dotyard is in your dotfiles repo"
+  assert_same_text "" "$(ls -A "$DOTFILES_REPO/config/fonts")"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "curl"
+
+  echo "config/fonts/dotyard/" >>"$DOTFILES_REPO/.gitignore"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_file_text "$DOTFILES_REPO/config/fonts/dotyard/FiraCode/FiraCodeNerdFont-Regular.ttf" "a font"
+}
+
+@test "fonts: a font in the dotfiles repo isn't deleted, also not by wipe" {
+  skip_without_terminal_support
+  local font_file="$DOTFILES_REPO/config/fonts/dotyard/FiraCode/FiraCodeNerdFont-Regular.ttf"
+  release_font FiraCode FiraCodeNerdFont
+  write_config_with_fonts FiraCode
+  dotyard link
+  # The user moves the fonts folder into the repo.
+  mkdir -p "$DOTFILES_REPO/config"
+  mv "$FAKE_HOME/.local/share/fonts" "$DOTFILES_REPO/config/fonts"
+  link_fonts_folder_to_repo
+  write_config_with_fonts ""
+  run --separate-stderr dotyard link
+  assert_exit_code 1
+  assert_contains "$stderr" "is in your dotfiles repo, so it isn't removed"
+  assert_file_text "$font_file" "a font"
+  run dotyard_with_answer "$(uname -n | cut -d. -f1)" wipe
+  assert_contains "$output" "is in your dotfiles repo, so it isn't removed"
+  assert_file_text "$font_file" "a font"
+}
+
 # ─── From a package ─────────────────────────────────────────────────────
 
 @test "fonts: on Arch a font comes from pacman when it has it, and leaves with it" {
@@ -286,6 +380,21 @@ assert_font_refused() {
   run --separate-stderr dotyard link
   assert_exit_code 0
   assert_file_text "$FAKE_MACHINE/installed-packages/ttf-firacode-nerd" ""
+}
+
+@test "fonts: a font package that something else needs stays, and later runs work" {
+  pretend_to_be_arch
+  write_config_with_fonts FiraCode
+  dotyard link
+  touch "$FAKE_MACHINE/pacman-refuses"
+  write_config_with_fonts ""
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_contains "$stderr" "pacman couldn't remove the package ttf-firacode-nerd, so it stays"
+  : >"$COMMAND_LOG"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_not_contains "$(cat "$COMMAND_LOG")" "pacman -R"
 }
 
 # ─── Removing ───────────────────────────────────────────────────────────
