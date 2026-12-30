@@ -35,6 +35,23 @@ show_progress() {
   PROGRESS_LINE_IS_SHOWN=true
 }
 
+# Says which packages are being installed in one go. It is a plain line that stays: it can
+# take minutes before the first tool has a line of its own.
+#   $1: the package manager
+#   $2 and on: the packages
+show_packages_being_installed() {
+  local manager="$1" message
+  shift
+  message="$# packages with $manager in one go, this can take a few minutes: $*"
+  if [[ $QUIET != true ]]; then
+    log info "installing $message"
+  elif [[ $DRY_RUN == true ]]; then
+    print_always "  Test: $# packages with $manager in one go: $*"
+  else
+    print_always "  Installing $message"
+  fi
+}
+
 # Takes the line with the bar off the screen, so that something else can be
 # printed there. Does nothing when there is none.
 clear_progress_line() {

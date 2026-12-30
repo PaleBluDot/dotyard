@@ -108,7 +108,7 @@ assert_package_installed() {
     run --separate-stderr dotyard link
     assert_exit_code 130
     assert_contains "$stderr" "stopped by Ctrl-C; set up in this run: "
-    assert_contains "$stderr" "htop; not finished: $interrupted_package, and what comes after it"
+    assert_contains "$stderr" "; not finished: the extra packages htop, $interrupted_package, jq, and what comes after it"
     assert_not_contains "$stderr" "failed"
     assert_nothing_at "$FAKE_MACHINE/installed-packages/jq"
   done
@@ -118,7 +118,7 @@ assert_package_installed() {
   printf '%s\n' "[[tools]]" "fd" "starship" "[[fd.package]]" "$SYSTEM_MANAGER = ctrl-c-package" >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard link fd starship
   assert_exit_code 130
-  assert_contains "$stderr" "not finished: fd, and what comes after it"
+  assert_contains "$stderr" "not finished: the packages of fd, starship, and what comes after it"
   assert_not_contains "$output" "starship: "
 }
 

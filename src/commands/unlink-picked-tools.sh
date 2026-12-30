@@ -128,6 +128,8 @@ take_down_picked_tools() {
   local tool any_failed=false what_was_done
   for tool in "$@"; do
     SOMETHING_CHANGED=false
+    # take_down_tool doesn't set it for every tool.
+    PACKAGES_KEPT_FOR_OTHERS=""
     what_was_done="unlinked and removed"
     if tool_keeps_its_package "$tool"; then
       what_was_done="unlinked (the package stays: dotyard didn't install it)"
@@ -135,7 +137,12 @@ take_down_picked_tools() {
     if ! take_down_tool "$tool"; then
       print_always "  $tool: failed (see the messages above)"
       any_failed=true
-    elif [[ $DRY_RUN == true ]]; then
+      continue
+    fi
+    if [[ -n $PACKAGES_KEPT_FOR_OTHERS ]]; then
+      what_was_done="unlinked (kept $PACKAGES_KEPT_FOR_OTHERS: other packages need it)"
+    fi
+    if [[ $DRY_RUN == true ]]; then
       print_always "  Test: unlink $tool"
     else
       print_always "  $tool: $what_was_done"

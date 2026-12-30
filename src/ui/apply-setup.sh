@@ -58,6 +58,21 @@ print_choices_to_pick_again() {
   echo "$choices"
 }
 
+# Installs the packages of the picked tools in one go, as far as that can be done now.
+# See packages/install-packages-together.sh.
+#   $@: the places in SETUP_TOOLS of the tool whose turn it is, which is picked, and of
+#       the ones after it
+install_packages_of_next_picked_tools() {
+  local index
+  local -a picked_tools=()
+  for index in "$@"; do
+    if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
+      picked_tools+=("${SETUP_TOOLS[index]}")
+    fi
+  done
+  install_packages_of_next_tools "${picked_tools[@]}"
+}
+
 # Installs and removes the tools as chosen. Ctrl-C stops the whole run, see
 # core/run-command.sh.
 apply_picked_tools() {
@@ -74,10 +89,13 @@ apply_picked_tools() {
 
   for index in ${run_order[@]+"${run_order[@]}"}; do
     position=$((position + 1))
-    SOMETHING_CHANGED=false
     # This tool and the ones after it.
     CHOICES_TO_PICK_AGAIN="$(print_choices_to_pick_again "${run_order[@]:position-1}")"
     WORK_IN_PROGRESS="${SETUP_TOOLS[index]}"
+    if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
+      install_packages_of_next_picked_tools "${run_order[@]:position-1}"
+    fi
+    SOMETHING_CHANGED=false
     show_progress "$position" "${#run_order[@]}" "${SETUP_TOOLS[index]}"
     if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
       set_up_picked_tool "$index" "[$position/${#run_order[@]}]"
@@ -134,6 +152,8 @@ set_up_picked_tool() {
 #   $2: the text in front of the line, such as [3/12]
 take_down_unpicked_tool() {
   local tool="${SETUP_TOOLS[$1]}" progress="$2" what_was_done="unlinked"
+  # take_down_tool doesn't set it for every tool.
+  PACKAGES_KEPT_FOR_OTHERS=""
   if [[ ${SETUP_REMOVES_PACKAGE[$1]} == true ]]; then
     what_was_done="unlinked and removed"
   elif tool_keeps_its_package "$tool"; then
@@ -143,6 +163,9 @@ take_down_unpicked_tool() {
     print_tool_result "$progress" "$tool: unlinking failed (see the messages above)"
     remember_failed_tool "$tool"
     return 0
+  fi
+  if [[ -n $PACKAGES_KEPT_FOR_OTHERS ]]; then
+    what_was_done="unlinked (kept $PACKAGES_KEPT_FOR_OTHERS: other packages need it)"
   fi
   REMOVED_TOOLS+="${REMOVED_TOOLS:+, }$tool"
   FINISHED_WORK+="${FINISHED_WORK:+, }$tool ($what_was_done)"

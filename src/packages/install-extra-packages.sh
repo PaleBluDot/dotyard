@@ -49,22 +49,28 @@ can_install_extra_packages_with() {
   list_has_word "$PLATFORM_PACKAGE_MANAGERS" "$1" && package_manager_works "$1"
 }
 
-# Installs one extra package when it is missing. It isn't remembered as installed by
+# Installs one extra package that is missing. It isn't remembered as installed by
 # dotyard, as the package of a tool is: unlink and wipe would remove it then.
 #   $1: the package manager
 #   $2: the package
 # Exit code: 1 when it failed, after saying so.
 install_extra_package() {
   local manager="$1" package="$2"
-  if print_one_package_version "$manager" "$package" >/dev/null; then
-    log debug "extra package $package: already installed"
-    return 0
-  fi
   log info "extra package $package: not installed, installing it with $manager"
   if ! run_package_manager install "$manager" "$package"; then
     log error "extra package $package: installing it with $manager failed; run again with -v to see why"
     return 1
   fi
+  check_extra_package "$manager" "$package"
+}
+
+# Checks that an extra package is there after installing it, and says so. Not in a dry
+# run.
+#   $1: the package manager
+#   $2: the package
+# Exit code: 1 when it isn't there, after saying so.
+check_extra_package() {
+  local manager="$1" package="$2"
   if [[ $DRY_RUN == true ]]; then
     return 0
   fi
@@ -78,34 +84,45 @@ install_extra_package() {
   FINISHED_WORK="${FINISHED_WORK:+$FINISHED_WORK, }$package"
 }
 
-# Asks for the sudo password when a package manager needs root to install packages.
-# Once for all of them: without this, sudo would ask again for each package after it
-# was refused.
+# Installs extra packages that are missing. In one call when the package manager takes
+# several, and one by one when it doesn't or when that call failed.
 #   $1: the package manager
-#   $2: the packages that aren't installed yet, with commas between. Can be empty.
-# Exit code: 1 when sudo isn't there or is refused, after saying so.
-get_root_for_extra_packages() {
-  local manager="$1" missing_packages="$2"
-  if [[ -z $missing_packages || $DRY_RUN == true || $EUID -eq 0 ]]; then
-    return 0
+#   $2 and on: the packages
+# Adds the ones that failed to FAILED_EXTRA_PACKAGES.
+install_missing_extra_packages() {
+  local manager="$1" package package_failed all_were_installed=false shown_packages
+  shift
+  shown_packages="$*"
+  if [[ $# -gt 1 ]] && list_has_word "$PACKAGE_MANAGERS_FOR_SEVERAL" "$manager"; then
+    # For the message after Ctrl-C.
+    WORK_IN_PROGRESS="the extra packages ${shown_packages// /, }"
+    log info "installing $# extra packages with $manager in one go, this can take a few minutes: $*"
+    if run_package_manager install "$manager" "$@"; then
+      all_were_installed=true
+    else
+      log warn "installing the extra packages in one go failed; trying what is missing one by one"
+    fi
   fi
-  # The other package managers run as the user.
-  if ! list_has_word "pacman apt dnf" "$manager"; then
-    return 0
-  fi
-  if command -v sudo >/dev/null 2>&1 &&
-    ask_sudo_password_because "$missing_packages: extra packages to install with $manager"; then
-    return 0
-  fi
-  log error "extra packages: $manager needs root, and sudo isn't installed or was refused; skipped: $missing_packages"
-  return 1
+  for package in "$@"; do
+    WORK_IN_PROGRESS="$package"
+    package_failed=false
+    # The one call can have installed a part before it failed.
+    if [[ $all_were_installed == true ]] || print_one_package_version "$manager" "$package" >/dev/null; then
+      check_extra_package "$manager" "$package" || package_failed=true
+    else
+      install_extra_package "$manager" "$package" || package_failed=true
+    fi
+    if [[ $package_failed == true ]]; then
+      FAILED_EXTRA_PACKAGES="${FAILED_EXTRA_PACKAGES:+$FAILED_EXTRA_PACKAGES, }$package"
+    fi
+  done
 }
 
 # Installs every missing package in [[packages]], for the package managers of this
 # machine. When one fails, the others are still installed.
 # Sets: FAILED_EXTRA_PACKAGES.
 install_extra_packages() {
-  local manager package missing_packages
+  local manager missing_packages
   local -a packages
   FAILED_EXTRA_PACKAGES=""
   for manager in $CONF_PACKAGE_MANAGERS; do
@@ -124,16 +141,17 @@ install_extra_packages() {
       continue
     fi
     missing_packages="$(join_missing_packages "$manager" "${packages[*]}")"
-    if ! get_root_for_extra_packages "$manager" "$missing_packages"; then
+    if [[ -z $missing_packages ]]; then
+      continue
+    fi
+    # One array item for each package.
+    read -r -a packages <<<"${missing_packages//,/}"
+    if ! get_root_to_install "$manager" "$missing_packages: extra packages to install with $manager" "${packages[@]}"; then
+      log error "extra packages: $manager needs root, and sudo isn't installed or was refused; skipped: $missing_packages"
       FAILED_EXTRA_PACKAGES="${FAILED_EXTRA_PACKAGES:+$FAILED_EXTRA_PACKAGES, }$missing_packages"
       continue
     fi
-    for package in "${packages[@]}"; do
-      WORK_IN_PROGRESS="$package"
-      if ! install_extra_package "$manager" "$package"; then
-        FAILED_EXTRA_PACKAGES="${FAILED_EXTRA_PACKAGES:+$FAILED_EXTRA_PACKAGES, }$package"
-      fi
-    done
+    install_missing_extra_packages "$manager" "${packages[@]}"
   done
   WORK_IN_PROGRESS=""
 }
