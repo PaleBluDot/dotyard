@@ -66,7 +66,7 @@ link_points_to() {
     [[ $(resolve_symlinks "$link_target") == "$(resolve_symlinks "$expected_path")" ]]
 }
 
-# Puts the state of a link from manifest.yml in LINK_STATE, whatever kind of
+# Puts the state of a tool's link in LINK_STATE, whatever kind of
 # link it is.
 #   $1: the source, a path in config/
 #   $2: the destination

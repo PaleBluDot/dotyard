@@ -23,7 +23,7 @@ resolve_symlinks() {
 }
 
 # Prints the full path of a config in the dotfiles repo.
-#   $1: its path in config/, as in manifest.yml
+#   $1: its path in config/, such as git/ignore
 config_source_path() {
   echo "$DOTYARD_REPO/config/$1"
 }

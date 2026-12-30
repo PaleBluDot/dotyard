@@ -69,6 +69,7 @@ colours. help, status and doctor start with "dotyard <version>".
 
 Files:
   tools:   ${DOTYARD_TOOLS:-<not found>}
+  changes: ${DOTYARD_CONF_FILE:-<not found>}  (yours, to a tool's package or links)
   hooks:   ${HOOKS_DIR:-<not found>}
   config:  ${DOTYARD_CONFIG:-<not found>}  (this machine)
   log:     ${LOG_FILE:-<not available>}

@@ -95,7 +95,7 @@ print_config_list_of_tool() {
 }
 
 # Prints the tools in config.yml that exist and are used on this platform, one
-# per line, in the order of manifest.yml.
+# per line, in alphabetical order.
 list_config_tools() {
   local tool
   while IFS= read -r tool; do
@@ -119,7 +119,7 @@ print_run_order_group() {
 }
 
 # Prints tools in the order they are handled, one per line. Within a group they
-# keep the order of manifest.yml.
+# keep the order of the alphabet.
 #   $@: the tools
 sort_tools_in_run_order() {
   local wanted_tools tool group

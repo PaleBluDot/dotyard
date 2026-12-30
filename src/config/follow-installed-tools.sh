@@ -60,7 +60,7 @@ print_lines_not_in_list() {
 # Adds the tools that are installed to config.yml, and takes off the ones that
 # were removed. Does nothing when the config files weren't read.
 match_config_to_installed_tools() {
-  if [[ $MACHINE_CONFIG_LOADED != true || -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
+  if [[ $MACHINE_CONFIG_LOADED != true || $MANIFEST_LOADED != true ]]; then
     return 0
   fi
   if [[ ! -f $DOTYARD_CONFIG && $DRY_RUN != true ]]; then

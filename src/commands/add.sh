@@ -1,7 +1,8 @@
 # The add command: moves a config from ~/.config into the dotfiles repo.
 #
-# It copies the config into the repo, adds the tool to manifest.yml, and puts a
-# link to the repo where the config was.
+# It copies the config into the repo and puts a link to the repo where the config
+# was. It writes in dotyard.conf only when the manifests and the defaults don't
+# fit the tool.
 
 # How the last add_one_tool went: added, failed or skipped.
 ADD_RESULT=""
@@ -36,25 +37,10 @@ cmd_add() {
   fi
 }
 
-# Says whether a text can be the name of a tool. The name becomes a part of
-# paths and of yq expressions, so other characters aren't safe.
-#   $1: the text
-tool_name_is_valid() {
-  [[ $1 =~ ^[A-Za-z0-9._-]+$ ]]
-}
-
-# Says whether manifest.yml has an entry for a tool.
-#   $1: the tool
-manifest_has_entry() {
-  local entry
-  entry="$(query_yaml ".tools.\"$1\" // \"\"" 2>/dev/null || true)"
-  [[ -n $entry && $entry != "null" && $entry != '""' ]]
-}
-
 # Moves the config of one tool into the repo, and sets ADD_RESULT.
 #   $1: the tool
 add_one_tool() {
-  local tool="$1" config_path="$HOME/.config/$1" repo_path="$DOTYARD_REPO/config/$1" package
+  local tool="$1" config_path="$HOME/.config/$1" repo_path="$DOTYARD_REPO/config/$1" manager package
   ADD_RESULT=failed
   if ! tool_name_is_valid "$tool"; then
     log error "$tool: invalid tool name (use letters, numbers, ., _ or -)"
@@ -64,6 +50,21 @@ add_one_tool() {
     log error "$tool: $(shorten_home_path "$config_path") does not exist"
     return 0
   fi
+  if folder_is_not_a_tool "$tool"; then
+    log error "$tool: config/$tool in the repo is never a tool, so this can't be added"
+    return 0
+  fi
+  # Before anything is changed: --force removes the copy in the repo below.
+  package="$(find_package_of_tool "$tool")"
+  manager="$(print_manager_of_package "$package")"
+  if [[ -n $package ]]; then
+    log info "$tool: detected package on ${PLATFORM:-this platform}: $package ($manager)"
+  else
+    log debug "$tool: no package detected on ${PLATFORM:-this platform}"
+  fi
+  prepare_new_tool "$tool"
+  set_package_to_write "$tool" "$manager" "$package"
+  check_new_tool_can_be_linked "$tool" || return 0
   if [[ -L $config_path && $(resolve_symlinks "$config_path") == "$(resolve_symlinks "$repo_path")" ]]; then
     log warn "$tool: $(shorten_home_path "$config_path") is already linked to the repo"
     ADD_RESULT=skipped
@@ -80,30 +81,18 @@ add_one_tool() {
       run_cmd rm -rf "$repo_path"
     fi
   fi
-  if manifest_has_entry "$tool"; then
-    if [[ $FORCE != true ]]; then
-      log error "$tool: already exists in manifest.yml; use --force to overwrite"
-      return 0
-    fi
-    log warn "$tool: --force: updating entry in manifest.yml"
-  fi
-
-  package="$(find_package_of_tool "$tool")"
-  if [[ -n $package ]]; then
-    log info "$tool: detected package on ${PLATFORM:-this platform}: $package"
-  else
-    log debug "$tool: no package detected on ${PLATFORM:-this platform}"
-  fi
-
   if [[ $DRY_RUN == true ]]; then
     log info "dry run, would copy $(shorten_home_path "$config_path") -> config/$tool"
-    log info "dry run, would add $tool to manifest.yml (package.${PLATFORM:-all}: ${package:-<none>}, links: $tool: \$HOME/.config/$tool)"
+    write_sections_for_new_tool "$tool"
     log info "dry run, would replace $(shorten_home_path "$config_path") with symlink -> config/$tool"
     ADD_RESULT=added
     return 0
   fi
   copy_config_into_repo "$tool" "$config_path" "$repo_path"
-  add_tool_to_manifest "$tool" "$package"
+  if ! write_sections_for_new_tool "$tool"; then
+    log error "$tool: stopped; $(shorten_home_path "$config_path") is still as it was, and config/$tool in the repo is a copy of it"
+    return 0
+  fi
   move_config_aside "$tool" "$config_path"
   link_added_tool "$tool"
 }
@@ -132,19 +121,17 @@ copy_config_into_repo() {
   log success "$tool: copied $(shorten_home_path "$config_path") -> config/$tool"
 }
 
-# Writes the entry of a tool in manifest.yml. An older entry is replaced as a
-# whole, so that nothing of it stays behind.
+# Writes the sections in dotyard.conf that a new tool needs. Most tools need none.
 #   $1: the tool
-#   $2: its package on this platform, or nothing
-add_tool_to_manifest() {
-  local tool="$1" package="$2" package_field=""
-  if [[ -n $package && -n ${PLATFORM:-} ]]; then
-    package_field="\"package\": {\"$PLATFORM\": \"$package\"}, "
+# Exit code: 1 when the file couldn't be written.
+write_sections_for_new_tool() {
+  local tool="$1"
+  if [[ -n $PACKAGE_TO_WRITE ]]; then
+    write_tool_section "$tool" package "$PACKAGE_MANAGER_TO_WRITE" "$PACKAGE_TO_WRITE" || return 1
   fi
-  yq eval -i ".tools.\"$tool\" = {$package_field\"links\": {\"$tool\": \"\$HOME/.config/$tool\"}}" "$DOTYARD_TOOLS"
-  # Keep the tools in the order of the alphabet.
-  yq eval -i '.tools |= sort_keys(.)' "$DOTYARD_TOOLS"
-  log success "$tool: added to manifest.yml"
+  if ! tool_links_whole_folder "$tool"; then
+    write_tool_section "$tool" link folder "~/.config/$tool" || return 1
+  fi
 }
 
 # Moves the config away, to make room for the link. It becomes a backup, and an
@@ -164,15 +151,49 @@ move_config_aside() {
   log warn "$tool: backed up $(shorten_home_path "$config_path") to $(shorten_home_path "$backup_path")"
 }
 
-# Links the new tool, and sets ADD_RESULT.
+# Makes a tool known that isn't in the repo yet, so that its manifest and the
+# defaults can be used.
+#   $1: the tool
+prepare_new_tool() {
+  if ! tool_exists "$1"; then
+    load_shipped_manifest "$1"
+  fi
+  add_tool_of_user "$1"
+}
+
+# Checks that a new tool gets its link on this machine. Otherwise its config would
+# be moved away with nothing in its place.
+#   $1: the tool
+# Exit code: 1 when it wouldn't, after saying why.
+check_new_tool_can_be_linked() {
+  local tool="$1" shown_conf_file
+  shown_conf_file="$(shorten_home_path "$DOTYARD_CONF_FILE")"
+  if tool_field_equals "$tool" SOURCE_link user && ! tool_links_whole_folder "$tool"; then
+    log error "$tool: your [[$tool.link]] in $shown_conf_file doesn't link the whole folder, and add does; remove that section first"
+    return 1
+  fi
+  # The package that add will write makes the tool available here.
+  if tool_misses_graphical_interface "$tool" || ! tool_is_for_this_platform "$tool" ||
+    { [[ -z $PACKAGE_TO_WRITE ]] && ! tool_is_used_here "$tool"; }; then
+    log error "$tool: not used on ${PLATFORM:-this platform} ($(explain_why_not_used "$tool")); change that in $shown_conf_file first"
+    return 1
+  fi
+}
+
+# Links the new tool, runs its hook and puts it in config.yml, and sets
+# ADD_RESULT. It doesn't install anything: a tool with a config is there already,
+# and a failed install would leave the config without its link.
 #   $1: the tool
 link_added_tool() {
-  # Read manifest.yml again, now that the tool is in it.
-  MANIFEST_LOADED=false
-  MANIFEST_TOOL_NAMES=""
-  load_manifest
+  local tool="$1"
+  # Read everything again, now that the tool is in the repo.
+  reload_manifest
   SOMETHING_CHANGED=false
-  if set_up_tool "$1" tools; then
+  if ! link_tool_configs "$tool" || ! run_tool_hook "$tool"; then
+    return 0
+  fi
+  # A tool that is already required stays required.
+  if tool_is_in_config "$tool" || move_tool_to_config_list "$tool" tools; then
     ADD_RESULT=added
   fi
 }

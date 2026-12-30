@@ -25,7 +25,8 @@ source "$TESTS_FOLDER/require-container.bash"
 # ─── Making the fake machine ────────────────────────────────────────────
 
 # Copies the dotyard to test into a folder, always under the name dotyard,
-# because dotyard links to its own file by that name.
+# because dotyard links to its own file by that name. The manifests go next to
+# it, as in a release.
 # Argument 1: the folder.
 # Sets: TESTING_LAUNCHER, true when the file only works next to its src/.
 copy_dotyard_to_test() {
@@ -47,6 +48,9 @@ copy_dotyard_to_test() {
     cp "$built_program" "$destination_folder/dotyard"
   fi
   chmod 755 "$destination_folder/dotyard"
+  cp -R "$PROJECT_FOLDER/manifests" "$destination_folder/manifests"
+  # The project can be mounted read-only; bats has to remove the copy.
+  chmod -R u+w "$destination_folder/manifests"
 }
 
 # Copies the test dotfiles repo and makes it a git repo with one commit.
@@ -73,7 +77,7 @@ commit_in_repo() {
 
 # Works out where everything of the fake machine is. Makes nothing.
 # Sets: FAKE_MACHINE, FAKE_HOME, DOTFILES_REPO, DOTYARD_PROGRAM, COMMAND_LOG,
-#       DOTYARD_CONFIG_FILE, FAKE_PATH and EXTRA_ENVIRONMENT.
+#       DOTYARD_CONFIG_FILE, DOTYARD_CONF_FILE, FAKE_PATH and EXTRA_ENVIRONMENT.
 set_fake_machine_paths() {
   # The real path: on macOS the temporary folder is behind a link.
   FAKE_MACHINE="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/fake-machine"
@@ -82,6 +86,7 @@ set_fake_machine_paths() {
   DOTYARD_PROGRAM="$FAKE_MACHINE/program/dotyard"
   COMMAND_LOG="$FAKE_MACHINE/command-log"
   DOTYARD_CONFIG_FILE="$FAKE_HOME/.config/dotyard/config.yml"
+  DOTYARD_CONF_FILE="$FAKE_HOME/.config/dotyard/dotyard.conf"
 
   # The pretend commands come first, so they hide the real ones.
   FAKE_PATH="$FAKE_MACHINE/commands:$FAKE_MACHINE/installed-programs"
@@ -95,7 +100,7 @@ set_fake_machine_paths() {
 # Sets the same variables as set_fake_machine_paths.
 create_fake_machine() {
   set_fake_machine_paths
-  mkdir -p "$FAKE_HOME/.config" "$FAKE_HOME/.local/state" "$FAKE_MACHINE/program" \
+  mkdir -p "$FAKE_HOME/.config/dotyard" "$FAKE_HOME/.local/state" "$FAKE_MACHINE/program" \
     "$FAKE_MACHINE/commands" "$FAKE_MACHINE/installed-packages" "$FAKE_MACHINE/installed-programs"
   touch "$COMMAND_LOG" "$FAKE_MACHINE/old-variables-log"
 
@@ -105,6 +110,8 @@ create_fake_machine() {
   done
   ln -s "$TESTS_FOLDER/fake-commands/sudo" "$FAKE_MACHINE/commands/sudo"
 
+  cp "$TESTS_FOLDER/fixtures/dotyard.conf" "$DOTYARD_CONF_FILE"
+  chmod u+w "$DOTYARD_CONF_FILE"
   copy_dotyard_to_test "$FAKE_MACHINE/program"
   create_dotfiles_repo "$DOTFILES_REPO"
 }

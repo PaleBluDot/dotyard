@@ -1,8 +1,8 @@
-# shellcheck shell=bash
-#
 # Reads dotyard's .conf files: the manifests (manifests/<tool>.conf) and the
-# user's settings (dotyard.conf). docs/manifest.md explains the format. Loaded
-# with "source", and written for Bash 3.2.
+# user's settings (dotyard.conf). docs/manifest.md explains the format.
+#
+# scripts/check-manifests loads this file too, on its own. So it must not use
+# anything from another file in src/.
 #
 # A file is only ever read as text. Nothing in it is run.
 #
@@ -418,4 +418,48 @@ print_file_with_names() {
   elif [[ $names_are_printed == false ]]; then
     printf '\n[[%s]]\n%s' "$section" "$names" || return 1
   fi
+}
+
+# Removes one section from dotyard.conf: its own line, its values, and the empty
+# line above it. Comments in it stay, because only the user writes those. Changes
+# the file even in a dry run: the caller has to check for that.
+# Argument 1: the file, which must exist. Argument 2: the section, as in the
+# file but without brackets.
+# Exit code: 1, with the file unchanged, when the file has a mistake in it
+# (every mistake is printed on standard error) or can't be written.
+remove_conf_section() {
+  local path="$1" section="$2"
+  read_conf_file "$path" settings >/dev/null || return 1
+  replace_conf_file "$path" print_file_without_section "$path" "$section"
+}
+
+# Prints a file without one section, for remove_conf_section.
+# Argument 1: the file. Argument 2: the section.
+# Exit code: 1 when the file can't be read or printing fails.
+print_file_without_section() {
+  local path="$1" section="$2" line is_in_section=false
+  # An empty line is only printed together with the line after it. So the one
+  # above the section can be left out.
+  local waiting_empty_line=""
+  while IFS= read -r line || [[ -n $line ]]; do
+    split_conf_line "$line"
+    if [[ $LINE_KIND == section ]]; then
+      is_in_section=false
+      if [[ $LINE_SECTION == "$section" ]]; then
+        is_in_section=true
+        waiting_empty_line=""
+        continue
+      fi
+    elif [[ $is_in_section == true && ($LINE_KIND == value || $LINE_KIND == name) ]]; then
+      continue
+    fi
+    printf '%s' "$waiting_empty_line" || return 1
+    waiting_empty_line=""
+    if [[ $LINE_KIND == empty ]]; then
+      waiting_empty_line=$'\n'
+      continue
+    fi
+    printf '%s\n' "$line" || return 1
+  done <"$path" || return 1
+  printf '%s' "$waiting_empty_line"
 }

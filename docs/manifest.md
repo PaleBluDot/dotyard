@@ -5,8 +5,11 @@ dotyard ships one per tool, in `manifests/<tool>.conf`, and only for tools where
 the defaults are wrong. Your own settings and changes go in
 [`dotyard.conf`](#your-own-settings-dotyardconf), in the same format.
 
-> The `dotyard` script doesn't read these files yet. It still uses
-> `~/.config/dotyard/config.yml`. This page is the format it will follow.
+> The settings and the lists of tools still come from
+> `~/.config/dotyard/config.yml`. dotyard doesn't use `[[settings]]` and
+> `[[hooks]]` in `dotyard.conf` yet. A name in `[[required]]` or `[[tools]]` only
+> makes dotyard know the tool. The sections for one tool, such as
+> `[[espanso.link]]`, all work.
 
 ## The defaults
 
@@ -16,6 +19,15 @@ a manifest, dotyard:
 - links `config/<name>` to `~/.config/<name>`
 - installs a package called `<name>` with the system's own package manager
 - looks for a command called `<name>` to see if it is installed
+
+These names in `config/` are never tools: `dotfiles`, `dotyard`, `op`, `shell` and
+`theme`. They hold files that tools share, or that belong to dotyard or the old
+dotfiles script. The same goes for hidden files, and for names with anything else
+than letters, numbers, `.`, `_` and `-` in them. If you do want one of the five as a
+tool, give it a section in `dotyard.conf`.
+
+A tool doesn't need a folder in `config/` when it has a section or a name in
+`dotyard.conf`. Without the folder it has no default link.
 
 For each field, the first of these that has it is used:
 
@@ -108,6 +120,10 @@ brew = -
 - `glow` is one package. `1password 1password-cli` are two, installed together.
 - `-` means it is part of the OS: dotyard only checks the command.
 - Entries are alternatives. Only the first one that works on the machine is used.
+- dotyard remembers which one installed a tool, in
+  `~/.local/state/dotyard/package-managers`. `unlink` removes it with the same one.
+- `npm` packages go in `~/.local`, so they don't need root. `mise` adds the tool to
+  its global config.
 - AUR packages go under `yay` or `paru`. Both also install normal pacman
   packages, so a list that mixes the two goes there as well.
 - A `pacman` package that isn't in the machine's repos is tried in the AUR.
@@ -277,6 +293,17 @@ of `chromium-flags.conf`.
 
 ### What dotyard writes in it
 
+`dotyard add` moves a config folder into your repo. It writes a
+`[[<tool>.package]]` or `[[<tool>.link]]` section only when the manifest and the
+defaults don't fit: another package is installed, no package manager here has the
+tool (it writes `-` then), or the manifest doesn't link the whole folder. `dotyard remove` takes those out again. A package section with
+more than one line, or a link section with other links, is yours and stays.
+
+A mistake in the file, such as an unknown section, stops every command that uses
+the tools before it changes anything. `dotyard doctor` lists the mistakes.
+
+The rest of this part is for when the lists of tools are in this file too.
+
 dotyard rewrites the names in `[[required]]` and `[[tools]]`, in alphabetical
 order. When you pick a login shell on the setup screen, it also changes
 `shell`. Every other line is yours and stays as it is. Comments directly under
@@ -285,8 +312,9 @@ sections end up below them.
 
 ## Read the files in a script
 
-`scripts/lib/read-conf-file.sh` reads both kinds of file. In `dotyard.conf` it can
-also change one value or one list of names without touching the other lines. It
+`src/config/read-conf-file.sh` reads both kinds of file. In `dotyard.conf` it can
+also change one value or one list of names, or remove a section, without touching
+the other lines. It
 changes nothing in a file with a mistake in it. The comments in it explain how to
 use it.
 

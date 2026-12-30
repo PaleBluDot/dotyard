@@ -1,6 +1,9 @@
 # A small dotfiles repo for the tests: three tools, no hooks, nothing personal.
 # It must stay that way. When dotyard needs more than this to work, dotyard
 # still has something personal in it.
+#
+# dotyard doesn't read or change this file. It is here because the old dotfiles
+# script still uses it, so the tests can check that it stays as it is.
 
 tools:
   # Two single files, one of them inside a folder.

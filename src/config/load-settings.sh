@@ -1,10 +1,12 @@
 # Reads the config files at the start of a run and applies the settings.
 #
-# There are two config files, and the hooks:
-#   config/dotfiles/manifest.yml      in the dotfiles repo: every tool, with its
-#                                     package, links and clones
+# These are the files:
+#   config/<tool>                     in the dotfiles repo: the configs of a tool
 #   config/dotfiles/hooks/<tool>.sh   in the dotfiles repo: extra steps for one
 #                                     tool (optional)
+#   manifests/<tool>.conf             ships with dotyard: the package, links and
+#                                     clones of a tool, where the defaults are wrong
+#   ~/.config/dotyard/dotyard.conf    the user's changes to those (optional)
 #   ~/.config/dotyard/config.yml      what this machine uses: its settings and
 #                                     tools
 
@@ -16,26 +18,34 @@ THEME="starburst"
 
 # Prints the answer to a question about a YAML file. Uses mikefarah's yq.
 #   $1: the question, in yq's language
-#   $2: the file. Default: manifest.yml.
+#   $2: the file
 query_yaml() {
-  yq eval "$1" "${2:-$DOTYARD_TOOLS}"
+  yq eval "$1" "$2"
 }
 
-# Says whether there is a manifest.yml and a yq to read it with.
-manifest_can_be_read() {
-  [[ -n $DOTYARD_TOOLS && -f $DOTYARD_TOOLS ]] && command -v yq >/dev/null 2>&1
+# Says whether there is a config/ folder with tools, and a yq to read config.yml
+# with.
+settings_can_be_read() {
+  [[ -n $DOTYARD_TOOLS && -d $DOTYARD_TOOLS ]] && command -v yq >/dev/null 2>&1
 }
 
-# Reads manifest.yml, the hooks and config.yml, and applies the settings. Does
-# nothing when manifest.yml can't be read yet.
+# Reads the tools, the hooks and config.yml, and applies the settings. Does
+# nothing when they can't be read yet.
 #
 # Call this directly, not inside $(...). That would be a separate process, and
 # everything it read would be lost when that process ends.
 load_settings() {
-  if ! manifest_can_be_read; then
+  if ! settings_can_be_read; then
     return 0
   fi
-  load_manifest
+  # help also works without the manifests, for a dotyard file on its own.
+  if [[ $COMMAND_NAME != help ]]; then
+    load_manifest
+    # Without the tools, a first config.yml would be written without them too.
+    if [[ $MANIFEST_LOADED != true ]]; then
+      return 0
+    fi
+  fi
   # Asked once here, so that every $(...) after this has the answer already.
   has_graphical_interface || true
   # help and list only read, so they don't make a config.yml.
@@ -76,8 +86,8 @@ use_log_file_setting() {
 # do. For commands that need them. config.yml may be missing: that is normal on
 # a new machine.
 require_manifest() {
-  if [[ -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
-    log error "manifest.yml not found${DOTYARD_TOOLS:+ at $DOTYARD_TOOLS}; run: dotyard doctor"
+  if [[ -z $DOTYARD_TOOLS || ! -d $DOTYARD_TOOLS ]]; then
+    log error "no dotfiles repo with a config/ folder found${DOTYARD_TOOLS:+ at $DOTYARD_REPO}; run: dotyard doctor"
     exit 1
   fi
   if ! command -v yq >/dev/null 2>&1; then
@@ -85,7 +95,29 @@ require_manifest() {
     exit 1
   fi
   if [[ $MANIFEST_LOADED != true ]]; then
-    log error "manifest.yml can't be read; run: dotyard doctor"
+    # Shows its own error message when they aren't there.
+    print_shipped_files_folder >/dev/null || exit 1
+    show_dotyard_conf_mistakes
+    log error "$(shorten_home_path "$DOTYARD_CONF_FILE") has mistakes in it; correct the lines above first. Nothing changed"
     exit 1
+  fi
+}
+
+# Shows every mistake in the user's dotyard.conf.
+show_dotyard_conf_mistakes() {
+  local mistake
+  while IFS= read -r mistake; do
+    if [[ -n $mistake ]]; then
+      log error "$mistake"
+    fi
+  done < <(list_dotyard_conf_mistakes)
+}
+
+# Prints the mistakes in the user's dotyard.conf, one per line. Nothing without
+# that file.
+list_dotyard_conf_mistakes() {
+  if [[ -f $DOTYARD_CONF_FILE ]]; then
+    # Keeps only standard error: that is where the mistakes are.
+    read_conf_file "$DOTYARD_CONF_FILE" settings 2>&1 >/dev/null || true
   fi
 }

@@ -27,14 +27,50 @@ create_bat_config() {
   assert_contains "$output" "bat"
 }
 
-@test "add keeps the comments and the other tools in the manifest" {
+@test "add and remove leave the old script's manifest.yml and dotyard.conf alone" {
+  # bat's own manifest and the defaults fit, so there is nothing to write.
   create_bat_config
   dotyard add bat
-  local manifest_text
-  manifest_text="$(cat "$DOTFILES_REPO/config/dotfiles/manifest.yml")"
-  assert_contains "$manifest_text" "# Two single files, one of them inside a folder."
-  assert_contains "$manifest_text" "# Not in Fedora's own repos"
-  assert_contains "$manifest_text" "debian: fd-find"
+  assert_same_text "" "$(git -C "$DOTFILES_REPO" status --porcelain config/dotfiles)"
+  assert_same_text "$(cat "$TESTS_FOLDER/fixtures/dotyard.conf")" "$(cat "$DOTYARD_CONF_FILE")"
+  dotyard remove bat
+  assert_repo_unchanged
+  assert_same_text "$(cat "$TESTS_FOLDER/fixtures/dotyard.conf")" "$(cat "$DOTYARD_CONF_FILE")"
+}
+
+@test "add writes the link that the manifest doesn't have, and remove takes it away" {
+  # The manifest of mise links one file, so the whole folder has to be written.
+  mkdir "$FAKE_HOME/.config/mise"
+  echo "my own" >"$FAKE_HOME/.config/mise/other-file"
+  run --separate-stderr dotyard add mise
+  assert_exit_code 0
+  assert_linked_to_repo "$FAKE_HOME/.config/mise" mise
+  assert_contains "$(cat "$DOTYARD_CONF_FILE")" "[[mise.link]]
+folder = ~/.config/mise"
+  run --separate-stderr dotyard remove mise
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.config/mise/other-file" "my own"
+  assert_same_text "$(cat "$TESTS_FOLDER/fixtures/dotyard.conf")" "$(cat "$DOTYARD_CONF_FILE")"
+}
+
+@test "add refuses a tool that wouldn't be linked here, and changes nothing" {
+  printf '\n[[bat.link]]\nconfig = ~/.batrc\n' >>"$DOTYARD_CONF_FILE"
+  create_bat_config
+  run --separate-stderr dotyard add bat
+  assert_exit_code 1
+  assert_contains "$stderr" "[[bat.link]]"
+  assert_file_text "$FAKE_HOME/.config/bat/config" "--style=plain"
+  assert_repo_unchanged
+}
+
+@test "add and remove refuse a folder that isn't a tool" {
+  mkdir "$DOTFILES_REPO/config/shell" "$FAKE_HOME/.config/shell"
+  echo "alias" >"$DOTFILES_REPO/config/shell/aliases"
+  run --separate-stderr dotyard add --force shell
+  assert_exit_code 1
+  run --separate-stderr dotyard remove --force shell
+  assert_exit_code 1
+  assert_file_text "$DOTFILES_REPO/config/shell/aliases" "alias"
 }
 
 @test "add refuses a config that doesn't exist" {

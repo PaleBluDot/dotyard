@@ -1,6 +1,6 @@
-# Doctor's checks for manifest.yml and config.yml.
+# Doctor's checks for the tools' files and config.yml.
 
-# true once check_manifest has read manifest.yml without problems.
+# true once check_manifest has read the tools without problems.
 MANIFEST_IS_VALID=false
 
 # Prints what is wrong with the YAML of a file. Nothing when it can be read.
@@ -12,34 +12,41 @@ print_yaml_error() {
   yq eval '.' "$1" 2>&1 >/dev/null
 }
 
-# Checks that manifest.yml is there and can be read.
+# Checks that the dotfiles repo, dotyard's own manifests and dotyard.conf are
+# there and can be read.
 check_manifest() {
-  local yaml_error
+  local mistake shown_conf_file
   if [[ -z $DOTYARD_REPO ]]; then
-    report_failed_check "manifest.yml: DOTYARD_REPO isn't set, and there's no dotfiles repo behind ~/.local/bin/dotfiles or at $(shorten_home_path "$SUGGESTED_REPO_DIR")"
+    report_failed_check "dotfiles repo: DOTYARD_REPO isn't set, and there's no dotfiles repo behind ~/.local/bin/dotfiles or at $(shorten_home_path "$SUGGESTED_REPO_DIR")"
     return 0
   fi
-  if [[ ! -f $DOTYARD_TOOLS ]]; then
-    report_failed_check "manifest.yml: not found at $DOTYARD_TOOLS"
+  if [[ ! -d $DOTYARD_TOOLS ]]; then
+    report_failed_check "dotfiles repo: no config/ folder in $DOTYARD_REPO"
     return 0
   fi
   if [[ $YQ_OK != true ]]; then
-    report_failed_check "manifest.yml: can't check it without mikefarah/yq"
+    report_failed_check "config.yml: can't read it without mikefarah/yq"
     return 0
   fi
-  if ! yaml_error="$(print_yaml_error "$DOTYARD_TOOLS")"; then
-    report_failed_check "manifest.yml: invalid YAML: $yaml_error"
+  if ! print_shipped_files_folder >/dev/null 2>&1; then
+    report_failed_check "manifests: dotyard's own manifests/ folder isn't there; install dotyard again (see the README)"
     return 0
   fi
   load_manifest
   if [[ $MANIFEST_LOADED != true ]]; then
-    report_failed_check "manifest.yml: yq can't read its tools: (is it a map of tools?)"
+    while IFS= read -r mistake; do
+      report_failed_check "$mistake"
+    done < <(list_dotyard_conf_mistakes)
     return 0
   fi
   MANIFEST_IS_VALID=true
-  report_passed_check "manifest.yml: valid YAML, $(grep -c . <<<"$MANIFEST_TOOL_NAMES") tools, $(count_hooks) hooks ($DOTYARD_TOOLS)"
+  if [[ -f $DOTYARD_CONF_FILE ]]; then
+    shown_conf_file="$(shorten_home_path "$DOTYARD_CONF_FILE")"
+    report_passed_check "dotyard.conf: no mistakes in the format ($shown_conf_file)"
+  fi
+  report_passed_check "tools: $(list_manifest_tools | grep -c .) found, $(count_hooks) hooks ($DOTYARD_REPO)"
   if [[ -f $DOTYARD_REPO/config/dotfiles/config.yaml ]]; then
-    log warn "config/dotfiles/config.yaml is the old layout; manifest.yml replaced it (#51). Delete it once config.yml is written"
+    log warn "config/dotfiles/config.yaml is the old layout. Delete it once config.yml is written"
   fi
 }
 
@@ -119,7 +126,7 @@ warn_about_tools_in_config() {
     fi
   done <<<"$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES"
   if [[ -n $unknown_tools ]]; then
-    log warn "config.yml: not tools (not in manifest.yml or hooks/): $unknown_tools"
+    log warn "config.yml: not tools (not in the repo's config/, in dotyard.conf or in hooks/): $unknown_tools"
   fi
   if [[ -n $unused_tools ]]; then
     log warn "config.yml: not used on ${PLATFORM:-this platform}, skipped: $unused_tools"

@@ -1,25 +1,61 @@
-# Doctor's checks for the tools: their fields in manifest.yml, links and hooks.
+# Doctor's checks for the tools: the user's sections in dotyard.conf, links and
+# hooks. scripts/check-manifests checks the manifests that ship with dotyard.
 #
 # "doctor" checks all tools and shows only problems. "doctor <tool>" shows every
 # check for one tool.
 
-# Prints everything in manifest.yml that dotyard would skip or read wrong, one
-# problem per line: the tool, a tab, and the problem.
+# Prints every value in the user's dotyard.conf that is wrong, one problem per
+# line: the tool, a tab, and the problem.
 list_manifest_problems() {
-  # A part of the yq expression: keeps only names that aren't a platform.
-  local keep_unknown_platforms='select(. != "arch" and . != "debian" and . != "fedora" and . != "mac" and . != "windows" and . != "linux" and . != "all")'
-  # The lines are, in this order: unknown fields, priority, the platforms of
-  # package: and command:, the platforms of a link, where a link goes, and
-  # links: or clone: with the wrong kind of value. !!map is YAML's name for a
-  # group of "key: value" lines, and !!str for a text.
-  query_yaml '.tools // {} | to_entries | .[] | .key as $tool | .value as $fields | (
-    ($fields // {} | keys | .[] | select(. != "priority" and . != "gui" and . != "package" and . != "command" and . != "links" and . != "clone") | $tool + "\tunknown field " + . + ":"),
-    ($fields.priority | select(. != null and . != "high") | $tool + "\tpriority: " + (. | tostring) + " (only high exists)"),
-    (($fields.package, $fields.command) | select(tag == "!!map") | keys | .[] | '"$keep_unknown_platforms"' | $tool + "\tunknown platform " + . + ": (arch, debian, fedora, mac, windows, linux, all)"),
-    ($fields.links | select(tag == "!!map") | to_entries | .[] | .key as $source | .value | select(tag == "!!map") | keys | .[] | '"$keep_unknown_platforms"' | $tool + "\tlink " + $source + ": unknown platform " + .),
-    ($fields.links | select(tag == "!!map") | to_entries | .[] | .key as $source | ((.value | select(tag == "!!str")), (.value | select(tag == "!!map") | .[] | select(. != null))) | select(test("^(\$HOME/|\$\{HOME\}/|~/|/)") | not) | $tool + "\tlink " + $source + ": dest " + . + " must start with $HOME/, ~/ or /"),
-    ($fields.links | select(. != null and tag != "!!map") | $tool + "\tlinks: must be a map (path: dest), not " + (. | tag)),
-    ($fields.clone | select(. != null and tag != "!!map") | $tool + "\tclone: must be a map (owner/repo: dest), not " + (. | tag)) )' 2>/dev/null
+  local line_number tool section platform key value
+  if [[ ! -f $DOTYARD_CONF_FILE ]]; then
+    return 0
+  fi
+  while IFS="$CONF_SEPARATOR" read -r line_number tool section platform key value; do
+    if [[ -n $tool ]] && ! tool_name_is_valid "$tool"; then
+      printf '%s\t%s\n' "$tool" "invalid tool name (use letters, numbers, ., _ or -)"
+    elif [[ -n $tool && -n $key ]]; then
+      explain_wrong_value "$tool" "$section" "$key" "$value"
+    fi
+  done < <(read_conf_file "$DOTYARD_CONF_FILE" settings 2>/dev/null || true)
+}
+
+# Prints what is wrong with one value in dotyard.conf, for list_manifest_problems.
+# Nothing when it is fine.
+#   $1: the tool
+#   $2: the section
+#   $3: the key
+#   $4: the value
+explain_wrong_value() {
+  local tool="$1" section="$2" key="$3" value="$4" platform_name
+  case "$section:$key" in
+    tool:platforms)
+      for platform_name in $value; do
+        if ! list_has_word "$CONF_PLATFORMS" "$platform_name"; then
+          printf '%s\t%s\n' "$tool" "platforms: unknown platform $platform_name"
+        fi
+      done
+      ;;
+    tool:priority)
+      if [[ $value != high ]]; then
+        printf '%s\t%s\n' "$tool" "priority: $value (only high exists)"
+      fi
+      ;;
+    link:* | clone:*)
+      case "$value" in
+        # In single quotes, because the file has these characters literally.
+        '$HOME/'?* | '~/'?* | /?*) ;;
+        *) printf '%s\t%s\n' "$tool" "$section $key: $value must start with ~/, \$HOME/ or /" ;;
+      esac
+      if [[ $section == link ]]; then
+        # A manifest can't know which files the user has, but the user does.
+        set_source_of_link "$tool" "$key"
+        if [[ ! -e $(config_source_path "$LINK_SOURCE") ]]; then
+          printf '%s\t%s\n' "$tool" "link $key: config/$LINK_SOURCE doesn't exist"
+        fi
+      fi
+      ;;
+  esac
 }
 
 # Checks one tool and shows only what is wrong. --verbose also shows what was
@@ -46,17 +82,7 @@ check_one_tool_quickly() {
   fi
   while IFS=$'\t' read -r source destination; do
     link_count=$((link_count + 1))
-    log debug "$tool: link config/${source:-?} -> $(shown_destination_path "${destination:-?}")"
-    if [[ -e $(config_source_path "$source") ]]; then
-      continue
-    fi
-    # Only a warning when this machine doesn't have the tool in config.yml.
-    if tool_is_in_config "$tool"; then
-      log error "$tool: link source config/$source doesn't exist"
-      problem_count=$((problem_count + 1))
-    else
-      log warn "$tool: link source config/$source doesn't exist (not in config.yml)"
-    fi
+    log debug "$tool: link config/$source -> $(shown_destination_path "$destination")"
   done < <(list_tool_links "$tool")
   if [[ $link_count -eq 0 ]]; then
     log debug "$tool: nothing to link on ${PLATFORM:-this platform}"
@@ -64,7 +90,7 @@ check_one_tool_quickly() {
   return "$problem_count"
 }
 
-# Checks every tool in manifest.yml.
+# Checks every tool.
 check_all_tools() {
   local tool manifest_problems problem_line tool_count=0 unused_count=0 problem_count=0
   if [[ $MANIFEST_IS_VALID != true ]]; then
@@ -75,7 +101,7 @@ check_all_tools() {
     if [[ -n $problem_line ]]; then
       problem_count=$((problem_count + 1))
       # The tool is before the tab, the problem after it.
-      log error "manifest.yml: ${problem_line%%$'\t'*}: ${problem_line#*$'\t'}"
+      log error "dotyard.conf: ${problem_line%%$'\t'*}: ${problem_line#*$'\t'}"
     fi
   done <<<"$manifest_problems"
 
@@ -99,21 +125,21 @@ check_all_tools() {
 # Checks one tool and shows every check.
 #   $1: the tool
 check_one_tool_in_detail() {
-  local tool="$1" problem_line package tool_command_name
+  local tool="$1" problem_line tool_command_name
   while IFS= read -r problem_line; do
     if [[ ${problem_line%%$'\t'*} == "$tool" ]]; then
-      report_failed_check "manifest.yml: $tool: ${problem_line#*$'\t'}"
+      report_failed_check "dotyard.conf: $tool: ${problem_line#*$'\t'}"
     fi
   done < <(list_manifest_problems || true)
   if ! tool_is_used_here "$tool"; then
-    log info "$tool: not used on ${PLATFORM:-this platform} (manifest.yml has no package for it here)"
+    log info "$tool: not used on ${PLATFORM:-this platform} ($(explain_why_not_used "$tool"))"
     return 0
   fi
 
-  package="$(print_tool_package "$tool")"
   tool_command_name="$(print_tool_command "$tool")"
-  if [[ -n $package ]]; then
-    report_passed_check "$tool: package $package (${PKG_MANAGER:-no package manager}), command $tool_command_name"
+  set_tool_package "$tool"
+  if [[ -n $TOOL_PACKAGE ]]; then
+    report_passed_check "$tool: package $TOOL_PACKAGE ($TOOL_PACKAGE_MANAGER), command $tool_command_name"
   elif tool_has_hook "$tool"; then
     report_passed_check "$tool: no package here; the hook installs it, or says how (command $tool_command_name)"
   else
@@ -144,14 +170,6 @@ check_links_of_tool() {
   local tool="$1" source destination link_text state_text link_count=0
   while IFS=$'\t' read -r source destination; do
     link_count=$((link_count + 1))
-    if [[ ! -e $(config_source_path "$source") ]]; then
-      if tool_is_in_config "$tool"; then
-        report_failed_check "$tool: link source config/$source doesn't exist"
-      else
-        log warn "$tool: link source config/$source doesn't exist (not in config.yml)"
-      fi
-      continue
-    fi
     set_link_state "$source" "$destination"
     link_text="$tool: config/$source -> $(shown_destination_path "${destination:-?}")"
     state_text="$(describe_link_state "$LINK_STATE" "$(full_destination_path "$destination")")"

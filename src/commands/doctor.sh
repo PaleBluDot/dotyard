@@ -65,7 +65,7 @@ cmd_doctor() {
     run_checks_for_one_tool "$1"
     return 0
   fi
-  # The order matters: the later checks need git, yq and manifest.yml.
+  # The order matters: the later checks need git, yq and the tools.
   check_operating_system
   check_git
   check_yq

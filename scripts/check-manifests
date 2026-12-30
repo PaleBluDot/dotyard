@@ -15,7 +15,7 @@ set -euo pipefail
 
 # The reader of .conf files. It also knows every section, key, package manager
 # and platform, and has list_has_word.
-source "$(dirname "${BASH_SOURCE[0]}")/lib/read-conf-file.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../src/config/read-conf-file.sh"
 
 # The package managers that install a tool by its own name without a manifest.
 SYSTEM_MANAGERS="pacman apt dnf brew winget"

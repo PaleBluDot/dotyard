@@ -11,14 +11,14 @@ dotyard add <tool...> [-d] [-v] [--force]
 Adopt an existing tool config from ~/.config/<tool> into the dotfiles repo:
   1. Copies ~/.config/<tool> into config/<tool> in the repo.
   2. Detects the package that installed the tool on this machine.
-  3. Adds an entry into config/dotfiles/manifest.yml with the package
-     and links mapping.
+  3. Writes the package or the link in ~/.config/dotyard/dotyard.conf, only
+     when dotyard's own manifest and the defaults don't fit.
   4. Backs up ~/.config/<tool> to <tool>.bak (or deletes with --force).
   5. Links the tool into place and registers it in config.yml (tools:).
 
   -d  show what would happen, change nothing
   -v  show every step
-  --force  overwrite existing repo config or manifest.yml entry
+  --force  overwrite an existing config/<tool> in the repo
 
 Example:
   dotyard add starship
@@ -34,7 +34,7 @@ dotyard remove <tool...> [-d] [-v] [--force]
 Reverse dotyard add without removing the installed package:
   1. Removes the repo symlink at ~/.config/<tool>.
   2. Restores ~/.config/<tool>.bak when it exists.
-  3. Removes the tool from config.yml and manifest.yml.
+  3. Removes the tool from config.yml, and what add wrote in dotyard.conf.
   4. Removes config/<tool> from the repo.
 
 The live config must still be a link into this repo. Without --force, a
@@ -61,9 +61,14 @@ No tool = every tool in config.yml. --required adds the named tools to
 required: instead (unlink and the interactive screen keep those).
 
 Order: priority: high first, then the required tools, then the rest.
-A tool with nothing to install here (~ in manifest.yml, or no package:) is
-still linked, and dotyard checks that its command is there. A tool that
-isn't used on this platform is skipped. Repos under clone: are cloned once
+A tool is a folder or file in the repo's config/. Its package and links come
+from ~/.config/dotyard/dotyard.conf, then dotyard's own manifests, then the
+defaults: a package with the tool's name, and config/<tool> linked to
+~/.config/<tool>. The first package manager that has the tool and works here
+is used: the system's own, yay or paru, mise, cargo, npm.
+A tool with nothing to install here (a package of -) is still linked, and
+dotyard checks that its command is there. A tool that
+isn't used on this platform is skipped. Repos under [[clone]] are cloned once
 the links are in place, only when missing (an existing clone is never
 touched). Then config/dotfiles/hooks/<tool>.sh runs, if there is one.
 
@@ -115,8 +120,8 @@ show_help_for_unlink() {
   cat <<'EOF'
 dotyard unlink [tool...] [-d] [-v] [--force]
 
-Remove tools: the package, then its clones (only real clones of the repo
-manifest.yml names), then the config links (backups are put back), then
+Remove tools: the package, with the package manager that installed it, then
+its clones (only real clones of the repo that [[clone]] names), then the config links (backups are put back), then
 the tool comes off config.yml. Doesn't ask before removing the package.
 Hook steps aren't undone.
 
@@ -243,13 +248,13 @@ dotyard doctor [tool] [-d] [-v]
 Check that everything dotyard needs is in place, and fix what it can:
   OS and package manager, git, yq (installs either when missing; on
   Debian/Ubuntu yq comes from its GitHub release, checksum-verified),
-  manifest.yml and config.yml, the dotyard command link, PATH, and every
-  tool in manifest.yml (platform names, link sources, hooks).
+  dotyard's manifests, dotyard.conf and config.yml, the dotyard command
+  link, PATH, and every tool (its lines in dotyard.conf, links, hooks).
 
   dotyard doctor          everything above
-  dotyard doctor nvim     one tool: OS, yq and manifest.yml (git too when
-                           it clones a repo), then its manifest.yml
-                           problems, package and command here, its hook,
+  dotyard doctor nvim     one tool: OS, yq and the manifests (git too when
+                           it clones a repo), then its problems in
+                           dotyard.conf, package and command here, its hook,
                            and each link (source there, linked or not)
 
 Exit code 1 when a check fails.
@@ -323,7 +328,7 @@ Names only, one per line, so it pipes into fzf or grep:
   aliases     every alias in config/shell/aliases, sorted, each once
               (the ones set only for zsh or only for bash too)
   functions   every function in config/shell/functions/, sorted
-  tools       every tool, in manifest.yml order, then the hook-only ones
+  tools       every tool, in alphabetical order
 
 Changes nothing. aliases and functions work without yq.
 

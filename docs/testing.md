@@ -34,6 +34,7 @@ exists in their own images, or for a GitHub-hosted runner.
 | `tests/fake-machine.bash` | Makes the fake home, runs dotyard on it, and has the `assert_` checks |
 | `tests/fake-commands/` | The pretend package manager, sudo and curl |
 | `tests/fixtures/dotfiles/` | A dotfiles repo with three tools: git, starship and fd |
+| `tests/fixtures/dotyard.conf` | The user's own links for those tools. `use-manifests.bats` tests without it |
 | `tests/Dockerfile` | The images |
 | `tests/install-test-tools` | Downloads bats and yq in fixed versions, and checks them |
 | `tests/require-container.bash` | Refuses to run anywhere else |
@@ -61,7 +62,8 @@ setup() {
 
 - Test through the command line, and check files, output and exit codes. Don't
   call dotyard's own functions: then its code can change without the tests.
-  Only `read-conf-file.bats` does, because no command uses that reader yet.
+  Only `read-conf-file.bats` does, because `scripts/check-manifests` uses that
+  reader too.
 - Use the `assert_` functions, not `[[ ... ]]`. In Bash 3.2 a `[[ ... ]]` that is
   false doesn't stop a test, unless it is the last line.
 - `dotyard` runs without a terminal. `dotyard_with_answer y link git` runs it on

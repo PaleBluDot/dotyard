@@ -3,8 +3,8 @@
 # Used by dotyard doctor and by the first install.
 
 # Prints the package of a program dotyard needs. Nothing when there is none.
-# These names aren't in manifest.yml, because yq is needed to read that file and
-# git to get it.
+# These names aren't in a manifest, because dotyard needs both programs before it
+# can work with tools.
 #   $1: git or yq
 print_prerequisite_package() {
   case "$1:$PKG_MANAGER" in
@@ -54,7 +54,7 @@ install_yq_from_github() {
     return 1
   fi
   if ! command -v curl >/dev/null 2>&1; then
-    install_packages curl || return 1
+    install_packages "$PKG_MANAGER" curl || return 1
     hash -r
   fi
   SOMETHING_CHANGED=true
@@ -122,7 +122,7 @@ install_prerequisite() {
       return 1
     fi
     log info "$program: not installed, installing package $package"
-    if ! install_packages "$package"; then
+    if ! install_packages "$PKG_MANAGER" "$package"; then
       log error "$program: installing $package failed"
       return 1
     fi

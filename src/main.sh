@@ -84,7 +84,7 @@ prepare_command() {
     interactive | update) print_banner ;;
     help | status | doctor) print_version_title ;;
   esac
-  # doctor first has to check that manifest.yml can be read. It does the next
+  # doctor first has to check that the tools can be read. It does the next
   # steps itself.
   if [[ $command_name != doctor ]]; then
     load_settings

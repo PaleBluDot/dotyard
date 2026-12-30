@@ -8,7 +8,7 @@ combining them.
 | Path | What it holds |
 |---|---|
 | `src/core/` | What every other file uses: settings, logging, paths, running commands. |
-| `src/config/` | manifest.yml and config.yml. |
+| `src/config/` | The manifests, dotyard.conf and config.yml. |
 | `src/packages/` | Installing and removing packages. |
 | `src/link/` | Linking configs, and setting up one tool. |
 | `src/theme/` | Colour themes on machines without Omarchy. |
