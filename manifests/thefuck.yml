@@ -1,0 +1,3 @@
+# thefuck, corrects the last command.
+version: 1
+platforms: [linux, mac]

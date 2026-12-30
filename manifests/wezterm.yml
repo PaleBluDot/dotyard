@@ -1,0 +1,6 @@
+# WezTerm, a terminal.
+version: 1
+package:
+  pacman: wezterm
+  brew: wezterm
+  winget: wez.wezterm

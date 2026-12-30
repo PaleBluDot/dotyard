@@ -1,0 +1,10 @@
+# gum, draws dotyard's checkbox lists.
+# Installed first, so the first interactive run already has them.
+version: 1
+priority: high
+package:
+  pacman: gum
+  apt: gum
+  dnf: gum
+  brew: gum
+  winget: charmbracelet.gum
