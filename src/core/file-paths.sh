@@ -3,6 +3,15 @@
 # What a path really points to, whether it is inside the dotfiles repo or a
 # linked folder, and how to show it in messages (~ for the home folder).
 
+# Says whether a path is the home folder or ~/.config itself, also through a link
+# to a folder above it. Those are never deleted, not even with --force. A path that
+# is a link itself doesn't count: removing it only removes the link.
+#   $1: the full path
+is_home_or_config_folder() {
+  # -ef: both are the same folder on the disk.
+  [[ ! -L $1 && ($1 -ef $HOME || $1 -ef $HOME/.config) ]]
+}
+
 # Prints the full path with every link in it followed. A path that doesn't exist
 # comes back as it is. When the path itself is a link to a file, only the
 # folders above it are followed.
@@ -23,7 +32,7 @@ resolve_symlinks() {
 }
 
 # Prints the full path of a config in the dotfiles repo.
-#   $1: its path in config/, as in manifest.yml
+#   $1: its path in config/, such as git/ignore
 config_source_path() {
   echo "$DOTYARD_REPO/config/$1"
 }

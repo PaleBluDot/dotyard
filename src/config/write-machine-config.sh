@@ -18,8 +18,9 @@ print_new_config() {
   cat <<EOF || return 1
 # What this machine uses. Keep this file out of your dotfiles repo.
 # dotyard changes only the names in [[required]] and [[tools]], the shell you pick
-# on the setup screen, the repo, and what you change with dotyard config set. The
-# rest is yours. docs/manifest.md in dotyard's repo explains the format.
+# on the setup screen, the repo, what you change with dotyard config set, and the
+# sections that dotyard add needs for a tool. The rest is yours. docs/manifest.md
+# in dotyard's repo explains the format.
 
 [[settings]]
 ${settings_lines}# Take the # off a line to use it.
@@ -133,7 +134,7 @@ move_tool_to_config_list() {
   # would be lost without reading the file again. Not in a dry run: that one
   # remembers changes that aren't in the file.
   if [[ $DRY_RUN != true ]] && ! read_machine_config_again; then
-    log error "$tool: dotyard.conf has an error in it now, so it stays as it is; run dotyard doctor to see what is wrong"
+    log error "$tool: not saved in dotyard.conf"
     return 1
   fi
   old_list="$(print_config_list_of_tool "$tool")"

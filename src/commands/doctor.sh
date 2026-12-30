@@ -67,12 +67,8 @@ cmd_doctor() {
     return 0
   fi
   report_config_mistakes
-  # With yq here already, the tools in dotyard.conf can be checked now too.
-  if manifest_can_be_read; then
-    load_manifest
-    report_unknown_tools_in_config
-  fi
-  # The order matters: the later checks need git, yq and manifest.yml.
+  report_wrong_tool_names_in_config
+  # The order matters: the later checks need git, yq and the tools.
   check_operating_system
   check_git
   check_yq

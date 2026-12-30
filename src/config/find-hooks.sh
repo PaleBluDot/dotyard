@@ -23,8 +23,9 @@ HOOK_HEADER_VALUE=""
 # ─── Finding them ───────────────────────────────────────────────────────
 
 # Finds all hooks and keeps them in the variables of their tools. A hook whose
-# tool doesn't exist yet makes it a tool. load_manifest calls this after it has
-# read the tools.
+# tool doesn't exist yet makes it a tool. load_tool_names calls this after it has
+# found the other tools. So nothing here may call tool_exists: that would start
+# reading the tools again.
 load_hook_names() {
   local hook_path
   # In an old setup the whole settings folder can be a link to config/dotfiles
@@ -63,7 +64,11 @@ keep_hook() {
     log debug "$(shorten_home_path "$hook_path") isn't a hook; skipped"
     return 0
   fi
-  # The name becomes a part of paths and of yq expressions, as in add.
+  if folder_is_not_a_tool "$HOOK_TOOL"; then
+    log warn "skipped the hook $(shorten_home_path "$hook_path"): $HOOK_TOOL is never a tool, because config/$HOOK_TOOL in the repo has another use"
+    return 0
+  fi
+  # The name becomes a part of paths, as in add.
   if ! tool_name_is_valid "$HOOK_TOOL"; then
     log warn "skipped the hook $(shorten_home_path "$hook_path"): $HOOK_TOOL can't be the name of a tool (use letters, numbers, ., _ or -)"
     return 0
@@ -79,7 +84,7 @@ keep_hook() {
   if hook_is_for_this_platform "$hook_path"; then
     printf -v "${TOOL_VARIABLE_PREFIX}_HAS_HOOK" '1'
   fi
-  if ! tool_exists "$HOOK_TOOL"; then
+  if ! is_line_in_list "$HOOK_TOOL" "$MANIFEST_TOOL_NAMES"; then
     printf -v "${TOOL_VARIABLE_PREFIX}_IS_ONLY_HOOK" '1'
     MANIFEST_TOOL_NAMES+="$HOOK_TOOL"$'\n'
   fi
@@ -96,13 +101,13 @@ set_hook_tool() {
   case "$file_name" in
     *.bak | *"~") return 0 ;;
   esac
-  if tool_exists "$file_name"; then
+  if is_line_in_list "$file_name" "$MANIFEST_TOOL_NAMES"; then
     # A hook without an ending. Checked first, because the name of a tool can
     # have a dot in it, such as chromium-flags.conf.
     HOOK_TOOL="$file_name"
   elif [[ $file_name == *.sh || -x $1 ]]; then
     HOOK_TOOL="$name_without_ending"
-  elif tool_exists "$name_without_ending"; then
+  elif is_line_in_list "$name_without_ending" "$MANIFEST_TOOL_NAMES"; then
     # Notes such as git.md, or a hook such as git.py that can't run yet.
     log warn "$name_without_ending: skipped $(shorten_home_path "$1"), because it isn't executable. If it is a hook: chmod +x $(shorten_home_path "$1")"
   fi

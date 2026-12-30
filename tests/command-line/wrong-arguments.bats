@@ -78,16 +78,16 @@ assert_refused() {
   run --separate-stderr dotyard list tools
   assert_exit_code 0
   assert_same_text "" "$stderr"
-  assert_same_text "git
-starship
-fd" "$output"
+  assert_same_text "fd
+git
+starship" "$output"
 }
 
-@test "without a manifest the error says what to run" {
-  rm "$DOTFILES_REPO/config/dotfiles/manifest.yml"
+@test "without a config folder the error says what to run" {
+  rm -r "$DOTFILES_REPO/config"
   run --separate-stderr dotyard status
   assert_exit_code 1
-  assert_contains "$stderr" "dotyard doctor"
+  assert_contains "$stderr" "isn't a git repo with a config/ folder in it; correct it"
 }
 
 @test "one failed tool doesn't stop the others, and the exit code is 1" {

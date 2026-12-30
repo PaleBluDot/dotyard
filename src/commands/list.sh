@@ -51,8 +51,10 @@ cmd_list() {
     aliases) list_aliases ;;
     functions) list_functions ;;
     tools)
-      require_manifest
-      list_manifest_tools
+      # Only the names: Tab runs this, so it has to be quick.
+      require_dotfiles_repo
+      load_tool_names
+      printf '%s' "$MANIFEST_TOOL_NAMES"
       ;;
     *)
       log error "unknown list: $1"

@@ -269,14 +269,14 @@ write_config_file() {
 
 @test "doctor shows every mistake in dotyard.conf at once" {
   write_config_file "[[settings]]" "repo = ~/gone" "shell = tcsh" "colour = red" \
-    "[[tools]]" "git" "no-such-tool" "[[other-tool.package]]" "apt = other"
+    "[[tools]]" "git" "wrong/name" "[[shell.package]]" "apt = other"
   run --separate-stderr dotyard doctor
   assert_exit_code 1
   assert_contains "$stderr" 'dotyard.conf:3: "shell = tcsh": shell must be one of: zsh bash fish'
   assert_contains "$stderr" 'dotyard.conf:4: "colour = red": unknown key colour'
   assert_contains "$stderr" "dotyard.conf:2: \"repo = ~/gone\": that folder isn't there"
-  assert_contains "$stderr" "dotyard.conf:7: \"no-such-tool\": dotyard doesn't know the tool"
-  assert_contains "$stderr" "dotyard.conf:8: \"[[other-tool.package]]\": dotyard doesn't know the tool"
+  assert_contains "$stderr" "dotyard.conf:7: \"wrong/name\": no tool can have the name wrong/name"
+  assert_contains "$stderr" "dotyard.conf:8: \"[[shell.package]]\": no tool can have the name shell"
   assert_contains "$stderr" "doctor: 5 check(s) failed"
 }
 
@@ -287,8 +287,8 @@ write_config_file() {
   assert_contains "$output" "dotyard.conf: 0 required"
 }
 
-@test "a tool that dotyard doesn't know doesn't stop the others" {
-  write_config_file "[[tools]]" "no-such-tool" "starship"
+@test "a name that no tool can have doesn't stop the other tools" {
+  write_config_file "[[tools]]" "wrong/name" "starship"
   run --separate-stderr dotyard status
   assert_exit_code 0
   run --separate-stderr dotyard link git
@@ -368,7 +368,7 @@ create_hook_that_edits_config() {
   create_hook_that_edits_config "[[tools]"
   run --separate-stderr dotyard link starship
   assert_exit_code 1
-  assert_contains "$stderr" "starship: dotyard.conf has an error in it now"
+  assert_contains "$stderr" "dotyard.conf has an error in it now"
   assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before
 [[tools]"
 }

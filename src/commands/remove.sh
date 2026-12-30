@@ -57,10 +57,7 @@ remove_one_tool() {
   elif [[ -e $HOME/.config/$tool || -L $HOME/.config/$tool ]]; then
     log warn "$tool: --force left the live config alone because it is not the repo link"
   fi
-  if manifest_has_entry "$tool"; then
-    yq eval -i "del(.tools.\"$tool\")" "$DOTYARD_TOOLS"
-    log success "$tool: removed from manifest.yml"
-  fi
+  remove_tool_sections "$tool" || return 0
   move_tool_to_config_list "$tool" none || return 0
   run_cmd rm -rf "$DOTYARD_REPO/config/$tool"
   log success "$tool: removed config/$tool from the repo"
@@ -68,7 +65,7 @@ remove_one_tool() {
 }
 
 # Checks that a tool can be removed without losing something. With --force only
-# its name is checked.
+# checks that it is a tool.
 #   $1: the tool
 # Exit code: 1 when it can't, after saying why.
 check_tool_can_be_removed() {
@@ -77,14 +74,18 @@ check_tool_can_be_removed() {
     log error "$tool: invalid tool name (use letters, numbers, ., _ or -)"
     return 1
   fi
+  if folder_is_not_a_tool "$tool"; then
+    log error "$tool: config/$tool isn't a tool; leaving it alone"
+    return 1
+  fi
   if [[ $FORCE == true ]]; then
     return 0
   fi
   check_tool_is_not_required "$tool" remove || return 1
   shown_config="$(shorten_home_path "$config_path")"
   backup_path="$config_path$BACKUP_SUFFIX"
-  if ! manifest_has_entry "$tool"; then
-    log error "$tool: no entry exists in manifest.yml"
+  if [[ ! -e $DOTYARD_REPO/config/$tool ]]; then
+    log error "$tool: config/$tool doesn't exist in the repo"
     return 1
   fi
   if [[ ! -L $config_path ]]; then
@@ -119,7 +120,8 @@ show_what_remove_would_do() {
   elif [[ -e $config_path ]]; then
     log warn "$tool: dry run, would leave the real config $shown_config alone"
   fi
-  log info "dry run, would remove $tool from dotyard.conf and manifest.yml"
+  remove_tool_sections "$tool"
+  log info "dry run, would take $tool off dotyard.conf"
   log info "dry run, would remove config/$tool from the repo"
 }
 

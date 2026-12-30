@@ -35,7 +35,7 @@ print_backup_list_path() {
 }
 
 # What backup.conf says, as lines of: tool, path, and of: tool, name, command. With
-# FIELD_SEPARATOR between the parts. Set by read_backup_list_file.
+# CONF_SEPARATOR between the parts. Set by read_backup_list_file.
 LISTED_PATHS=""
 LISTED_COMMANDS=""
 
@@ -94,7 +94,7 @@ keep_backup_line() {
   local tool="$1" command_name
   LINE_MISTAKE=""
   case "$LINE_KEY" in
-    path) LISTED_PATHS+="$tool$FIELD_SEPARATOR$LINE_VALUE"$'\n' ;;
+    path) LISTED_PATHS+="$tool$CONF_SEPARATOR$LINE_VALUE"$'\n' ;;
     machines)
       # A name with a comma behind it would never match, and the tool would be left
       # out of the backup without a word. A tab is as good as a space.
@@ -107,7 +107,7 @@ keep_backup_line() {
     command.*)
       command_name="${LINE_KEY#command.}"
       if is_backup_name "$command_name"; then
-        LISTED_COMMANDS+="$tool$FIELD_SEPARATOR$command_name$FIELD_SEPARATOR$LINE_VALUE"$'\n'
+        LISTED_COMMANDS+="$tool$CONF_SEPARATOR$command_name$CONF_SEPARATOR$LINE_VALUE"$'\n'
       else
         LINE_MISTAKE="\"$command_name\" can't be a file name; use letters, digits, dots, - and _"
       fi
@@ -205,12 +205,12 @@ read_backup_list() {
 
   # Only now is it known which tools are for this machine: a machines line can
   # come after the paths. An empty list still gives one empty line.
-  while IFS="$FIELD_SEPARATOR" read -r tool path; do
+  while IFS="$CONF_SEPARATOR" read -r tool path; do
     if [[ -n $tool ]] && ! is_line_in_list "$tool" "$TOOLS_FOR_OTHER_MACHINES"; then
       add_path_to_back_up "$tool" "$path"
     fi
   done <<<"$LISTED_PATHS"
-  while IFS="$FIELD_SEPARATOR" read -r tool command_name command_line; do
+  while IFS="$CONF_SEPARATOR" read -r tool command_name command_line; do
     if [[ -n $tool ]] && ! is_line_in_list "$tool" "$TOOLS_FOR_OTHER_MACHINES"; then
       COMMANDS_TO_BACK_UP+=("$tool/$command_name")
       COMMAND_LINES_TO_BACK_UP+=("$command_line")

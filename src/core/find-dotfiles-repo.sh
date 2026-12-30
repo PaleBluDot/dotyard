@@ -2,7 +2,7 @@
 #
 # find_dotfiles_repo sets DOTYARD_REPO (the dotfiles repo), DOTYARD_FOLDER
 # (dotyard's own folder), RUNNING_FROM_FILE (false when piped into bash), and
-# the paths of the manifest, the hooks and dotyard.conf.
+# the paths of its tools, and of the hooks and dotyard.conf.
 #
 # dotyard only uses a repo that the user named or put in the default folder. It
 # never clones one by itself.
@@ -68,10 +68,10 @@ choose_dotfiles_repo() {
 # Sets the paths that are inside the dotfiles repo. Call this again when
 # DOTYARD_REPO changes.
 set_dotfiles_repo_paths() {
-  # The list of all tools, manifest.yml.
+  # The folder with a folder or file for each tool.
   DOTYARD_TOOLS=""
   if [[ -n $DOTYARD_REPO ]]; then
-    DOTYARD_TOOLS="$DOTYARD_REPO/config/dotfiles/manifest.yml"
+    DOTYARD_TOOLS="$DOTYARD_REPO/config"
   fi
   # Exported for the hooks.
   export DOTYARD_REPO
@@ -88,8 +88,9 @@ find_dotfiles_repo() {
     DOTYARD_FOLDER="$(folder_of_real_file "$SELF_FILE")"
   fi
 
-  # Outside the repo, never committed: what this machine uses, dotyard.conf, and
-  # the user's hooks. It comes first, because it can say where the repo is.
+  # Outside the repo, never committed: what this machine uses, the user's changes
+  # to the manifests, and the user's hooks. It comes first, because it can say
+  # where the repo is.
   CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotyard"
   DOTYARD_CONFIG="$CONFIG_DIR/dotyard.conf"
   HOOKS_DIR="$CONFIG_DIR/hooks"

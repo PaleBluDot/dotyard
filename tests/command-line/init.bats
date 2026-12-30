@@ -74,6 +74,41 @@ assert_remembered_repo() {
   assert_remembered_repo "~/dotfiles"
 }
 
+@test "add, link, status and setup work in a repo that init made" {
+  dotyard init
+  run --separate-stderr dotyard status
+  assert_exit_code 0
+  mkdir "$FAKE_HOME/.config/bat"
+  echo "--style=plain" >"$FAKE_HOME/.config/bat/config"
+  run --separate-stderr dotyard add bat
+  assert_exit_code 0
+  assert_same_text "$FAKE_HOME/dotfiles/config/bat" "$(readlink "$FAKE_HOME/.config/bat")"
+  assert_file_text "$FAKE_HOME/dotfiles/config/bat/config" "--style=plain"
+  # link puts a link back that is gone.
+  rm "$FAKE_HOME/.config/bat"
+  run --separate-stderr dotyard link bat
+  assert_exit_code 0
+  assert_same_text "$FAKE_HOME/dotfiles/config/bat" "$(readlink "$FAKE_HOME/.config/bat")"
+  run --separate-stderr dotyard status
+  assert_exit_code 0
+  assert_contains "$output" "bat"
+  assert_remembered_repo "~/dotfiles"
+}
+
+@test "setup works in a repo that init made" {
+  skip_without_terminal_support
+  dotyard init
+  run dotyard_with_answer "" setup
+  assert_exit_code 0
+  assert_contains "$output" "dotyard add <tool>"
+  mkdir "$FAKE_HOME/.config/bat"
+  dotyard add bat
+  # An Enter for every question.
+  run dotyard_with_answer $'\n\n\n\n' setup
+  assert_exit_code 0
+  assert_contains "$output" "bat"
+}
+
 @test "init still makes the repo when git has no name to commit with" {
   printf '[user]\n  useConfigOnly = true\n' >"$FAKE_HOME/.gitconfig"
   run --separate-stderr dotyard init
@@ -294,7 +329,7 @@ assert_remembered_repo() {
     assert_contains "$output" "dotyard init <git address or owner/repo>"
   done
   assert_nothing_at "$FAKE_HOME/dotfiles"
-  assert_nothing_at "$FAKE_HOME/.config/dotyard"
+  assert_nothing_at "$DOTYARD_CONFIG_FILE"
 }
 
 @test "without a dotfiles repo, commands that need one say to run init" {

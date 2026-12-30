@@ -218,7 +218,7 @@ import_old_settings() {
   if [[ -z $old_config_file ]]; then
     return 0
   fi
-  if [[ -f $DOTYARD_TOOLS ]] && ! command -v yq >/dev/null 2>&1; then
+  if [[ -d $DOTYARD_TOOLS ]] && ! command -v yq >/dev/null 2>&1; then
     what_is_needed="yq, which isn't installed; run: dotyard doctor"
   fi
   log error "your older settings in $(shorten_home_path "$old_config_file") have to go into dotyard.conf first, and that needs $what_is_needed"

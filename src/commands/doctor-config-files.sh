@@ -1,6 +1,6 @@
-# Doctor's checks for manifest.yml and dotyard.conf.
+# Doctor's checks for the manifests and dotyard.conf.
 
-# true once check_manifest has read manifest.yml without problems.
+# true once check_manifest has read the tools without problems.
 MANIFEST_IS_VALID=false
 
 # Prints what is wrong with the YAML of a file. Nothing when it can be read.
@@ -12,9 +12,10 @@ print_yaml_error() {
   yq eval '.' "$1" 2>&1 >/dev/null
 }
 
-# Checks that manifest.yml is there and can be read.
+# Checks that the dotfiles repo and dotyard's own manifests are there and can be
+# read. check_machine_config checks dotyard.conf.
 check_manifest() {
-  local yaml_error
+  local mistake
   if ! dotfiles_repo_is_there; then
     # report_config_mistakes has shown it when the repo setting is wrong. With
     # another mistake, that can be in the line that says where the repo is.
@@ -23,31 +24,33 @@ check_manifest() {
     fi
     return 0
   fi
-  if [[ ! -f $DOTYARD_TOOLS ]]; then
-    report_failed_check "manifest.yml: not found at $DOTYARD_TOOLS"
-    return 0
-  fi
   if [[ $YQ_OK != true ]]; then
-    report_failed_check "manifest.yml: can't check it without mikefarah/yq"
+    report_failed_check "tools: can't check them without mikefarah/yq"
     return 0
   fi
-  if ! yaml_error="$(print_yaml_error "$DOTYARD_TOOLS")"; then
-    report_failed_check "manifest.yml: invalid YAML: $yaml_error"
+  if ! print_shipped_files_folder >/dev/null 2>&1; then
+    report_failed_check "manifests: dotyard's own manifests/ folder isn't there; install dotyard again (see the README)"
     return 0
   fi
   load_manifest
   if [[ $MANIFEST_LOADED != true ]]; then
-    report_failed_check "manifest.yml: yq can't read its tools: (is it a map of tools?)"
+    while IFS= read -r mistake; do
+      if [[ -n $mistake ]]; then
+        report_failed_check "$mistake"
+      fi
+    done <<<"$SHIPPED_MANIFEST_MISTAKES"
+    report_failed_check "manifests: dotyard's own manifests have mistakes in them; install dotyard again (see the README)"
     return 0
   fi
   MANIFEST_IS_VALID=true
-  report_passed_check "manifest.yml: valid YAML, $(grep -c . <<<"$MANIFEST_TOOL_NAMES") tools ($DOTYARD_TOOLS)"
+  report_passed_check "tools: $(list_manifest_tools | grep -c .) found ($DOTYARD_REPO)"
   if [[ -f $DOTYARD_REPO/config/dotfiles/config.yaml ]]; then
-    log warn "config/dotfiles/config.yaml is the old layout; manifest.yml replaced it (#51). Delete it once dotyard.conf is written"
+    log warn "config/dotfiles/config.yaml is the old layout. Delete it once dotyard.conf is written"
   fi
 }
 
-# Checks that dotyard.conf is there, and that its tools exist. load_settings has made the file by now, except in a dry run.
+# Checks that dotyard.conf is there. load_settings has made the file by now, except
+# in a dry run.
 check_machine_config() {
   local shown_config
   if [[ $MANIFEST_IS_VALID != true ]]; then
@@ -62,8 +65,6 @@ check_machine_config() {
     fi
     return 0
   fi
-  # When yq was missing at the start, this couldn't be checked then.
-  report_unknown_tools_in_config
   # report_config_mistakes has shown them.
   if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
     return 0
@@ -98,13 +99,6 @@ report_config_mistakes() {
   done <<<"$MACHINE_CONFIG_MISTAKES"$'\n'"$(print_repo_setting_mistake)"
 }
 
-# Prints the lines of dotyard.conf without a mistake, as read_conf_file does.
-print_good_config_lines() {
-  if [[ -f $DOTYARD_CONFIG ]]; then
-    read_conf_file "$DOTYARD_CONFIG" settings 2>/dev/null || true
-  fi
-}
-
 # Prints what is wrong with the folder in the repo setting, in the form of
 # print_config_mistakes. Nothing when it is a dotfiles repo or isn't set.
 print_repo_setting_mistake() {
@@ -118,20 +112,13 @@ print_repo_setting_mistake() {
       print_config_line_mistake "$line_number" \
         "$(print_repo_folder_problem "$FULL_PATH"); correct it with: dotyard init --path <folder>"
     fi
-  done < <(print_good_config_lines)
+  done <<<"$MACHINE_CONFIG_LINES"
 }
 
-# true once report_unknown_tools_in_config has looked at the tools.
-TOOLS_IN_CONFIG_CHECKED=false
-
-# Shows every tool in dotyard.conf that dotyard doesn't know as a failed check, once
-# in a run. Does nothing while the list of all tools can't be read.
-report_unknown_tools_in_config() {
+# Shows every name in dotyard.conf that no tool can have as a failed check. Any
+# other name is fine: without a manifest, a tool gets the package with its name.
+report_wrong_tool_names_in_config() {
   local line_number tool section key
-  if [[ $TOOLS_IN_CONFIG_CHECKED == true || $MANIFEST_LOADED != true ]]; then
-    return 0
-  fi
-  TOOLS_IN_CONFIG_CHECKED=true
   while IFS="$CONF_SEPARATOR" read -r line_number tool section _ key _; do
     if is_name_list "$section"; then
       tool="$key"
@@ -140,11 +127,11 @@ report_unknown_tools_in_config() {
       # the tool too, and once is enough.
       continue
     fi
-    if [[ -n $tool ]] && ! tool_exists "$tool"; then
+    if [[ -n $tool ]] && ! name_can_be_a_tool "$tool"; then
       report_failed_check "$(print_config_line_mistake "$line_number" \
-        "dotyard doesn't know the tool $tool (dotyard list tools shows the ones it knows)")"
+        "no tool can have the name $tool (use letters, numbers, ., _ and -, and not one of: $FOLDERS_THAT_ARE_NOT_TOOLS)")"
     fi
-  done < <(print_good_config_lines)
+  done <<<"$MACHINE_CONFIG_LINES"
 }
 
 # Warns about tools in dotyard.conf that aren't used on this platform.

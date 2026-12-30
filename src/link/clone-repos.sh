@@ -1,4 +1,4 @@
-# Clones the git repos a tool lists under clone:, and removes them on unlink.
+# Clones the git repos a tool has in its [[clone]] section, and removes them on unlink.
 
 # Says whether git ignores a path in the dotfiles repo.
 #   $1: the real path, without links in it
@@ -15,7 +15,7 @@ clone_repo() {
   local tool="$1" repo="$2" destination="$3" real_clone_path
   local clone_path="$HOME/$3" shown_clone="~/$3"
   if [[ -z $repo || -z $destination ]]; then
-    log error "$tool: a clone: entry needs both repo and dest"
+    log error "$tool: a line in [[clone]] needs both a repo and a destination"
     return 1
   fi
   if [[ -d $clone_path/.git ]]; then
@@ -67,6 +67,10 @@ remove_clone() {
   fi
   if is_inside_dotfiles_repo "$clone_path" && ! git_ignores_path "$(resolve_symlinks "$clone_path")"; then
     log warn "$tool: $shown_clone is inside the repo and not gitignored; left it alone"
+    return 1
+  fi
+  if is_home_or_config_folder "$clone_path"; then
+    log error "$tool: $shown_clone is your home folder or ~/.config itself; never deleted"
     return 1
   fi
   run_cmd rm -rf "$clone_path"

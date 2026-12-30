@@ -51,7 +51,10 @@ skip_without_shell() {
   assert_exit_code 0
   assert_same_text "" "$stderr"
   assert_contains "$output" "0.0.0-dev"
-  assert_contains "$output" "$DOTFILES_REPO/config/dotfiles/manifest.yml"
+  assert_contains "$output" "  manifests:       $FAKE_MACHINE/program/manifests
+"
+  assert_contains "$output" "  tools:           $DOTFILES_REPO/config
+"
   assert_contains "$output" "~/.config/dotyard/dotyard.conf  (not there)"
   assert_contains "$output" "~/.local/state/dotyard/dotyard.log  (not there)"
   assert_contains "$output" "DOTYARD_REPO=$DOTFILES_REPO"
@@ -65,6 +68,21 @@ skip_without_shell() {
   run --separate-stderr dotyard info
   assert_exit_code 0
   assert_contains "$output" "not found"
+}
+
+@test "info works without config/, the manifests and dotyard.conf" {
+  local files_before
+  rm -r "$DOTFILES_REPO/config" "$FAKE_MACHINE/program/manifests"
+  files_before="$(find "$FAKE_HOME" "$DOTFILES_REPO")"
+  run --separate-stderr dotyard info
+  assert_exit_code 0
+  assert_same_text "" "$stderr"
+  assert_contains "$output" "  manifests:       not found"
+  assert_contains "$output" "  tools:           $DOTFILES_REPO/config  (not there)
+"
+  assert_contains "$output" "  settings:        ~/.config/dotyard/dotyard.conf  (not there)"
+  assert_same_text "$files_before" "$(find "$FAKE_HOME" "$DOTFILES_REPO")"
+  assert_file_text "$JOURNAL" ""
 }
 
 @test "info uses the settings, and doesn't make the log file they name" {
@@ -113,7 +131,7 @@ skip_without_shell() {
   assert_same_text "--force" "$(complete_words dotyard link --f)"
   assert_same_text "--required" "$(complete_words dotyard link --r)"
   assert_same_text "" "$(complete_words dotyard unlink --r)"
-  assert_same_text "git starship fd" "$(complete_words dotyard link "")"
+  assert_same_text "fd git starship" "$(complete_words dotyard link "")"
   assert_same_text "starship" "$(complete_words dotyard --dry-run link git s)"
   assert_same_text "bash zsh fish" "$(complete_words dotyard gen-completions "")"
   assert_same_text "" "$(complete_words dotyard wipe "")"
@@ -167,9 +185,9 @@ theme" "$output"
     press_tab dotyard link --
     press_tab dotyard ""'
   assert_exit_code 0
-  assert_contains "$output" "git
+  assert_contains "$output" "fd
+git
 starship
-fd
 bash
 zsh
 fish
