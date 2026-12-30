@@ -6,6 +6,10 @@
 
 load ../fake-machine
 
+# For list_commands. This file only defines functions.
+# shellcheck source=src/core/command-table.sh
+source "$PROJECT_FOLDER/src/core/command-table.sh"
+
 setup() {
   create_fake_machine
 }
@@ -72,12 +76,21 @@ skip_without_shell() {
   assert_nothing_at "$FAKE_HOME/my-logs"
 }
 
-@test "info hides the password in a URL" {
+@test "info warns once about a settings file that can't be read" {
+  mkdir -p "$FAKE_HOME/.config/dotyard"
+  echo "settings: [" >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard info
+  assert_exit_code 0
+  assert_same_text "[WARN] ~/.config/dotyard/config.yml can't be read; run: dotyard doctor" "$stderr"
+}
+
+@test "info doesn't show the URL of the repo, which can have a password in it" {
   EXTRA_ENVIRONMENT=(DOTYARD_REPO_URL=https://someone:very-secret@example.com/dotfiles.git)
   run --separate-stderr dotyard info
   assert_exit_code 0
-  assert_contains "$output" "https://***@example.com/dotfiles.git"
+  assert_contains "$output" "DOTYARD_REPO_URL  (set, not shown)"
   assert_not_contains "$output" "very-secret"
+  assert_not_contains "$output" "example.com"
 }
 
 @test "gen-completions refuses other shells" {
@@ -95,15 +108,14 @@ skip_without_shell() {
     run --separate-stderr dotyard gen-completions "$shell_name"
     assert_exit_code 0
     assert_same_text "" "$stderr"
-    for command_name in interactive link unlink add remove list status update \
-      doctor backup restore wipe info gen-completions; do
+    for command_name in $(list_commands); do
       assert_contains "$output" "$command_name"
     done
   done
   assert_same_text "$files_before" "$(find "$FAKE_HOME")"
 }
 
-@test "bash completes commands, flags, tools and folders" {
+@test "bash completes commands, flags and tools, and leaves folders to Bash" {
   eval "$(dotyard gen-completions bash)"
   assert_same_text "unlink update" "$(complete_words dotyard u)"
   assert_same_text "--force" "$(complete_words dotyard link --f)"
@@ -113,7 +125,11 @@ skip_without_shell() {
   assert_same_text "starship" "$(complete_words dotyard --dry-run link git s)"
   assert_same_text "bash zsh fish" "$(complete_words dotyard gen-completions "")"
   assert_same_text "" "$(complete_words dotyard wipe "")"
-  assert_same_text "$DOTFILES_REPO/config" "$(complete_words dotyard backup "$DOTFILES_REPO/c")"
+  mkdir "$FAKE_HOME/.config/my tool"
+  assert_same_text "my tool" "$(HOME="$FAKE_HOME" complete_words dotyard add "my")"
+  # With nothing to offer, dirnames makes Bash look for folders.
+  assert_same_text "" "$(complete_words dotyard backup "$DOTFILES_REPO/c")"
+  assert_same_text "complete -o dirnames -F _dotyard dotyard" "$(complete -p dotyard)"
 }
 
 @test "fish completes commands, flags and tools" {

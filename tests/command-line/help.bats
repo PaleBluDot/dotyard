@@ -4,26 +4,27 @@
 
 load ../fake-machine
 
+# For list_commands. This file only defines functions.
+# shellcheck source=src/core/command-table.sh
+source "$PROJECT_FOLDER/src/core/command-table.sh"
+
 setup() {
   create_fake_machine
 }
-
-readonly ALL_COMMANDS="link unlink add remove update wipe status doctor list interactive \
-  backup restore info gen-completions"
 
 @test "--help shows every command" {
   run --separate-stderr dotyard --help
   assert_exit_code 0
   assert_same_text "" "$stderr"
   local command_name
-  for command_name in $ALL_COMMANDS; do
+  for command_name in $(list_commands); do
     assert_contains "$output" "$command_name"
   done
 }
 
 @test "every command has its own help, on stdout" {
   local command_name
-  for command_name in $ALL_COMMANDS; do
+  for command_name in $(list_commands); do
     run --separate-stderr dotyard "$command_name" --help
     assert_exit_code 0
     assert_same_text "" "$stderr"
@@ -67,7 +68,7 @@ readonly ALL_COMMANDS="link unlink add remove update wipe status doctor list int
   local command_name flag offered_flags
   # Not "source <(...)": Bash 3.2 reads nothing from that.
   eval "$(dotyard gen-completions bash)"
-  for command_name in $ALL_COMMANDS; do
+  for command_name in $(list_commands); do
     run --separate-stderr dotyard "$command_name" --help
     offered_flags="$(_dotyard_list_choices "$command_name" --)"
     for flag in $offered_flags; do
@@ -108,6 +109,11 @@ readonly ALL_COMMANDS="link unlink add remove update wipe status doctor list int
   run --separate-stderr dotyard -V
   assert_exit_code 0
   assert_same_text "$long_form_output" "$output"
+  # Short flags combine. -v only adds messages on stderr.
+  run --separate-stderr dotyard -vV
+  assert_exit_code 0
+  assert_same_text "$long_form_output" "$output"
+  assert_same_text "$files_before" "$(find "$FAKE_HOME")"
 }
 
 @test "the dotyard file in a clone of the repo runs without a build" {

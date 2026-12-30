@@ -23,6 +23,8 @@ assert_refused() {
 @test "an unknown command is refused before anything is written" {
   assert_refused "unknown command: no-such-command" no-such-command
   assert_nothing_at "$DOTYARD_CONFIG_FILE"
+  # Not even a log.
+  assert_nothing_at "$FAKE_HOME/.local/state/dotyard"
 }
 
 @test "unknown flags are refused before anything is written" {
