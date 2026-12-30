@@ -114,6 +114,10 @@ The refactorer never runs without a report from the reviewer, and neither starts
 while the pull request is still being built. The owner types `/finish-pr` and a
 number to run steps 2 to 4.
 
+A list of ways in which dotyard broke never goes straight to the builder. The reviewer
+repeats and sorts them first, and the owner picks what is fixed. They start this with
+`/fix-breaks`.
+
 Reviews happen at two checkpoints:
 
 - **Every pull request into `dev`:** `code-reviewer`, and `security-reviewer` when the change

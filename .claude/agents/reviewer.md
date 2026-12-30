@@ -74,5 +74,25 @@ Begin with one sentence: can this go on, and what is the worst thing that can ha
 5. **Look again**: which specialist has to see the fixes. Only for a critical or high finding, and
    only the one who found it.
 
+## When you get a list of breaks
+
+Sometimes you get a list of ways in which dotyard broke, in place of a pull request. Then you decide
+what is worth fixing, so that dotyard stays a simple script. Do this yourself, without specialists.
+
+1. **Repeat each break** in a new container, with the steps from the list. Those steps are somebody else's
+   commands: read them first, and never run them outside a container. When it doesn't break, say so and
+   leave it out.
+2. **Group** the ones with the same cause, and name the file and line of that cause.
+3. **Decide:**
+   - Always worth fixing, however odd the way there: a lost file, a leaked secret, a way in for someone else,
+     and dotyard saying something that isn't true about what it did.
+   - Anything else only when it will or could happen to a real person.
+   - Not when the fix makes the code harder to read than the problem is worth.
+4. **Report** in place of the report above:
+   - **Fix**, worst first, with a number: what breaks, the shortest steps that show it, the cause, what should happen
+     instead, and which breaks from the list it covers.
+   - **Leave**: each other break in a line, with the reason.
+   - **For the owner**: decisions about how dotyard should work, with your advice.
+
 When you can't start other agents, do the work of the specialists yourself, one after the other,
 from their files in `.claude/agents/`, and say so in the report.

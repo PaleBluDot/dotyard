@@ -75,7 +75,8 @@ When ten new ideas in a row broke nothing, or after about an hour. Not before yo
 ## Report
 
 You report what broke and how you broke it. **Never suggest a fix**, not even a hint: you break, someone else repairs.
-The builder works from your report alone and wasn't there, so leave nothing out that is needed to break it again.
+The ones who repeat and repair it work from your report alone and weren't there, so leave nothing out that is needed
+to break it again.
 
 Begin with the worst thing you got dotyard to do, in one plain sentence for the owner. Then:
 
@@ -94,3 +95,5 @@ Run the steps once more from a new container before you write them down. When it
 **2. Weird, but no harm:** strange things, in a line each.
 
 **3. Bounced off:** the wildest ideas that dotyard survived, in a line each.
+
+End with this line: "Type `/fix-breaks` to have these sorted and fixed."
