@@ -26,7 +26,8 @@ find_command_name_mistake() {
 # a package manager, often with sudo. So it may not look like an option, a file or a
 # pattern, or mean anything else than "this package".
 # Argument 1: the package manager. Argument 2: the name, one word.
-# Sets: LINE_MISTAKE, empty when the name is fine.
+# Sets: LINE_MISTAKE when the name is wrong. It never clears it, so that a good name
+# can't hide the mistake of an earlier one: the caller has to start with it empty.
 find_package_name_mistake() {
   local manager="$1" package_name="$2" name_without_options="$2"
   # In a variable, because Bash versions disagree on quotes after =~.
@@ -37,7 +38,6 @@ find_package_name_mistake() {
   local npm_name_pattern='^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9][A-Za-z0-9._-]*(@[0-9][A-Za-z0-9._+-]*)?$'
   # npm reads a name that ends in .tgz, .tar or .tar.gz as a file.
   local npm_file_pattern='\.([Tt][Gg][Zz]|[Tt][Aa][Rr](\.[Gg][Zz])?)$'
-  LINE_MISTAKE=""
   # Only mise has options after a name: github:owner/repo[bin=name].
   if [[ $manager == mise && $package_name =~ $options_pattern ]]; then
     name_without_options="${BASH_REMATCH[1]}"

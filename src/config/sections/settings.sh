@@ -1,7 +1,15 @@
 # The [[settings]] section of dotyard.conf.
 #
-# To add a setting, add a line to CONF_SETTINGS, and a function check_setting_<name>
-# below. dotyard config, the completions and the messages use the same list.
+# To add a setting:
+#
+#   1. Add a line to CONF_SETTINGS, and a function check_setting_<name> below. dotyard
+#      config, the completions and the messages use the same list.
+#   2. Describe it in the help of config, in src/commands/help-texts.sh, in the text
+#      for a new dotyard.conf, in src/config/write-machine-config.sh, and in
+#      docs/manifest.md.
+#   3. Add a test with a wrong value to tests/command-line/read-conf-file.bats.
+#
+# print_setting, in machine-config.sh, gives the value to the code that uses it.
 
 # Every key that [[settings]] can have, in the order that dotyard config prints them.
 CONF_SETTINGS="repo"
@@ -24,7 +32,7 @@ check_line_of_section_settings() {
   fi
   # Only a name from the list becomes the name of a function.
   if list_has_word "$CONF_SETTINGS" "$LINE_KEY"; then
-    "check_setting_$LINE_KEY"
+    run_line_check "check_setting_$LINE_KEY" "$1"
   else
     set_unknown_key_mistake "$1" "$CONF_SETTINGS"
   fi

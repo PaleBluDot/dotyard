@@ -15,7 +15,13 @@
 #      the file to src/modules.list. The function gets the section in brackets, for
 #      messages, and reads LINE_KEY and LINE_VALUE. When the line is wrong, it sets
 #      LINE_MISTAKE, which is empty before.
-#   3. Describe the section in docs/manifest.md.
+#   3. Keep its values. Until then the lines are only checked, and nothing uses them.
+#      For a section of dotyard.conf, add a line to the case in load_machine_config,
+#      in machine-config.sh. For a section of a manifest, add one to the case in
+#      keep_manifest_line, in load-manifest.sh.
+#   4. Describe the section in docs/manifest.md.
+#   5. Add a test with a wrong value to tests/command-line/read-conf-file.bats, for
+#      each new check.
 #
 # To add a setting, see sections/settings.sh.
 #
@@ -190,11 +196,24 @@ find_line_mistake() {
   if [[ -z $section_label ]]; then
     LINE_MISTAKE="$LINE_KEY comes before the first [[section]]"
   elif [[ $LINE_KIND == value ]] || is_name_list "$SECTION_NAME"; then
-    "check_line_of_section_$SECTION_NAME" "$section_label"
+    run_line_check "check_line_of_section_$SECTION_NAME" "$section_label"
   elif [[ $LINE_KEY == *=* ]]; then
     LINE_MISTAKE="the = in \"$LINE_KEY\" needs a space on both sides, and a value after it"
   else
     LINE_MISTAKE="\"$LINE_KEY\" must be a [[section]], a \"key = value\" or a # comment"
+  fi
+}
+
+# Runs the function that checks a line. When that function is missing or fails, nobody
+# knows whether the line is right, so that counts as a mistake too.
+# Argument 1: the function. Argument 2: the section in brackets, which it gets.
+# Sets: LINE_MISTAKE when the line is wrong or couldn't be checked.
+run_line_check() {
+  local check_function="$1" section_label="$2"
+  if ! declare -F "$check_function" >/dev/null; then
+    LINE_MISTAKE="dotyard can't check this line, because its function $check_function is missing; that is a mistake in dotyard"
+  elif ! "$check_function" "$section_label" && [[ -z $LINE_MISTAKE ]]; then
+    LINE_MISTAKE="dotyard can't check this line, because its function $check_function failed; that is a mistake in dotyard"
   fi
 }
 

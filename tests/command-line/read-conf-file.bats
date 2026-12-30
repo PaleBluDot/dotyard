@@ -14,6 +14,7 @@ setup() {
 
 # Runs one function of the reader in the Bash to test, with the same strict
 # settings as dotyard. Arguments: the function, and its arguments.
+# READER_CHANGES can have code that runs first, such as a section without a check.
 run_reader() {
   # shellcheck disable=SC2016  # the other Bash fills these in
   "$TEST_BASH" -c '
@@ -21,6 +22,7 @@ run_reader() {
     for code_file in "$1"/read-conf-file.sh "$1"/sections/*.sh; do
       source "$code_file"
     done
+    eval "${READER_CHANGES:-}"
     shift
     "$@"
   ' reader "$PROJECT_FOLDER/src/config" "$@"
@@ -273,6 +275,42 @@ EOF
   ' reader "$PROJECT_FOLDER/src/config"
   assert_exit_code 0
   assert_same_text "" "$output"
+}
+
+@test "conf file: a section or a setting without a working check is a mistake" {
+  local cant_check="dotyard can't check this line, because its function"
+  export READER_CHANGES='
+    CONF_SETTINGS_SECTIONS+=" fonts repos"
+    CONF_SETTINGS+=" colour size"
+    check_line_of_section_repos() { return 1; }
+    check_setting_size() { return 1; }
+  '
+  printf '%s\n' '[[fonts]]' 'nerd = FiraCode' '[[repos]]' 'one = two' \
+    '[[settings]]' 'colour = red' 'size = 3' 'shell = zsh' >"$CONF_FILE"
+  assert_mistakes settings "2: $cant_check check_line_of_section_fonts is missing; that is a mistake in dotyard
+4: $cant_check check_line_of_section_repos failed; that is a mistake in dotyard
+6: $cant_check check_setting_colour is missing; that is a mistake in dotyard
+7: $cant_check check_setting_size failed; that is a mistake in dotyard"
+
+  # config set refuses such a value with this function.
+  run run_reader check_conf_value settings colour red
+  assert_exit_code 1
+  run run_reader check_conf_value settings shell zsh
+  assert_exit_code 0
+}
+
+@test "conf file: a good package name keeps the mistake of an earlier one" {
+  export READER_CHANGES='
+    check_two_package_names() {
+      LINE_MISTAKE=""
+      find_package_name_mistake apt "wrong-"
+      find_package_name_mistake apt good
+      echo "$LINE_MISTAKE"
+    }
+  '
+  run run_reader check_two_package_names
+  assert_exit_code 0
+  assert_same_text "a package name can't start or end with a dash: wrong-" "$output"
 }
 
 # ─── Changing a file ────────────────────────────────────────────────────
