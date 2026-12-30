@@ -19,8 +19,8 @@ PACKAGE_COMMAND=()
 AUR_HELPER=""
 
 # Says whether pacman's repos on this machine have a package or a group with
-# this name. A manifest can name a package that is in Omarchy's repo, and only in
-# the AUR on other Arch systems.
+# this name. A manifest can name a package that is only in Omarchy's repo, and
+# other Arch systems don't have that.
 #   $1: the package
 pacman_repos_have_package() {
   pacman -Si "$1" >/dev/null 2>&1 || pacman -Sg "$1" >/dev/null 2>&1
@@ -36,28 +36,6 @@ set_aur_helper() {
       return 0
     fi
   done
-}
-
-# Sets PACKAGE_COMMAND to install a package with pacman. A package that isn't in
-# its repos is installed from the AUR.
-#   $1: the package
-# Exit code: 1 when it needs yay or paru and neither can run.
-set_pacman_install_command() {
-  local package="$1"
-  PACKAGE_COMMAND=(pacman -S --needed --noconfirm "$package")
-  if pacman_repos_have_package "$package"; then
-    return 0
-  fi
-  set_aur_helper
-  if [[ -z $AUR_HELPER ]]; then
-    log error "can't install $package: it isn't in the pacman repos here, and there is no yay or paru to get it from the AUR"
-    return 1
-  fi
-  if "$AUR_HELPER" -Si "$package" >/dev/null 2>&1; then
-    log info "$package isn't in the pacman repos here; installing it from the AUR with $AUR_HELPER"
-    set_aur_install_command "$AUR_HELPER" "$package"
-  fi
-  # In neither: let pacman say that it doesn't exist.
 }
 
 # Sets PACKAGE_COMMAND to install a package with yay or paru.
@@ -78,7 +56,9 @@ set_aur_install_command() {
 set_install_command() {
   local manager="$1" package="$2"
   case "$manager" in
-    pacman) set_pacman_install_command "$package" ;;
+    # Only from pacman's own repos, never from the AUR: tool-package.sh decides
+    # whether a tool may come from there.
+    pacman) PACKAGE_COMMAND=(pacman -S --needed --noconfirm "$package") ;;
     yay | paru) set_aur_install_command "$manager" "$package" ;;
     apt) PACKAGE_COMMAND=("${APT_WITHOUT_WARNING[@]}" install -y "$package") ;;
     dnf) PACKAGE_COMMAND=(dnf install -y "$package") ;;

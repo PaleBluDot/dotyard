@@ -158,14 +158,8 @@ print_available_version() {
   local manager="$1" package="${2%% *}" answer
   case "$manager" in
     pacman)
-      if ! answer="$(pacman -Si "$package" 2>/dev/null)"; then
-        # Not in pacman's repos: look in the AUR, as installing would do.
-        set_aur_helper
-        if [[ -z $AUR_HELPER ]]; then
-          return 0
-        fi
-        answer="$("$AUR_HELPER" -Si "$package" 2>/dev/null)" || return 0
-      fi
+      # Only pacman's own repos: installing doesn't look in the AUR either.
+      answer="$(pacman -Si "$package" 2>/dev/null)" || return 0
       awk -F': ' '/^Version/ { print $2; exit }' <<<"$answer"
       ;;
     yay | paru)
