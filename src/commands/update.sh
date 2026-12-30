@@ -91,7 +91,7 @@ pull_dotfiles_repo() {
   commit_count="$(grep -c '' <<<"$new_commits")"
 
   if [[ $DRY_RUN == true ]]; then
-    log info "dry run: the installs and links below use manifest.yml as it is now; the pull may change it"
+    log info "dry run: the hooks below are the ones the repo has now; the pull may change it"
   fi
   if ! put_away_tools_archived_elsewhere; then
     log error "didn't pull, because the links above would be broken after it; correct them and run dotyard update again"
@@ -126,7 +126,7 @@ cmd_update() {
 
   require_manifest
   if [[ $NEW_COMMITS_PULLED == true && $DRY_RUN != true ]]; then
-    # The pull may have changed manifest.yml or the hooks.
+    # The pull may have changed the tools or the hooks.
     reload_manifest
   fi
   # The hooks see that the command is update. Some then look for a newer version

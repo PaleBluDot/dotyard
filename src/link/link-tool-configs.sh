@@ -1,6 +1,6 @@
 # Puts all configs of one tool in place, and clones the repos it needs.
 
-# Puts one config from manifest.yml in place: as a link, as a copy owned by
+# Puts one config of a tool in place: as a link, as a copy owned by
 # root, or filled in from 1Password.
 #   $1: the tool
 #   $2: the source, a path in config/
@@ -9,7 +9,7 @@
 create_link() {
   local tool="$1" source="$2" destination="$3"
   if [[ -z $source || -z $destination ]]; then
-    log error "$tool: a link in manifest.yml is missing its source or dest"
+    log error "$tool: a link is missing its source or its destination"
     return 1
   fi
   set_link_kind "$source" "$destination"

@@ -13,8 +13,8 @@ tool_is_archived() {
 }
 
 # Takes the archived tools out of MANIFEST_TOOL_NAMES, the list that every
-# command uses. A tool can still be in there because of manifest.yml, a hook or
-# dotyard.conf. Those stay as they are, for when the tool comes back.
+# command uses. A tool can still be in there because of a hook or dotyard.conf.
+# Those stay as they are, for when the tool comes back.
 leave_out_archived_tools() {
   local tool tools_in_use=""
   while IFS= read -r tool; do

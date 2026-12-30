@@ -18,7 +18,7 @@ core/show-version.sh
 core/file-paths.sh
 core/sudo-password.sh
 
-# manifest.yml and dotyard.conf.
+# The manifests and dotyard.conf.
 config/read-conf-file.sh
 config/load-settings.sh
 config/load-manifest.sh
@@ -26,6 +26,7 @@ config/find-hooks.sh
 config/archived-tools.sh
 config/manifest-questions.sh
 config/tool-manifest-fields.sh
+config/write-tool-sections.sh
 config/machine-config.sh
 config/write-machine-config.sh
 config/login-shell.sh
@@ -35,6 +36,7 @@ config/follow-installed-tools.sh
 config/choose-tools.sh
 
 # Installing and removing packages.
+packages/remember-package-manager.sh
 packages/package-versions.sh
 packages/package-manager.sh
 packages/tool-package.sh

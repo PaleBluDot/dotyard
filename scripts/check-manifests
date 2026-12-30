@@ -35,40 +35,20 @@ report_problem() {
   problem_count=$((problem_count + 1))
 }
 
-# Reports the line's value unless it starts in the home folder or is a full
-# path. "$HOME" is plain text in the manifests, so it is here too.
-check_destination() {
-  # shellcheck disable=SC2016,SC2088
-  case "$value" in
-    '$HOME/'?* | '~/'?* | /?*) ;;
-    *) report_problem "\"$value\" must start with ~/, \$HOME/ or /" "$line_number" ;;
-  esac
-}
-
 # ─── Manifests ───────────────────────────────────────────────────────────
 
 # The check_..._line functions below each check one line of a manifest that
-# belongs to their section. They read these variables, which check_manifest
+# belongs to their section. They only look for lines that repeat a default:
+# read_conf_file checks the values. They read these variables, which check_manifest
 # sets:
 #   tool_name                              from the file name
 #   line_number, platform, key, value      from read_conf_file
 # and count what check_only_defaults needs at the end.
 
-# [[tool]]: platforms, priority and command. read_conf_file checks gui itself.
+# [[tool]]: platforms and command.
 check_tool_line() {
-  local platform_name
-  local -a platform_names
   case "$key" in
-    platforms)
-      # One array item per word. "read" leaves a * as it is; without it, Bash
-      # would turn that into file names.
-      read -r -a platform_names <<<"$value"
-      for platform_name in "${platform_names[@]}"; do
-        list_has_word "$CONF_PLATFORMS" "$platform_name" || report_problem "unknown platform $platform_name" "$line_number"
-      done
-      listed_platforms="$value"
-      ;;
-    priority) [[ $value == high ]] || report_problem "priority: only high exists" "$line_number" ;;
+    platforms) listed_platforms="$value" ;;
     command)
       command_for_all=true
       check_command_name
@@ -78,61 +58,26 @@ check_tool_line() {
 
 # [[package]]: package manager = one or more names, or - for part of the OS.
 check_package_line() {
-  local package_name
-  local -a package_names
   package_manager_count=$((package_manager_count + 1))
   if [[ $value == "$tool_name" ]] && list_has_word "$SYSTEM_MANAGERS" "$key"; then
     default_package_count=$((default_package_count + 1))
   fi
-  if [[ $value == - ]]; then
-    return 0
-  fi
-  # One array item per word, as in check_tool_line.
-  read -r -a package_names <<<"$value"
-  for package_name in "${package_names[@]}"; do
-    if [[ $package_name == - ]]; then
-      report_problem "- can't be used together with package names" "$line_number"
-    elif [[ $package_name == aur/* ]]; then
-      report_problem "put AUR packages under yay, without aur/" "$line_number"
-    fi
-  done
 }
 
 # The value of a command line, in [[tool]] or [[command]].
 check_command_name() {
-  if [[ $value == *[[:space:]]* ]]; then
-    report_problem "\"$value\" isn't one command name" "$line_number"
-  elif [[ $value == "$tool_name" ]]; then
+  if [[ $value == "$tool_name" ]]; then
     report_problem "command: $value is the default" "$line_number"
   fi
 }
 
 # [[link]] and [[link.<platform>]]: path in the tool's folder = destination.
 check_link_line() {
-  local path_between_slashes
   link_count=$((link_count + 1))
-  check_destination
-  if [[ $key == folder ]]; then
-    # shellcheck disable=SC2016,SC2088
-    if [[ -z $platform && ($value == '$HOME/.config/'"$tool_name" || $value == '~/.config/'"$tool_name") ]]; then
-      default_link_count=$((default_link_count + 1))
-    fi
-    return 0
+  # shellcheck disable=SC2016,SC2088
+  if [[ $key == folder && -z $platform && ($value == '$HOME/.config/'"$tool_name" || $value == '~/.config/'"$tool_name") ]]; then
+    default_link_count=$((default_link_count + 1))
   fi
-  # A path with no "." or ".." in it, except one "../" at the start for
-  # another folder in config/.
-  path_between_slashes="/${key#../}/"
-  case "$path_between_slashes" in
-    *//* | */./* | */../*) report_problem "\"$key\" must be folder, a path in the tool's folder, or ../<folder>/<path>" "$line_number" ;;
-  esac
-}
-
-# [[clone]]: repo = destination.
-check_clone_line() {
-  if [[ ! $key =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && $key != *://?* ]]; then
-    report_problem "\"$key\" must be owner/repo or a full URL" "$line_number"
-  fi
-  check_destination
 }
 
 # Reports a manifest, or a field of it, that says only what the defaults
@@ -156,7 +101,7 @@ check_only_defaults() {
 }
 
 # Prints the mistakes read_conf_file finds in the manifest at checked_file,
-# such as an unknown section or key, and counts them.
+# such as an unknown section or a wrong value, and counts them.
 report_reading_mistakes() {
   local mistakes mistake
   # Only standard error is kept: that is where the mistakes are.
@@ -169,8 +114,8 @@ report_reading_mistakes() {
   done <<<"$mistakes"
 }
 
-# Checks the manifest at checked_file. When it has lines that can't be read,
-# only those are reported: its values are checked once they are corrected.
+# Checks the manifest at checked_file. When it has mistakes, only those are
+# reported: whether it repeats a default is checked once they are corrected.
 check_manifest() {
   local tool_name conf_lines line_number tool section platform key value
   local has_fields=false listed_platforms="" command_for_all=false command_per_manager=false
@@ -202,7 +147,6 @@ check_manifest() {
         check_command_name
         ;;
       link) check_link_line ;;
-      clone) check_clone_line ;;
     esac
   done <<<"$conf_lines"
 

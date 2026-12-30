@@ -57,9 +57,10 @@ list_unmanaged_config_folders() {
     if [[ $folder_name == *"$BACKUP_SUFFIX" ]] || tool_is_archived "$folder_name"; then
       continue
     fi
-    # The repo has it already, or add refuses its name, such as one with a space.
+    # The repo has it already, or add refuses its name, such as one with a space
+    # or theme, a folder that isn't a tool.
     if tool_exists "$folder_name" || is_line_in_list "$folder_name" "$folders_of_tools" ||
-      [[ -e $DOTYARD_REPO/config/$folder_name ]] || ! tool_name_is_valid "$folder_name"; then
+      [[ -e $DOTYARD_REPO/config/$folder_name ]] || ! name_can_be_a_tool "$folder_name"; then
       continue
     fi
     if ! folder_only_holds_caches "$folder_path"; then

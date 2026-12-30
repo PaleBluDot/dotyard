@@ -9,19 +9,21 @@ WIPE_PROBLEMS=""
 # Shows what wipe will do.
 #   $@: the tools used on this platform
 show_wipe_preview() {
-  local tool package required_tools="" packages_to_remove=""
+  local tool packages_of_tool required_tools="" packages_to_remove=""
   for tool in "$@"; do
-    package="$(print_tool_package "$tool")"
     if tool_is_required "$tool"; then
       required_tools="${required_tools:+$required_tools }$tool"
-    elif [[ -n $package ]] && tool_is_in_config "$tool" && tool_is_installed "$tool"; then
-      packages_to_remove="${packages_to_remove:+$packages_to_remove, }$tool ($package)"
+      continue
+    fi
+    packages_of_tool="$(join_packages_to_remove "$tool")"
+    if [[ -n $packages_of_tool ]]; then
+      packages_to_remove="${packages_to_remove:+$packages_to_remove, }$tool ($packages_of_tool)"
     fi
   done
   print_always ""
   print_always "Wipe: undo everything dotyard set up on this machine"
   print_always "  unlink:  all $# tools used on ${PLATFORM:-this platform} (links and system copies; backups go back)"
-  print_always "  remove:  packages of the tools in dotyard.conf: ${packages_to_remove:-none}"
+  print_always "  remove:  packages that dotyard installed: ${packages_to_remove:-none}"
   print_always "  keep:    required packages: ${required_tools:-none}"
   print_always "  remove:  dotyard's own link: ~/.local/bin/dotyard"
   print_always "  keep:    $(shorten_home_path "$DOTYARD_CONFIG"), everything in the repo, the log"
@@ -56,8 +58,8 @@ confirm_wipe() {
 wipe_one_tool() {
   local tool="$1"
   SOMETHING_CHANGED=false
-  # dotyard didn't install the packages of tools that aren't in dotyard.conf.
-  if tool_is_in_config "$tool" && ! tool_is_required "$tool" && ! remove_tool_package "$tool"; then
+  # Leaves the packages that dotyard didn't install.
+  if ! tool_is_required "$tool" && ! remove_tool_package "$tool"; then
     WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$tool (package)"
   fi
   if ! remove_tool_clones "$tool"; then

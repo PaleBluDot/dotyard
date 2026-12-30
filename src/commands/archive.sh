@@ -46,8 +46,8 @@ cmd_archive() {
 stop_at_wrong_tool_name() {
   local tool
   for tool in "$@"; do
-    if ! tool_name_is_valid "$tool" || [[ $tool == . || $tool == .. ]]; then
-      log error "$tool: invalid tool name (use letters, numbers, ., _ or -)"
+    if ! tool_name_is_valid "$tool"; then
+      log error "$tool: invalid tool name"
       exit 2
     fi
   done
