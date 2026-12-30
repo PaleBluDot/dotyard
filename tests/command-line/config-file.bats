@@ -75,13 +75,13 @@ EOF
 }
 
 @test "a tool installed or removed without dotyard goes on or off the list" {
-  dotyard doctor git
+  dotyard link git
   assert_same_text "git" "$(tools_in_config tools)"
   "$FAKE_MACHINE/commands/apt" -o none install -y starship
-  dotyard doctor git
+  dotyard link git
   assert_same_text "git starship" "$(tools_in_config tools)"
   "$FAKE_MACHINE/commands/apt" -o none remove -y starship
-  dotyard doctor git
+  dotyard link git
   assert_same_text "git" "$(tools_in_config tools)"
 }
 
@@ -321,7 +321,6 @@ git'
   run --separate-stderr dotyard doctor
   assert_exit_code 1
   assert_contains "$stderr" "a [[section]] needs two brackets"
-  # doctor may link the dotyard command, but the file stays as it is.
   assert_file_text "$DOTYARD_CONFIG_FILE" "$(cat "$FAKE_MACHINE/new-config")"
 }
 
@@ -354,7 +353,8 @@ write_config_file() {
   assert_contains "$stderr" "dotyard.conf:2: \"repo = ~/gone\": that folder isn't there"
   assert_contains "$stderr" "dotyard.conf:7: \"wrong/name\": no tool can have the name wrong/name"
   assert_contains "$stderr" "dotyard.conf:8: \"[[shell.package]]\": no tool can have the name shell"
-  assert_contains "$stderr" "doctor: 5 check(s) failed"
+  # Five in the file, and the dotyard command isn't there.
+  assert_contains "$stderr" "doctor: 6 problems; to repair 1 of 6, run: dotyard doctor fix"
 }
 
 @test "doctor has nothing to say about a good dotyard.conf" {

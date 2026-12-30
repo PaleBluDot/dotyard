@@ -9,8 +9,10 @@ combining them.
 |---|---|
 | `src/core/` | What every other file uses: settings, logging, paths, running commands. |
 | `src/config/` | The manifests and dotyard.conf, and the reader of `.conf` files. |
+| `src/config/sections/` | What each `[[section]]` of those files may contain. |
 | `src/packages/` | Installing and removing packages. |
 | `src/link/` | Linking configs, and setting up one tool. |
+| `src/passwords/` | Getting secrets from a password manager. `password-manager.sh` says how to add one. |
 | `src/setup/` | Setting up dotyard itself, git signing and SSH keys. |
 | `src/backup/` | Backing up and restoring files. |
 | `src/ui/` | What the user sees and answers. |
@@ -80,6 +82,30 @@ Tools, Maintenance and About dotyard.
 
 A new flag goes in `print_flag_table`, in the same file, and in
 `read_command_line`, in `src/core/command-line.sh`.
+
+## Add a section or a setting
+
+The steps are in the comments at the top of these files, next to the lists they change:
+
+- a `[[section]]` of dotyard.conf or a manifest: `src/config/read-conf-file.sh`
+- a setting in `[[settings]]`: `src/config/sections/settings.sh`
+
+A new section uses `key = value` lines. The names in a list such as `[[tools]]` are read
+as tools.
+
+## Add a check to doctor
+
+1. Write `check_<what>` in the `src/commands/doctor-...sh` file that fits. It only looks:
+   `dotyard doctor` promises to change nothing. Report each problem with
+   `report_failed_check`, and say in the message what the user has to do.
+2. When there is only one right answer, write `repair_<what>` next to it, and report the
+   problem with `report_repairable_problem` instead. That names the function, and
+   `dotyard doctor fix` runs it. Repair with the functions that `link` and `setup` use,
+   so that the same rules hold for backups. After the repairs all checks run again, so a
+   problem only counts as repaired when it is gone.
+3. Add the check to `DOCTOR_CHECKS`, and to `DOCTOR_CHECKS_FOR_ONE_TOOL` when it is about
+   one tool, in `src/commands/doctor.sh`.
+4. Add a test to `tests/command-line/doctor.bats`.
 
 ## Use the files that ship with dotyard
 

@@ -128,7 +128,7 @@ show_tool_links() {
     if [[ $LINK_IS_COPY == true ]]; then
       print_result "    copy:     $destination  (root-owned)"
     elif [[ $LINK_HAS_SECRETS == true ]]; then
-      print_result "    filled:   $shown_destination  (op inject)"
+      print_result "    filled:   $shown_destination  (from your password manager)"
     else
       print_result "    symlink:  $shown_destination"
     fi

@@ -1,81 +1,19 @@
 #!/usr/bin/env bash
 #
-# Downloads the two programs the tests need, bats and yq, into one folder.
+# Downloads bats, the program that runs the tests, into a folder.
 # Used by tests/Dockerfile, and by the macOS job in .github/workflows/ci.yml,
-# so every place runs the same versions. Needs git and curl.
+# so every place runs the same version. Needs git and curl.
 #
 #   tests/install-test-tools FOLDER
 #
-# Makes FOLDER/bats/bin/bats and FOLDER/yq/yq. Exit code 1 when a download
-# isn't exactly the version named here.
+# Makes FOLDER/bats/bin/bats. Exit code 1 when the download isn't exactly the version
+# named here.
 
 set -euo pipefail
 
 # To update bats: change the version, and the commit its tag points to.
 readonly BATS_VERSION="v1.14.0"
 readonly BATS_COMMIT="eb7f42f8d608ac693d7a4b67474f6714ea68cfc5"
-
-# To update yq: change the version, and the SHA-256 of each file below. They
-# are in the release's "checksums" file.
-readonly YQ_VERSION="v4.55.1"
-
-# Prints the SHA-256 that the yq download for one machine type must have.
-# Argument 1: the name of the download, such as yq_linux_amd64.
-# Exit code: 1 when there is no checksum for that name.
-expected_yq_checksum() {
-  case "$1" in
-    yq_linux_amd64) echo "6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9" ;;
-    yq_linux_arm64) echo "69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9" ;;
-    yq_darwin_amd64) echo "112156510d0b78a31ed1a6dc7277bf6c7e7b8914a5792e6df3864614e2947a4d" ;;
-    yq_darwin_arm64) echo "62907c8dd0e5b1679716271c7f9b1e21f09678f0a2d3b02cbad27d86b3189c13" ;;
-    *)
-      echo "install-test-tools: no yq checksum for $1" >&2
-      return 1
-      ;;
-  esac
-}
-
-# Prints the name of the yq download for this machine, such as yq_linux_amd64.
-# Arguments: none.
-yq_download_name() {
-  local system processor
-  system="$(uname -s | tr '[:upper:]' '[:lower:]')"
-  processor="$(uname -m)"
-  # uname and yq use different names for the same processors.
-  case "$processor" in
-    x86_64) processor="amd64" ;;
-    aarch64) processor="arm64" ;;
-  esac
-  echo "yq_${system}_${processor}"
-}
-
-# Prints the SHA-256 of a file.
-# Argument 1: the file.
-file_checksum() {
-  # Linux has sha256sum. Older macOS versions only have shasum.
-  if command -v sha256sum >/dev/null; then
-    sha256sum "$1" | cut -d' ' -f1
-  else
-    shasum -a 256 "$1" | cut -d' ' -f1
-  fi
-}
-
-# Downloads yq and checks it before it can be run.
-# Argument 1: the folder to put yq in.
-# Exit code: 1 when the checksum is wrong.
-install_yq() {
-  local yq_folder="$1" download_name expected_checksum
-  download_name="$(yq_download_name)"
-  expected_checksum="$(expected_yq_checksum "$download_name")"
-  mkdir -p "$yq_folder"
-  curl -fsSL -o "$yq_folder/yq" \
-    "https://github.com/mikefarah/yq/releases/download/$YQ_VERSION/$download_name"
-  if [[ $(file_checksum "$yq_folder/yq") != "$expected_checksum" ]]; then
-    echo "install-test-tools: yq has the wrong checksum" >&2
-    return 1
-  fi
-  chmod 755 "$yq_folder/yq"
-}
 
 # Downloads bats and installs it with its own install script.
 # Argument 1: the folder to install bats in.
@@ -100,5 +38,4 @@ if [[ $# -ne 1 ]]; then
   exit 2
 fi
 
-install_yq "$1/yq"
 install_bats "$1/bats"

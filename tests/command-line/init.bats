@@ -497,8 +497,7 @@ EOF
   assert_same_text "" "$stderr"
 }
 
-@test "init takes over older settings, also without yq" {
-  FAKE_PATH="${FAKE_PATH/"$TEST_TOOLS/yq:"/}"
+@test "init takes over older settings" {
   mkdir -p "$FAKE_HOME/.config/dotyard"
   printf 'required:\n  - git\n' >"$FAKE_HOME/.config/dotyard/config.yml"
   run --separate-stderr dotyard init "$DOTFILES_REPO"
