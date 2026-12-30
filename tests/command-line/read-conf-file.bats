@@ -223,8 +223,8 @@ EOF
 7: [[tools]] takes one tool name on each line, and nothing else
 8: bat is in [[tools]] twice; keep one of them
 9: a comment needs its own line, not one after a tool name
-10: unknown section [[link]] (use [[settings]], [[packages]], [[fonts]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
-11: unknown section [[.link]] (use [[settings]], [[packages]], [[fonts]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])'
+10: unknown section [[link]] (use [[settings]], [[packages]], [[fonts]], [[repos]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
+11: unknown section [[.link]] (use [[settings]], [[packages]], [[fonts]], [[repos]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])'
 }
 
 @test "conf file: only ~ and \$HOME at the start become the home folder" {
@@ -485,7 +485,7 @@ password_manager = something
 keep_password_session = yes
 EOF
   assert_mistakes settings '2: check_for_updates must be true or false
-3: unknown section [[hooks]] (use [[settings]], [[packages]], [[fonts]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
+3: unknown section [[hooks]] (use [[settings]], [[packages]], [[fonts]], [[repos]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
 6: gui must be true, or left out
 8: shell must be one of: zsh bash fish
 9: backup_suffix can have only letters, numbers, ., _ and -, such as .bak
