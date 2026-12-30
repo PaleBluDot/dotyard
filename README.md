@@ -95,10 +95,12 @@ dotyard list <what>      list aliases, functions or tools
 dotyard wipe             undo everything dotyard set up here
 dotyard backup <folder>  copy the files listed in your backup.yml to a folder
 dotyard restore <folder> put the files of a backup back
+dotyard info             show the version, the platform and where files are
+dotyard gen-completions  print the Tab completions for bash, zsh or fish
 ```
 
 `-d` shows what would happen, `-v` shows every step, and `--force` skips the
-questions and the backups. `dotyard help <command>` has the details.
+questions and the backups. `dotyard <command> --help` has the details.
 [docs/backup.md](docs/backup.md) is about backing up and restoring.
 
 ## Files

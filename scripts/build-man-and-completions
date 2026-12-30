@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+#
+# Writes dotyard's man page and its completions for bash, zsh and fish:
+#   FOLDER/man/dotyard.1
+#   FOLDER/completions/dotyard.bash
+#   FOLDER/completions/_dotyard        for zsh, which wants this name
+#   FOLDER/completions/dotyard.fish
+# They come from the command table and the help texts in src/, so there is no
+# text to keep up to date here. This script isn't part of what users get.
+#
+# Usage: scripts/build-man-and-completions --version X.Y.Z --output FOLDER
+#
+# It loads a few files from src/ and doesn't run dotyard itself, so it is safe
+# to run anywhere. The same commit and version always give the same files.
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# For VERSION_PATTERN and exit_with_error.
+# shellcheck source=scripts/lib/conventional-commits.sh
+source "$REPO_ROOT/scripts/lib/conventional-commits.sh"
+
+# These only define functions. Loading them does nothing else.
+# shellcheck source=src/core/command-table.sh
+source "$REPO_ROOT/src/core/command-table.sh"
+# shellcheck source=src/commands/help-texts.sh
+source "$REPO_ROOT/src/commands/help-texts.sh"
+# shellcheck source=src/commands/gen-completions.sh
+source "$REPO_ROOT/src/commands/gen-completions.sh"
+
+[[ $# -eq 4 && $1 == --version && $2 =~ $VERSION_PATTERN && $3 == --output && -n $4 ]] ||
+  exit_with_error "usage: scripts/build-man-and-completions --version X.Y.Z --output FOLDER"
+VERSION="$2"
+OUTPUT_FOLDER="$4"
+
+# Changes text from stdin so that a man page shows it exactly as it is. In a man
+# page a backslash starts a command, a dot or ' at the start of a line does too,
+# and some characters are replaced by typographic ones.
+escape_for_man_page() {
+  sed -e 's/\\/\\e/g' -e 's/-/\\-/g' -e "s/'/\\\\(aq/g" \
+    -e 's/`/\\(ga/g' -e 's/\^/\\(ha/g' -e 's/~/\\(ti/g' -e 's/^\./\\\&./'
+}
+
+# Prints a line of an explained list: a term, and its meaning below it.
+#   $1: the term
+#   $2: the meaning
+print_man_list_item() {
+  printf '.TP\n.B %s\n%s\n' "$(escape_for_man_page <<<"$1")" "$(escape_for_man_page <<<"$2")"
+}
+
+# Prints the title of the page and what dotyard is.
+print_man_introduction() {
+  # There is no date, because then every build would be different.
+  printf '.TH DOTYARD 1 "" "dotyard %s" "User Commands"\n' "$VERSION"
+  cat <<'EOF'
+.SH NAME
+dotyard \- install, link and manage the tools in your dotfiles repo
+.SH SYNOPSIS
+.B dotyard
+.RI [ command ]
+.RI [ arguments ]
+.RI [ flags ]
+.SH DESCRIPTION
+dotyard installs tools with the package manager of your system and links their
+configs from your dotfiles repo. Without a command it starts the interactive
+setup.
+EOF
+}
+
+# Prints the list of commands, grouped like dotyard --help does.
+print_man_commands() {
+  local group name arguments choices flags summary shown_group=""
+  echo ".SH COMMANDS"
+  while IFS='|' read -r group name arguments choices flags summary; do
+    if [[ $group != "$shown_group" ]]; then
+      printf '.SS %s\n' "$group"
+      shown_group="$group"
+    fi
+    print_man_list_item "$name${arguments:+ $arguments}" "$summary"
+  done < <(print_command_table)
+}
+
+# Prints the list of flags.
+print_man_flags() {
+  local short_flag long_flag summary
+  echo ".SH FLAGS"
+  echo "Flags can be anywhere on the line. Short ones combine."
+  while IFS='|' read -r short_flag long_flag summary; do
+    print_man_list_item "${short_flag:+$short_flag, }$long_flag" "$summary"
+  done < <(print_flag_table)
+}
+
+# Prints the help text of every command, with its lines as they are.
+print_man_command_details() {
+  local command_name
+  echo ".SH COMMAND DETAILS"
+  while IFS= read -r command_name; do
+    printf '.SS %s\n.nf\n' "$(escape_for_man_page <<<"$command_name")"
+    "show_help_for_${command_name//-/_}" | escape_for_man_page
+    echo ".fi"
+  done < <(list_commands)
+}
+
+# Prints the environment variables, files and exit codes.
+print_man_reference() {
+  local name summary
+  echo ".SH ENVIRONMENT"
+  while IFS='|' read -r name summary; do
+    print_man_list_item "$name" "$summary"
+  done < <(print_environment_table)
+  echo ".SH FILES"
+  print_man_list_item "~/.config/dotyard/" "The settings of this machine."
+  print_man_list_item "~/.local/state/dotyard/" "The log and the state."
+  echo '.PP'
+  echo '.B dotyard info'
+  echo 'shows where every file is on your machine.'
+  echo ".SH EXIT STATUS"
+  print_man_list_item "0" "Everything worked."
+  print_man_list_item "1" "Something failed."
+  print_man_list_item "2" "The command line was wrong."
+}
+
+# Prints the whole man page.
+print_man_page() {
+  print_man_introduction
+  print_man_commands
+  print_man_flags
+  print_man_command_details
+  print_man_reference
+}
+
+mkdir -p "$OUTPUT_FOLDER/man" "$OUTPUT_FOLDER/completions"
+print_man_page >"$OUTPUT_FOLDER/man/dotyard.1"
+print_bash_completions >"$OUTPUT_FOLDER/completions/dotyard.bash"
+print_zsh_completions >"$OUTPUT_FOLDER/completions/_dotyard"
+print_fish_completions >"$OUTPUT_FOLDER/completions/dotyard.fish"
