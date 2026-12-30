@@ -9,8 +9,8 @@ setup() {
   create_fake_machine
   # A machine that has no dotfiles repo yet.
   EXTRA_ENVIRONMENT=(DOTYARD_REPO=)
-  git config --file "$FAKE_HOME/.gitconfig" user.name Tester
-  git config --file "$FAKE_HOME/.gitconfig" user.email tester@example.com
+  # git needs a name for the first commit of a new repo.
+  printf '[user]\n  name = Tester\n  email = tester@example.com\n' >"$FAKE_HOME/.gitconfig"
 }
 
 # Checks the place of the repo that dotyard remembers.
@@ -54,7 +54,10 @@ assert_remembered_repo() {
 
 @test "init starts the setup screen when there is a terminal" {
   skip_without_terminal_support
-  run dotyard_with_answer "" init "$DOTFILES_REPO"
+  # The repo has its own, and setup would ask about replacing this one.
+  rm "$FAKE_HOME/.gitconfig"
+  # An Enter for every question.
+  run dotyard_with_answer $'\n\n\n\n' init "$DOTFILES_REPO"
   assert_exit_code 0
   assert_contains "$output" "starship"
   assert_remembered_repo "~/dotfiles"
@@ -72,8 +75,7 @@ assert_remembered_repo() {
 }
 
 @test "init still makes the repo when git has no name to commit with" {
-  rm "$FAKE_HOME/.gitconfig"
-  git config --file "$FAKE_HOME/.gitconfig" user.useConfigOnly true
+  printf '[user]\n  useConfigOnly = true\n' >"$FAKE_HOME/.gitconfig"
   run --separate-stderr dotyard init
   assert_exit_code 0
   assert_contains "$stderr" "first commit"

@@ -2,7 +2,7 @@
 #
 # find_dotfiles_repo sets DOTYARD_REPO (the dotfiles repo), DOTYARD_FOLDER
 # (dotyard's own folder), RUNNING_FROM_FILE (false when piped into bash), and
-# the paths of the manifest, the hooks and the settings file.
+# the paths of the manifest, the hooks and dotyard.conf.
 #
 # dotyard only uses a repo that the user named or put in the default folder. It
 # never clones one by itself.

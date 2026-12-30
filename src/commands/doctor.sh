@@ -43,6 +43,7 @@ run_checks_for_one_tool() {
       exit 2
     fi
     load_settings
+    report_config_mistakes
     match_config_to_installed_tools
     # Only a tool with clones needs git.
     if [[ -n $(list_tool_clones "$tool") ]]; then

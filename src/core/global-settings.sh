@@ -44,14 +44,14 @@ DRY_RUN=false         # -d, --dry-run: only show what would happen
 FORCE=false           # --force: no questions, no backups
 VERBOSE=false         # -v, --verbose: show every step
 NO_COLOR_FLAG=false   # --no-color: the banner without colour
-REQUIRED_FLAG=false   # --required: link adds the tools to required: in config.yml
+REQUIRED_FLAG=false   # --required: link adds the tools to [[required]] in dotyard.conf
 HELP_FLAG=false       # -h, --help: explain the command instead of running it
 VERSION_FLAG=false    # -V, --version: print the version instead of running it
 PATH_FLAG=""          # --path: the folder for the repo, for init
 CHECK_ONLY=false      # --check: self-update only says whether there is a newer dotyard
 WANTED_VERSION=""     # --version X.Y.Z after self-update: the version to install
 
-# true on the interactive screens: info and success messages and the output of
+# true on the setup and unlink screens: info and success messages and the output of
 # commands then go to the log only.
 QUIET=false
 

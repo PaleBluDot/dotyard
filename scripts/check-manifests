@@ -15,7 +15,7 @@ set -euo pipefail
 
 # The reader of .conf files. It also knows every section, key, package manager
 # and platform, and has list_has_word.
-source "$(dirname "${BASH_SOURCE[0]}")/lib/read-conf-file.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../src/config/read-conf-file.sh"
 
 # The package managers that install a tool by its own name without a manifest.
 SYSTEM_MANAGERS="pacman apt dnf brew winget"
@@ -59,7 +59,7 @@ check_destination() {
 #   line_number, platform, key, value      from read_conf_file
 # and count what check_only_defaults needs at the end.
 
-# [[tool]]: platforms, priority, gui and command.
+# [[tool]]: platforms, priority and command. read_conf_file checks gui itself.
 check_tool_line() {
   local platform_name
   local -a platform_names
@@ -74,7 +74,6 @@ check_tool_line() {
       listed_platforms="$value"
       ;;
     priority) [[ $value == high ]] || report_problem "priority: only high exists" "$line_number" ;;
-    gui) [[ $value == true ]] || report_problem "gui: must be true, or left out" "$line_number" ;;
     command)
       command_for_all=true
       check_command_name

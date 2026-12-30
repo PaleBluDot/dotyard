@@ -1,14 +1,14 @@
-# Keeps config.yml matching what is really installed.
+# Keeps dotyard.conf matching what is really installed.
 #
-# A tool installed or removed outside dotyard is added to config.yml or taken
+# A tool installed or removed outside dotyard is added to dotyard.conf or taken
 # off it. A file with the tools that were installed at the end of the last run
 # shows what changed since then. Without it, a tool that the user added to
-# config.yml by hand would look like one that was removed.
+# dotyard.conf by hand would look like one that was removed.
 
 # The tools that were installed at the end of the last run, one per line.
 INSTALLED_TOOLS_FILE="$LOG_DIR/installed"
 
-# true once config.yml was compared with what is installed. Without that, the
+# true once dotyard.conf was compared with what is installed. Without that, the
 # file above isn't written: this run may not even have read the tools.
 INSTALLED_TOOLS_KNOWN=false
 
@@ -22,7 +22,7 @@ list_installed_tools() {
   done < <(list_manifest_tools)
 }
 
-# Prints the tools in config.yml that were removed outside dotyard, one per
+# Prints the tools in dotyard.conf that were removed outside dotyard, one per
 # line. Names that aren't tools of this machine are left alone.
 #   $1: the tools installed now, one per line
 list_tools_removed_outside_dotyard() {
@@ -57,13 +57,18 @@ print_lines_not_in_list() {
   done <<<"$1"
 }
 
-# Adds the tools that are installed to config.yml, and takes off the ones that
+# Adds the tools that are installed to dotyard.conf, and takes off the ones that
 # were removed. Does nothing when the config files weren't read.
 match_config_to_installed_tools() {
   if [[ $MACHINE_CONFIG_LOADED != true || -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
     return 0
   fi
   if [[ ! -f $DOTYARD_CONFIG && $DRY_RUN != true ]]; then
+    return 0
+  fi
+  # Only doctor gets here with mistakes in the file. A list with a mistake in it
+  # says too little to compare, and couldn't be written either.
+  if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
     return 0
   fi
   INSTALLED_TOOLS_KNOWN=true
@@ -82,18 +87,18 @@ match_config_to_installed_tools() {
     local shown_new_tools="${new_tools//$'\n'/ }" shown_removed_tools="${removed_tools//$'\n'/ }"
     if [[ $DRY_RUN == true ]]; then
       if [[ -n $new_tools ]]; then
-        log info "dry run, config.yml: would add (installed here): $shown_new_tools"
+        log info "dry run, dotyard.conf: would add (installed here): $shown_new_tools"
       fi
       if [[ -n $removed_tools ]]; then
-        log info "dry run, config.yml: would take off (not installed): $shown_removed_tools"
+        log info "dry run, dotyard.conf: would take off (not installed): $shown_removed_tools"
       fi
     else
       write_config_tool_lists "$required_tools" "$other_tools" || return 0
       if [[ -n $new_tools ]]; then
-        log info "config.yml: added (installed here): $shown_new_tools"
+        log info "dotyard.conf: added (installed here): $shown_new_tools"
       fi
       if [[ -n $removed_tools ]]; then
-        log info "config.yml: took off (not installed any more): $shown_removed_tools"
+        log info "dotyard.conf: took off (not installed any more): $shown_removed_tools"
       fi
     fi
     REQUIRED_TOOL_NAMES="$required_tools"

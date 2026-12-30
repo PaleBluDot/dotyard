@@ -23,8 +23,7 @@ A tool can be only a hook, with no manifest and no config folder.
 
 ### Turn off a general hook
 
-> The `dotyard` script doesn't read `dotyard.conf` yet. It still uses
-> `~/.config/dotyard/config.yml`.
+> The `dotyard` script doesn't use this section yet.
 
 In `~/.config/dotyard/dotyard.conf`:
 

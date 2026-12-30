@@ -5,8 +5,9 @@ dotyard ships one per tool, in `manifests/<tool>.conf`, and only for tools where
 the defaults are wrong. Your own settings and changes go in
 [`dotyard.conf`](#your-own-settings-dotyardconf), in the same format.
 
-> The `dotyard` script doesn't read these files yet. It still uses
-> `~/.config/dotyard/config.yml`. This page is the format it will follow.
+> The `dotyard` script doesn't read the manifests yet. In `dotyard.conf` it uses
+> `[[settings]]`, `[[required]]` and `[[tools]]`. The rest of this page is the format
+> it will follow.
 
 ## The defaults
 
@@ -227,9 +228,6 @@ espanso
 fd
 my-own-tool
 
-[[hooks]]
-bash = off
-
 [[espanso.link]]
 folder = ~/somewhere/else
 
@@ -248,10 +246,10 @@ Every section can be left out.
 | | `shell`: the login shell, `zsh`, `bash` or `fish` |
 | | `log_file`: where the log goes |
 | | `backup_suffix`: the ending of backups, normally `.bak` |
+| | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
 | | `repo`: the folder of your dotfiles repo. `dotyard init` fills it in |
 | `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
 | `[[tools]]` | One tool name on each line: the other tools used here |
-| `[[hooks]]` | Tool = `off`: [turns off dotyard's hook](hooks.md#turn-off-a-general-hook) for it |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
 
 Only `[[required]]` and `[[tools]]` take names without ` = `, and they take
@@ -276,17 +274,36 @@ A tool's name can have dots in it. dotyard takes the section off the end, and
 the rest is the name: `[[chromium-flags.conf.link.mac]]` is the `link.mac` section
 of `chromium-flags.conf`.
 
+### The first one
+
+When there is no `dotyard.conf`, the first command that changes something writes
+one. The tools and settings come from the first of these that is there:
+
+1. `~/.config/dotyard/config.yml`, from an older dotyard
+2. `~/.config/dotfiles/config.yml`, from the old dotfiles script. Its `log_file`
+   is left out
+3. `config/dotfiles/config.yaml` in your dotfiles repo, or in its git history
+
+That file is only read, and stays where it is. dotyard names the lines, settings
+and tools it couldn't use.
+
+### When there is a mistake in it
+
+dotyard shows the line and changes nothing until you correct it. `dotyard status`
+and `dotyard doctor` still work.
+
 ### What dotyard writes in it
 
 dotyard rewrites the names in `[[required]]` and `[[tools]]`, in alphabetical
 order. When you pick a login shell on the setup screen, it also changes
-`shell`. Every other line is yours and stays as it is. Comments directly under
+`shell`. `dotyard init` changes `repo`, and `dotyard config set` changes the
+setting you name. Every other line is yours and stays as it is. Comments directly under
 `[[required]]` or `[[tools]]` stay above the names. Other comments in those two
 sections end up below them.
 
 ## Read the files in a script
 
-`scripts/lib/read-conf-file.sh` reads both kinds of file. In `dotyard.conf` it can
+`src/config/read-conf-file.sh` reads both kinds of file. In `dotyard.conf` it can
 also change one value or one list of names without touching the other lines. It
 changes nothing in a file with a mistake in it. The comments in it explain how to
 use it.

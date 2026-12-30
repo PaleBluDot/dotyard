@@ -119,7 +119,7 @@ show_what_remove_would_do() {
   elif [[ -e $config_path ]]; then
     log warn "$tool: dry run, would leave the real config $shown_config alone"
   fi
-  log info "dry run, would remove $tool from config.yml and manifest.yml"
+  log info "dry run, would remove $tool from dotyard.conf and manifest.yml"
   log info "dry run, would remove config/$tool from the repo"
 }
 

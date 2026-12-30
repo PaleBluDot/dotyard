@@ -77,7 +77,7 @@ git
 
 @test "config set refuses unknown keys and wrong values, and names the right ones" {
   create_conf_file
-  assert_set_refused "theme shell log_file" colour red
+  assert_set_refused "repo theme shell" colour red
   assert_set_refused "zsh bash fish" shell tcsh
   assert_set_refused "true or false" check_for_updates maybe
   assert_set_refused "such as .bak" backup_suffix a/b

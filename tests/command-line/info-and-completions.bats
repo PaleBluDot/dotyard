@@ -52,7 +52,7 @@ skip_without_shell() {
   assert_same_text "" "$stderr"
   assert_contains "$output" "0.0.0-dev"
   assert_contains "$output" "$DOTFILES_REPO/config/dotfiles/manifest.yml"
-  assert_contains "$output" "~/.config/dotyard/config.yml  (not there)"
+  assert_contains "$output" "~/.config/dotyard/dotyard.conf  (not there)"
   assert_contains "$output" "~/.local/state/dotyard/dotyard.log  (not there)"
   assert_contains "$output" "DOTYARD_REPO=$DOTFILES_REPO"
   assert_contains "$output" "DOTYARD_THEME_NO_RELOAD  (not set)"
@@ -69,7 +69,7 @@ skip_without_shell() {
 
 @test "info uses the settings, and doesn't make the log file they name" {
   mkdir -p "$FAKE_HOME/.config/dotyard"
-  printf 'settings:\n  log_file: ~/my-logs/dotyard.log\n  backup_suffix: .old\n' >"$DOTYARD_CONFIG_FILE"
+  printf '[[settings]]\nlog_file = ~/my-logs/dotyard.log\nbackup_suffix = .old\n' >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard info
   assert_exit_code 0
   assert_contains "$output" "~/my-logs/dotyard.log  (not there)"
@@ -77,12 +77,12 @@ skip_without_shell() {
   assert_nothing_at "$FAKE_HOME/my-logs"
 }
 
-@test "info warns once about a settings file that can't be read" {
+@test "info warns once about a settings file with a mistake in it" {
   mkdir -p "$FAKE_HOME/.config/dotyard"
-  echo "settings: [" >"$DOTYARD_CONFIG_FILE"
+  echo "[[settings]" >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard info
   assert_exit_code 0
-  assert_same_text "[WARN] ~/.config/dotyard/config.yml can't be read; run: dotyard doctor" "$stderr"
+  assert_same_text "[WARN] dotyard.conf has mistakes in it, so this can be incomplete; run: dotyard doctor" "$stderr"
 }
 
 @test "gen-completions refuses other shells" {
@@ -172,6 +172,7 @@ fd
 bash
 zsh
 fish
+repo
 theme"
   assert_contains "$output" "--dry-run:"
   assert_contains "$output" "--required:link: also mark the tools as required"

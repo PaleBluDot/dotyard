@@ -1,15 +1,14 @@
-# Reads backup.yml, the user's list of what to back up.
+# Reads backup.conf, the user's list of what to back up.
 #
-# It is config/dotyard/backup.yml in the dotfiles repo:
+# It is config/dotyard/backup.conf in the dotfiles repo, in the format of the
+# other .conf files (see docs/backup.md):
 #
-#   tools:
-#     ssh:
-#       paths:
-#         - ~/.ssh
-#     postgres:
-#       machines: [server]          only on these machines. Without it: on all.
-#       commands:
-#         all.sql: pg_dumpall       the output is saved under this name
+#   [[ssh]]
+#   path = ~/.ssh
+#
+#   [[postgres]]
+#   machines = server laptop           only on these machines. Without it: on all.
+#   command.all.sql = pg_dumpall       the output is saved as all.sql
 #
 # read_backup_list turns it into the lists below. dotyard's own settings folder is
 # always added. Nothing is copied here.
@@ -17,8 +16,10 @@
 # What to copy, as full paths without links in the folders above them.
 PATHS_TO_BACK_UP=()
 
-# Which outputs to save, each as <tool>/<name>.
+# Which outputs to save, each as <tool>/<name>, and the commands that print them.
+# Number 3 in both lists is about the same command.
 COMMANDS_TO_BACK_UP=()
+COMMAND_LINES_TO_BACK_UP=()
 
 # What is on the list but isn't in the backup, one line each.
 MISSING_FROM_BACKUP=""
@@ -28,39 +29,99 @@ print_short_hostname() {
   uname -n | cut -d . -f 1
 }
 
-# Prints the path of the user's backup.yml.
+# Prints the path of the user's backup.conf.
 print_backup_list_path() {
-  echo "$DOTYARD_REPO/config/dotyard/backup.yml"
+  echo "$DOTYARD_REPO/config/dotyard/backup.conf"
 }
 
-# Asks backup.yml a question. Stops the run with exit code 1 when yq can't
-# answer it, because half a list would give half a backup.
-#   $1: the question, in yq's language. It can use strenv(BACKUP_TOOL),
-#       strenv(BACKUP_COMMAND) and strenv(BACKUP_HOSTNAME).
-#   $2: the tool (optional)
-#   $3: the name of one of its commands (optional)
-# Sets: BACKUP_LIST_ANSWER
-set_backup_list_answer() {
-  if ! BACKUP_LIST_ANSWER="$(
-    export BACKUP_TOOL="${2:-}" BACKUP_COMMAND="${3:-}"
-    BACKUP_HOSTNAME="$(print_short_hostname)"
-    export BACKUP_HOSTNAME
-    query_yaml "$1" "$(print_backup_list_path)"
-  )"; then
-    log error "can't read $(print_backup_list_path)${2:+ (tool $2)}; see docs/backup.md"
+# What backup.conf says, as lines of: tool, path, and of: tool, name, command. With
+# FIELD_SEPARATOR between the parts. Set by read_backup_list_file.
+LISTED_PATHS=""
+LISTED_COMMANDS=""
+
+# The tools that aren't for this machine, one per line. Set by
+# read_backup_list_file.
+TOOLS_FOR_OTHER_MACHINES=""
+
+# Reads backup.conf into the three variables above. Stops the run with exit code 1
+# when there is a mistake in it, after showing them all: half a list would give
+# half a backup.
+read_backup_list_file() {
+  local line line_number=0 tool="" seen_lines=$'\n' mistake mistake_count=0
+  while IFS= read -r line || [[ -n $line ]]; do
+    line_number=$((line_number + 1))
+    mistake=""
+    split_conf_line "$line"
+    case "$LINE_KIND" in
+      empty | comment) continue ;;
+      section)
+        tool="$LINE_SECTION"
+        if ! is_backup_name "$tool"; then
+          mistake="\"$tool\" can't be a file name; use letters, digits, dots, - and _"
+        elif is_line_in_list "[[$tool]]" "$seen_lines"; then
+          mistake="[[$tool]] is in the file twice"
+        fi
+        seen_lines+="[[$tool]]"$'\n'
+        ;;
+      value)
+        if [[ -z $tool ]]; then
+          mistake="$LINE_KEY comes before the first [[section]]"
+        elif [[ $LINE_KEY != path ]] && is_line_in_list "$tool $LINE_KEY" "$seen_lines"; then
+          mistake="$LINE_KEY is in [[$tool]] twice"
+        else
+          keep_backup_line "$tool"
+          mistake="$LINE_MISTAKE"
+        fi
+        seen_lines+="$tool $LINE_KEY"$'\n'
+        ;;
+      *) mistake="this must be a [[section]], a \"key = value\" or a # comment" ;;
+    esac
+    if [[ -n $mistake ]]; then
+      log error "backup.conf:$line_number: $mistake"
+      mistake_count=$((mistake_count + 1))
+    fi
+  done <"$(print_backup_list_path)"
+  if [[ $mistake_count -gt 0 ]]; then
+    log error "nothing was backed up; correct $(print_backup_list_path) first (see docs/backup.md)"
     exit 1
   fi
 }
 
-# Stops the run with exit code 1 when a name can't be used as a file name.
-#   $1: the name of a tool or a command in backup.yml
-check_backup_name() {
+# Keeps the "key = value" line that split_conf_line split last.
+#   $1: the tool it belongs to
+# Sets: LINE_MISTAKE, empty when the line is fine.
+keep_backup_line() {
+  local tool="$1" command_name
+  LINE_MISTAKE=""
+  case "$LINE_KEY" in
+    path) LISTED_PATHS+="$tool$FIELD_SEPARATOR$LINE_VALUE"$'\n' ;;
+    machines)
+      # A name with a comma behind it would never match, and the tool would be left
+      # out of the backup without a word. A tab is as good as a space.
+      if [[ $LINE_VALUE == *,* ]]; then
+        LINE_MISTAKE="machines has a comma in it; put spaces between the names"
+      elif ! list_has_word "${LINE_VALUE//$'\t'/ }" "$(print_short_hostname)"; then
+        TOOLS_FOR_OTHER_MACHINES+="$tool"$'\n'
+      fi
+      ;;
+    command.*)
+      command_name="${LINE_KEY#command.}"
+      if is_backup_name "$command_name"; then
+        LISTED_COMMANDS+="$tool$FIELD_SEPARATOR$command_name$FIELD_SEPARATOR$LINE_VALUE"$'\n'
+      else
+        LINE_MISTAKE="\"$command_name\" can't be a file name; use letters, digits, dots, - and _"
+      fi
+      ;;
+    *) LINE_MISTAKE="unknown key $LINE_KEY; use path, machines or command.<file name>" ;;
+  esac
+}
+
+# Says whether a name can be used as a file name in the backup.
+#   $1: the name of a tool or a command in backup.conf
+is_backup_name() {
   # In a variable, because Bash versions disagree on quotes after =~.
   local name_pattern='^[A-Za-z0-9][A-Za-z0-9._-]*$'
-  if [[ ! $1 =~ $name_pattern ]]; then
-    log error "backup.yml: \"$1\" can't be a file name; use letters, digits, dots, - and _"
-    exit 1
-  fi
+  [[ $1 =~ $name_pattern ]]
 }
 
 # Adds one line to MISSING_FROM_BACKUP and warns about it.
@@ -70,7 +131,7 @@ report_missing_from_backup() {
   log warn "not backed up: $1"
 }
 
-# Prints the full path for a path in backup.yml. Links in the folders above it
+# Prints the full path for a path in backup.conf. Links in the folders above it
 # are followed, so the backup has the place where the file really is. When the
 # path itself is a link, it stays a link.
 #   $1: the path, starting with /, ~/ or $HOME/
@@ -78,7 +139,7 @@ print_path_to_back_up() {
   local path="$1" parent_folder
   case "$path" in
     "~/"*) path="$HOME/${path:2}" ;;
-    # The text $HOME, as people write it in YAML, not its value.
+    # The text $HOME, as people write it in the file, not its value.
     "\$HOME/"*) path="$HOME/${path:6}" ;;
   esac
   path="${path%/}"
@@ -90,18 +151,18 @@ print_path_to_back_up() {
 # Adds one path to PATHS_TO_BACK_UP, and sets BACKUP_NEEDS_ROOT when it has
 # files of others. Stops the run with exit code 1 for a path that can't work.
 #   $1: the tool
-#   $2: the path, as in backup.yml
+#   $2: the path, as in backup.conf
 add_path_to_back_up() {
   local tool="$1" listed_path="$2" path nearest_path
   case "$listed_path" in
     "~/"?* | "\$HOME/"?* | /?*) ;;
     *)
-      log error "backup.yml: $tool: \"$listed_path\" has to start with ~/ or /"
+      log error "backup.conf: $tool: \"$listed_path\" has to start with ~/ or /"
       exit 1
       ;;
   esac
   if path_has_dot_folders "$listed_path"; then
-    log error "backup.yml: $tool: \"$listed_path\" can't have . or .. in it"
+    log error "backup.conf: $tool: \"$listed_path\" can't have . or .. in it"
     exit 1
   fi
   path="$(print_path_to_back_up "$listed_path")"
@@ -127,46 +188,37 @@ add_path_to_back_up() {
   PATHS_TO_BACK_UP+=("$path")
 }
 
-# Fills PATHS_TO_BACK_UP and COMMANDS_TO_BACK_UP for this machine. Stops the run
-# with exit code 1 when backup.yml is missing, wrong, or has nothing for it.
+# Fills the lists at the top of this file for this machine. Stops the run with
+# exit code 1 when backup.conf is missing, wrong, or has nothing for it.
 read_backup_list() {
-  local tool path command_name tools_here
+  local tool path command_name command_line
   require_dotfiles_repo
   if [[ ! -f $(print_backup_list_path) ]]; then
-    log error "there is no list of what to back up: config/dotyard/backup.yml in your dotfiles repo; see docs/backup.md"
+    log error "there is no list of what to back up: config/dotyard/backup.conf in your dotfiles repo; see docs/backup.md"
     exit 1
   fi
-  if ! command -v yq >/dev/null 2>&1; then
-    log error "yq is not installed; run: dotyard doctor"
+  if [[ ! -r $(print_backup_list_path) ]]; then
+    log error "can't read $(print_backup_list_path)"
     exit 1
   fi
+  read_backup_list_file
 
-  # A tool without machines: counts for the machine this runs on.
-  set_backup_list_answer '.tools // {} | to_entries | .[] |
-    select((.value.machines // [strenv(BACKUP_HOSTNAME)]) | any_c(. == strenv(BACKUP_HOSTNAME))) | .key'
-  tools_here="$BACKUP_LIST_ANSWER"
-
-  while IFS= read -r tool; do
-    # An empty answer still gives one empty line.
-    [[ -n $tool ]] || continue
-    check_backup_name "$tool"
-
-    set_backup_list_answer '.tools[strenv(BACKUP_TOOL)].paths // [] | .[]' "$tool"
-    while IFS= read -r path; do
-      [[ -n $path ]] || continue
+  # Only now is it known which tools are for this machine: a machines line can
+  # come after the paths. An empty list still gives one empty line.
+  while IFS="$FIELD_SEPARATOR" read -r tool path; do
+    if [[ -n $tool ]] && ! is_line_in_list "$tool" "$TOOLS_FOR_OTHER_MACHINES"; then
       add_path_to_back_up "$tool" "$path"
-    done <<<"$BACKUP_LIST_ANSWER"
-
-    set_backup_list_answer '.tools[strenv(BACKUP_TOOL)].commands // {} | keys | .[]' "$tool"
-    while IFS= read -r command_name; do
-      [[ -n $command_name ]] || continue
-      check_backup_name "$command_name"
+    fi
+  done <<<"$LISTED_PATHS"
+  while IFS="$FIELD_SEPARATOR" read -r tool command_name command_line; do
+    if [[ -n $tool ]] && ! is_line_in_list "$tool" "$TOOLS_FOR_OTHER_MACHINES"; then
       COMMANDS_TO_BACK_UP+=("$tool/$command_name")
-    done <<<"$BACKUP_LIST_ANSWER"
-  done <<<"$tools_here"
+      COMMAND_LINES_TO_BACK_UP+=("$command_line")
+    fi
+  done <<<"$LISTED_COMMANDS"
 
   if [[ ${#PATHS_TO_BACK_UP[@]} -eq 0 && ${#COMMANDS_TO_BACK_UP[@]} -eq 0 ]]; then
-    log error "backup.yml has nothing to back up on this machine ($(print_short_hostname))"
+    log error "backup.conf has nothing to back up on this machine ($(print_short_hostname))"
     exit 1
   fi
 

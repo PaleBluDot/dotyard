@@ -1,6 +1,6 @@
 # The backup command: dotyard backup <folder>.
 #
-# Copies what backup.yml in the dotfiles repo lists to a new folder, with
+# Copies what backup.conf in the dotfiles repo lists to a new folder, with
 # checksums and a guide for putting it back. restore.sh is the other half.
 
 # Shows what a backup would copy, for --dry-run. Changes nothing.
@@ -24,7 +24,7 @@ show_backup_plan() {
 # Exit code: 1 when nothing was backed up or the backup isn't complete, 2 for
 # wrong arguments.
 cmd_backup() {
-  local path command_name checksums result=0
+  local path index checksums result=0
   if [[ $# -ne 1 || -z $1 ]]; then
     log error "backup needs one folder, such as: dotyard backup /mnt/drive/laptop"
     exit 2
@@ -51,8 +51,8 @@ cmd_backup() {
   for path in ${PATHS_TO_BACK_UP[@]+"${PATHS_TO_BACK_UP[@]}"}; do
     copy_one_path "$path" || result=1
   done
-  for command_name in ${COMMANDS_TO_BACK_UP[@]+"${COMMANDS_TO_BACK_UP[@]}"}; do
-    save_command_output "$command_name" || result=1
+  for ((index = 0; index < ${#COMMANDS_TO_BACK_UP[@]}; index++)); do
+    save_command_output "${COMMANDS_TO_BACK_UP[index]}" "${COMMAND_LINES_TO_BACK_UP[index]}" || result=1
   done
 
   log info "writing the checksums"

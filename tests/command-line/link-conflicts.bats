@@ -10,7 +10,7 @@ setup() {
   create_fake_machine
 }
 
-@test "nothing in the way: links it and adds the tool to config.yml" {
+@test "nothing in the way: links it and adds the tool to dotyard.conf" {
   run --separate-stderr dotyard link git
   assert_exit_code 0
   assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
@@ -128,7 +128,7 @@ setup() {
   touch "$DOTFILES_REPO/config/theme/tools"
   dotyard link git
   assert_nothing_at "$current_theme_file"
-  sed -e 's/^  # theme:.*/  theme: test-theme/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
+  sed -e 's/^# theme = .*/theme = test-theme/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
   cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
   dotyard link git
   assert_file_text "$current_theme_file" "test-theme"

@@ -34,7 +34,7 @@ Tools|status|[tool]|tools||show what is installed and linked
 Maintenance|update||none|--dry-run --force --no-color|get the latest dotfiles and show what changed
 Maintenance|self-update||none|--dry-run --check|update dotyard itself
 Maintenance|doctor|[tool]|tools|--dry-run|check what dotyard needs, and fix what it can
-Maintenance|backup|<folder>|folders|--dry-run|copy the files listed in backup.yml to a folder
+Maintenance|backup|<folder>|folders|--dry-run|copy the files listed in backup.conf to a folder
 Maintenance|restore|<folder>|folders|--dry-run|put the files of a backup back
 Maintenance|wipe||none|--dry-run|undo everything dotyard set up on this machine
 About dotyard|info||none||show the version, the platform and where files are

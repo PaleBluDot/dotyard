@@ -4,7 +4,7 @@
 # call main on their last line.
 
 # When dotyard was started with sudo, starts it again as the user who did that.
-# Otherwise the clone, the links, config.yml and the log would belong to root.
+# Otherwise the clone, the links, dotyard.conf and the log would belong to root.
 # dotyard asks for sudo itself when it needs it.
 #   $@: the command line
 restart_without_sudo() {
@@ -71,14 +71,8 @@ command_only_prints() {
   esac
 }
 
-# Prints the command line for the log. A password in a web address is left out.
-#   $1: the command line
-print_command_line_to_log() {
-  sed -E 's#(https?://)[^/@ ]*@#\1***@#g' <<<"$1"
-}
-
 # Does what has to happen before a command: shows its title, reads the settings,
-# and makes config.yml match the tools that are installed.
+# and makes dotyard.conf match the tools that are installed.
 #   $1: the command
 prepare_command() {
   local command_name="$1"
@@ -112,7 +106,7 @@ prepare_command() {
     *) load_pacman_packages ;;
   esac
   case "$command_name" in
-    # status only reads: it shows config.yml as it is.
+    # status only reads: it shows dotyard.conf as it is.
     list | status | update | doctor | add | remove) ;;
     *) match_config_to_installed_tools ;;
   esac
@@ -125,8 +119,7 @@ main() {
   restart_without_sudo "$@"
   add_command_folder_to_path
   read_command_line "$@"
-  local original_command_line
-  original_command_line="$(print_command_line_to_log "$*")"
+  local original_command_line="$*"
   # From here on, $1 is the command and the rest are its arguments. The + form
   # is for Bash 3.2, where an empty list counts as a variable that isn't set.
   set -- ${COMMAND_ARGUMENTS[@]+"${COMMAND_ARGUMENTS[@]}"}

@@ -45,8 +45,8 @@ log_run_end() {
   if [[ $DOWNLOAD_FOLDER_IN_USE == true ]]; then
     remove_download_folder
   fi
-  # The next run compares config.yml with what is installed now. After wipe,
-  # the tools it removed are still in config.yml, for link to set up again.
+  # The next run compares dotyard.conf with what is installed now. After wipe,
+  # the tools it removed are still in dotyard.conf, for link to set up again.
   case "$COMMAND_NAME" in
     link | unlink | update | wipe | setup | add | remove) save_installed_tools ;;
   esac
