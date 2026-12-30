@@ -63,6 +63,32 @@ assert_remembered_repo() {
   assert_remembered_repo "~/dotfiles"
 }
 
+@test "init again skips the clone and starts the setup screen" {
+  skip_without_terminal_support
+  dotyard init "$DOTFILES_REPO"
+  # q = leave.
+  run dotyard_with_answer q init "$DOTFILES_REPO"
+  assert_exit_code 0
+  assert_contains "$output" "it is cloned already"
+  assert_contains "$output" "1) [ ] fd"
+  # Another repo never takes its place.
+  run --separate-stderr dotyard init someone/other-dots
+  assert_exit_code 1
+  assert_contains "$stderr" "nothing changed"
+}
+
+@test "leaving setup after init keeps the repo and says how to go on" {
+  skip_without_terminal_support
+  local how_to_go_on="Your dotfiles repo stays in ~/dotfiles. To go on later: dotyard setup"
+  run dotyard_with_ctrl_c "" "3) [ ] starship" init "$DOTFILES_REPO"
+  assert_exit_code 130
+  assert_contains "$output" "$how_to_go_on"
+  assert_remembered_repo "~/dotfiles"
+  run dotyard_with_answer q init "$DOTFILES_REPO"
+  assert_exit_code 0
+  assert_contains "$output" "$how_to_go_on"
+}
+
 @test "init without an address makes a new repo with one commit" {
   run --separate-stderr dotyard init
   assert_exit_code 0

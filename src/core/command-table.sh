@@ -22,8 +22,8 @@
 #   summary     what it does, in one line
 print_command_table() {
   cat <<'EOF'
-Getting started|init|[address]|none|--dry-run --path|clone your dotfiles repo, or start a new one
-Getting started|setup||none|--dry-run --force --no-color|choose tools, theme and shell (or just: dotyard)
+Getting started|init|[address]|none|--dry-run --path|get your dotfiles repo, then start setup
+Getting started|setup||none|--dry-run --force --no-color|choose your tools and login shell (or just: dotyard)
 Getting started|config|<action>|get set print path|--dry-run|show or change your settings
 Tools|link|[tool...]|tools|--dry-run --force --required|install tools and link their configs
 Tools|unlink|[tool...]|tools|--dry-run --force|remove tools and their links

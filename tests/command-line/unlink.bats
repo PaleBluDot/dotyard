@@ -93,6 +93,39 @@ install_fd_without_dotyard() {
   assert_same_text "" "$(tools_in_config required)"
 }
 
+@test "unlink without a tool asks once, and names the tools" {
+  skip_without_terminal_support
+  dotyard link fd starship
+  local files_before
+  files_before="$(describe_home_and_repo)"
+  # The list is fd, git and starship.
+  run dotyard_with_answer $'1 3\nn' unlink
+  assert_exit_code 0
+  assert_contains "$output" "Unlink and remove fd, starship? [y/N]"
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+
+  # git was there before dotyard.
+  run dotyard_with_answer $'1 2\nn' unlink
+  assert_contains "$output" "Unlink and remove fd. Unlink git (the package stays: dotyard didn't install it)? [y/N]"
+
+  run dotyard_with_answer $'1 3\ny' unlink
+  assert_exit_code 0
+  assert_same_text 1 "$(grep -c "\[y/N\]" <<<"$output")"
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+  assert_nothing_at "$FAKE_HOME/.config/starship.toml"
+  assert_same_text "git" "$(tools_in_config tools)"
+}
+
+@test "unlink from the list says when the package stays" {
+  skip_without_terminal_support
+  install_fd_without_dotyard
+  dotyard link fd
+  run dotyard_with_answer $'1\ny' unlink
+  assert_exit_code 0
+  assert_contains "$output" "fd: unlinked (the package stays: dotyard didn't install it)"
+  assert_file_text "$FAKE_MACHINE/installed-packages/fd-find" ""
+}
+
 # Puts a pretend rm on the fake machine that can't remove one path.
 # Argument 1: the full path.
 make_rm_fail_for() {

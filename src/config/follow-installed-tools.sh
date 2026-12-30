@@ -1,7 +1,8 @@
 # Keeps dotyard.conf matching what is really installed.
 #
 # A tool installed or removed outside dotyard is added to dotyard.conf or taken
-# off it. A tool with a hook is never added by itself. A file with the tools that
+# off it. A tool with a hook is never added by itself, and neither is one that the
+# user switched off, until the user picks it again. A file with the tools that
 # were installed at the end of the last run shows what changed since then. Without
 # it, a tool that the user added to dotyard.conf by hand would look like one that
 # was removed, so nothing is taken off then.
@@ -9,9 +10,19 @@
 # The tools that were installed at the end of the last run, one per line.
 INSTALLED_TOOLS_FILE="$LOG_DIR/installed"
 
+# The tools that the user switched off with setup or unlink, one per line. Their
+# program can still be installed, when dotyard didn't install it.
+SWITCHED_OFF_TOOLS_FILE="$LOG_DIR/switched-off"
+
 # true once dotyard.conf was compared with what is installed. Without that, the
 # file above isn't written: this run may not even have read the tools.
 INSTALLED_TOOLS_KNOWN=false
+
+# The tools that match_config_to_installed_tools found, one per line: the ones that
+# are installed, and the ones in dotyard.conf that were removed outside dotyard.
+# The setup screen uses them, so that it doesn't have to look again.
+INSTALLED_TOOL_NAMES=""
+REMOVED_TOOL_NAMES=""
 
 # Prints the tools used on this machine that are installed now, one per line.
 list_installed_tools() {
@@ -74,13 +85,39 @@ leave_out_tools_with_hooks() {
   done <<<"$1"
 }
 
-# Adds the installed tools without a hook to dotyard.conf, and takes off the tools
-# that were removed. Does nothing when the config files weren't read.
+# Prints the tools that the user switched off, one per line.
+list_switched_off_tools() {
+  if [[ -r $SWITCHED_OFF_TOOLS_FILE ]]; then
+    cat "$SWITCHED_OFF_TOOLS_FILE"
+  fi
+}
+
+# Remembers whether the user switched a tool off. Called when a tool goes off
+# dotyard.conf or in it. Not in a dry run.
+#   $1: the tool
+#   $2: true when it is switched off, false when the user picked it
+remember_switched_off_tool() {
+  local tool="$1" is_switched_off="$2" switched_off_tools
+  switched_off_tools="$(list_switched_off_tools)"
+  if is_line_in_list "$tool" "$switched_off_tools"; then
+    if [[ $is_switched_off != true ]]; then
+      write_tool_list_file "$SWITCHED_OFF_TOOLS_FILE" "$(print_list_without "$tool" "$switched_off_tools")"
+    fi
+  elif [[ $is_switched_off == true ]]; then
+    write_tool_list_file "$SWITCHED_OFF_TOOLS_FILE" "${switched_off_tools:+$switched_off_tools$'\n'}$tool"
+  fi
+}
+
+# Adds the installed tools without a hook to dotyard.conf, apart from the ones that
+# the user switched off, and takes off the tools that were removed. Does nothing when the config files weren't read. While the
+# setup screen waits for a yes, this counts for the run but isn't written.
+#   $1: the installed tools, one per line. Without it, this looks for them.
+# Sets: INSTALLED_TOOL_NAMES and REMOVED_TOOL_NAMES.
 match_config_to_installed_tools() {
   if [[ $MACHINE_CONFIG_LOADED != true || $MANIFEST_LOADED != true ]]; then
     return 0
   fi
-  if [[ ! -f $DOTYARD_CONFIG && $DRY_RUN != true ]]; then
+  if [[ ! -f $DOTYARD_CONFIG && $DRY_RUN != true && $SETUP_WAITS_FOR_YES != true ]]; then
     return 0
   fi
   # Only doctor gets here with mistakes in the file. A list with a mistake in it
@@ -88,17 +125,29 @@ match_config_to_installed_tools() {
   if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
     return 0
   fi
-  INSTALLED_TOOLS_KNOWN=true
 
   local installed_now removed_tools new_tools required_tools other_tools tool
-  installed_now="$(list_installed_tools)"
+  if [[ $# -gt 0 ]]; then
+    installed_now="$1"
+  else
+    installed_now="$(list_installed_tools)"
+  fi
   removed_tools="$(list_tools_removed_outside_dotyard "$installed_now")"
+  INSTALLED_TOOL_NAMES="$installed_now"
+  REMOVED_TOOL_NAMES="$removed_tools"
   # $(...) takes off the last newline, and the lists need it.
   required_tools="$(print_lines_not_in_list "$REQUIRED_TOOL_NAMES" "$removed_tools")"$'\n'
   other_tools="$(print_lines_not_in_list "$OTHER_TOOL_NAMES" "$removed_tools")"$'\n'
   new_tools="$(print_lines_not_in_list "$installed_now" "$required_tools$other_tools")"
+  new_tools="$(print_lines_not_in_list "$new_tools" "$(list_switched_off_tools)")"
   new_tools="$(leave_out_tools_with_hooks "$new_tools")"
   other_tools+="$new_tools"$'\n'
+  if [[ $SETUP_WAITS_FOR_YES == true ]]; then
+    REQUIRED_TOOL_NAMES="$required_tools"
+    OTHER_TOOL_NAMES="$other_tools"
+    return 0
+  fi
+  INSTALLED_TOOLS_KNOWN=true
   # Not quoted on purpose: one word for each tool.
   for tool in $removed_tools; do
     forget_packages_that_are_gone "$tool"
@@ -126,7 +175,7 @@ match_config_to_installed_tools() {
     REQUIRED_TOOL_NAMES="$required_tools"
     OTHER_TOOL_NAMES="$other_tools"
   fi
-  write_installed_tools_file "$installed_now"
+  write_tool_list_file "$INSTALLED_TOOLS_FILE" "$installed_now"
 }
 
 # Saves the tools that are installed now, for the next run. Called at the end of
@@ -139,21 +188,22 @@ save_installed_tools() {
   load_pacman_packages
   # When looking fails, the list isn't complete, and the old one is better.
   installed_now="$(list_installed_tools)" || return 0
-  write_installed_tools_file "$installed_now"
+  write_tool_list_file "$INSTALLED_TOOLS_FILE" "$installed_now"
 }
 
-# Writes INSTALLED_TOOLS_FILE. Not in a dry run. A folder that can't be written
-# is no reason to stop. It goes through a temporary file, so that a run that is
-# stopped here leaves the old list whole.
-#   $1: the tools, one per line
-write_installed_tools_file() {
-  local temporary_file
+# Writes one of the two files with tools. Not in a dry run. A folder that can't be
+# written is no reason to stop. It goes through a temporary file, so that a run that
+# is stopped here leaves the old list whole.
+#   $1: the full path of the file
+#   $2: the tools, one per line
+write_tool_list_file() {
+  local list_file="$1" temporary_file
   if [[ $DRY_RUN == true ]] || ! mkdir -p "$LOG_DIR" 2>/dev/null; then
     return 0
   fi
-  temporary_file="$(mktemp "$INSTALLED_TOOLS_FILE.XXXXXX" 2>/dev/null)" || return 0
-  if ! printf '%s\n' "$1" 2>/dev/null >"$temporary_file" ||
-    ! mv -f "$temporary_file" "$INSTALLED_TOOLS_FILE" 2>/dev/null; then
+  temporary_file="$(mktemp "$list_file.XXXXXX" 2>/dev/null)" || return 0
+  if ! printf '%s\n' "$2" 2>/dev/null >"$temporary_file" ||
+    ! mv -f "$temporary_file" "$list_file" 2>/dev/null; then
     rm -f "$temporary_file"
   fi
 }

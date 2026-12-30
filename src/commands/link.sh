@@ -51,7 +51,7 @@ cmd_link() {
       failed_tools="${failed_tools:+$failed_tools, }$FAILED_EXTRA_PACKAGES"
     fi
     # When this fails, it has added a next step for the user.
-    change_login_shell || true
+    change_login_shell "$(print_setting shell)" || true
   fi
   print_run_summary linked "$changed_tools" "$failed_tools"
   print_next_steps
