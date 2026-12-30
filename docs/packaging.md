@@ -97,20 +97,14 @@ line from `dotyard gen-completions --help` to `~/.bashrc`.
 | Package | Required | Optional |
 |---|---|---|
 | deb | bash, git | gum |
-| rpm | bash, git, yq | gum |
-| Arch | bash, git, go-yq | gum |
-| Homebrew | yq, gum. bash and git on Linux only | |
-| Scoop | git (which brings bash), yq | charm-gum |
+| rpm | bash, git | gum |
+| Arch | bash, git | gum |
+| Homebrew | gum. bash and git on Linux only | |
+| Scoop | git (which brings bash) | charm-gum |
 
-- **yq on Debian and Ubuntu:** their `yq` package is a different program, so
-  the `.deb` doesn't ask for it. After installing, run `dotyard doctor`: it
-  downloads the right yq to `~/.local/bin` and checks its checksum. If the
-  other yq is already installed, doctor asks you to remove it first.
-- **yq on Arch:** `go-yq` is the right one. pacman can't have it and the
-  package called `yq` installed together.
-- **gum** only makes the setup screens nicer. Without it you get numbered
-  lists. apt and dnf install it when the distro has it: Debian 13 and Fedora
-  do, Debian 12 and Ubuntu 24.04 don't. pacman and Scoop only mention it.
+gum only makes the setup screens nicer. Without it you get numbered lists. apt and
+dnf install it when the distro has it: Debian 13 and Fedora do, Debian 12 and
+Ubuntu 24.04 don't. pacman and Scoop only mention it.
 
 ## What blocks publishing
 

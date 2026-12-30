@@ -1,9 +1,4 @@
-# Doctor's checks for the system, git and yq.
-#
-# git and yq are installed when they are missing.
-
-# true once check_yq has found the right yq.
-YQ_OK=false
+# Doctor's checks for the system and git.
 
 # Checks that dotyard supports this system.
 check_operating_system() {
@@ -18,51 +13,26 @@ check_operating_system() {
   fi
 }
 
-# Installs a program that dotyard needs when it is missing.
-#   $1: git or yq
-# Exit code: 1 when it is still missing after that.
-ensure_program_is_installed() {
-  if command -v "$1" >/dev/null 2>&1; then
-    return 0
-  fi
-  install_prerequisite "$1" || true
-  command -v "$1" >/dev/null 2>&1
-}
-
-# Prints why a program is still missing after ensure_program_is_installed.
-explain_missing_program() {
-  if [[ $DRY_RUN == true ]]; then
-    echo "not installed (dry run: nothing was installed)"
-  else
-    echo "not installed"
-  fi
-}
-
 # Checks that git is there.
 check_git() {
-  if ensure_program_is_installed git; then
-    report_passed_check "git: $(git --version) at $(command -v git)"
+  if command -v git >/dev/null 2>&1; then
+    report_passed_check "git: $(safe_git --version) at $(command -v git)"
+  elif [[ -n $PKG_MANAGER ]]; then
+    report_repairable_problem "git: not installed" "install git with $PKG_MANAGER" repair_missing_git
   else
-    report_failed_check "git: $(explain_missing_program)"
+    report_failed_check "git: not installed; install it yourself, because dotyard knows no package manager here"
   fi
 }
 
-# Checks that yq is there, and that it is the right one. There are two programs
-# with this name. dotyard needs the one by mikefarah, version 4. The other one,
-# written in Python, reads other expressions.
-check_yq() {
-  local version
-  if ! ensure_program_is_installed yq; then
-    report_failed_check "yq: $(explain_missing_program) (needs mikefarah/yq v4)"
-    return 0
-  fi
-  version="$(yq --version 2>&1 || true)"
-  log debug "yq --version: $version"
-  if [[ $version == *mikefarah* ]]; then
-    YQ_OK=true
-    report_passed_check "yq: $version at $(command -v yq)"
-  else
-    # Not replaced: the user may need the other one for something else.
-    report_failed_check "yq: $(command -v yq) is not mikefarah/yq ($version); remove it, then run doctor again"
+# Installs git.
+# Exit code: 1 when it failed.
+repair_missing_git() {
+  install_git
+}
+
+# Checks git for one tool. Only a tool with clones needs it.
+check_git_for_clones() {
+  if [[ $MANIFEST_IS_VALID == true && -n $(list_tool_clones "$DOCTOR_TOOL") ]]; then
+    check_git
   fi
 }

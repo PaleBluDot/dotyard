@@ -132,6 +132,7 @@ skip_without_shell() {
   assert_same_text "" "$(complete_words dotyard unlink --r)"
   assert_same_text "fd git starship" "$(complete_words dotyard link "")"
   assert_same_text "starship" "$(complete_words dotyard --dry-run link git s)"
+  assert_same_text "fix fd git starship" "$(complete_words dotyard doctor "")"
   assert_same_text "bash zsh fish" "$(complete_words dotyard gen-completions "")"
   assert_same_text "" "$(complete_words dotyard wipe "")"
   assert_same_text "get set print path" "$(complete_words dotyard config "")"

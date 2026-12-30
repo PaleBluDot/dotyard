@@ -397,7 +397,7 @@ manage: how many, and the first ten names. -v shows all names. Folders that
 hold only caches or logs are left out.
 
 Changes nothing, not even dotyard.conf: a tool installed or removed outside
-dotyard shows up there after the next link, unlink or doctor.
+dotyard shows up there after the next link or unlink.
 
 Example:
   dotyard status nvim
@@ -407,41 +407,51 @@ EOF
 # Shows the help for dotyard doctor.
 show_help_for_doctor() {
   cat <<'EOF'
-dotyard doctor [tool] [-d] [-v]
+dotyard doctor [tool] [-v]
+dotyard doctor fix [tool] [-d] [-v] [--force]
 
-Show what is wrong in dotyard.conf: every line with a mistake, a repo folder that
-isn't there, and names that a tool can't have. The other commands stop at a mistake
-in that file, and only say to run doctor.
+doctor shows what is wrong, one line for each problem, and changes nothing. A
+problem that doctor fix can repair says so.
+  dotyard doctor          dotyard.conf, the system, git, permissions, the
+                           dotyard command, git signing, the ssh-agent, and
+                           the package, hook and links of every tool in
+                           dotyard.conf
+  dotyard doctor nvim     one tool, with every check
 
-Then check that everything dotyard needs is in place, and fix what it can:
-  OS and package manager, git, yq (installs either when missing; on
-  Debian/Ubuntu yq comes from its GitHub release, checksum-verified),
-  dotyard's manifests and dotyard.conf, the dotyard command link, PATH, and
-  every tool (links, hooks). It also makes dotyard.conf match the tools that
-  are installed.
-
-  dotyard doctor          everything above
-  dotyard doctor nvim     one tool: OS, yq and the manifests (git too when
-                           it clones a repo), then its problems in
-                           dotyard.conf, package and command here, its hook,
-                           and each link (source there, linked or not)
-
-It also notes what a reinstall would lose. These aren't failed checks:
+It also notes what a reinstall would lose. These aren't problems:
   - packages you installed by hand that belong to no tool and aren't in
     [[packages]] of dotyard.conf, with the line to add
   - files in the dotfiles repo that git ignores and backup.conf doesn't list
 
-dotyard doesn't do themes any more. doctor names a theme line in dotyard.conf that can go.
+doctor fix shows a list of what it will repair, asks once, and repairs it:
+  - git, when it isn't installed
+  - the package of a tool in dotyard.conf
+  - a link that is missing, or that leads to where the repo was before
+  - a file with secrets that is older than its source in the repo
+  - the dotyard command in ~/.local/bin, and git's local.gitconfig
+  - files and folders of dotyard that others can change or read
+  - a theme line in dotyard.conf, which does nothing any more
 
-Exit code 1 when a check fails.
+It never guesses. A mistake in dotyard.conf, a name that can be a typing
+mistake, and a file of yours in the place of a link are left for you. At the
+end it says what you have to do.
 
-  -d  show what it would install or link, change nothing
-  -v  show what every tool resolves to on this machine, and the whole list
-      when a note has more than ten names
+A tool that is called fix: dotyard doctor fix is always the repair of
+everything. For the tool, put its name after it: dotyard doctor fix fix, or
+dotyard doctor fix fix -d to only look.
 
-Example:
-  dotyard doctor -dv
-  dotyard doctor nvim
+  -d       doctor fix: only show the list, change nothing
+  -v       show what every tool resolves to on this machine, and the whole
+           list when a note has more than ten names
+  --force  doctor fix: don't ask. Needed without a terminal. Unlike in link,
+           it doesn't skip backups
+
+Exit code 1 when there is a problem, or when doctor fix leaves one.
+
+Examples:
+  dotyard doctor
+  dotyard doctor fix
+  dotyard doctor fix nvim
 EOF
 }
 
@@ -511,7 +521,7 @@ Names only, one per line, so it pipes into fzf or grep:
   functions   every function in config/shell/functions/, sorted
   tools       every tool, in alphabetical order
 
-Changes nothing. aliases and functions work without yq.
+Changes nothing.
 
 Examples:
   dotyard list aliases | fzf

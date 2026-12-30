@@ -21,7 +21,7 @@ restart_without_sudo() {
 }
 
 # Makes this run also look for commands in ~/.local/bin, where dotyard puts its
-# own command and sometimes yq.
+# own command.
 add_command_folder_to_path() {
   case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;

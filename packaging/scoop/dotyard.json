@@ -9,8 +9,7 @@
     "homepage": "https://github.com/PaleBluDot/dotyard",
     "license": "Unknown",
     "depends": [
-        "main/git",
-        "main/yq"
+        "main/git"
     ],
     "suggest": {
         "Checkbox lists on the setup screen": "main/charm-gum"

@@ -37,7 +37,7 @@ exists in their own images, or for a GitHub-hosted runner.
 | `tests/fixtures/dotfiles/` | A dotfiles repo with three tools: git, starship and fd |
 | `tests/fixtures/manifests/` | Manifests with a mix of links for those tools. `use-manifests.bats` uses the shipped ones |
 | `tests/Dockerfile` | The images |
-| `tests/install-test-tools` | Downloads bats and yq in fixed versions, and checks them |
+| `tests/install-test-tools` | Downloads bats in a fixed version, and checks it |
 | `tests/require-container.bash` | Refuses to run anywhere else |
 
 ## Add a test

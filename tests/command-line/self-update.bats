@@ -297,9 +297,9 @@ wait_for_version_check() {
   assert_nothing_at "$COMMAND_LINK"
 }
 
-@test "doctor makes the command link for a release" {
+@test "doctor fix makes the command link for a release" {
   start_with_installed_release 1.0.0
-  run --separate-stderr dotyard doctor
+  run --separate-stderr dotyard doctor fix --force
   assert_exit_code 0
   assert_same_text "$INSTALL_FOLDER/dotyard" "$(readlink "$COMMAND_LINK")"
 }

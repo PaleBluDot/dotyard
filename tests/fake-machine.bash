@@ -9,7 +9,6 @@
 # Settings, from the environment:
 #   DOTYARD_BIN   the dotyard file to test. Default: a fresh scripts/build.
 #   TEST_BASH     the Bash that runs dotyard. Default: bash.
-#   TEST_TOOLS    where tests/install-test-tools put yq.
 #
 # In bats, "run" puts a command's exit code in $status, its stdout in $output
 # and, with --separate-stderr, its stderr in $stderr.
@@ -19,7 +18,6 @@ bats_require_minimum_version 1.5.0
 TESTS_FOLDER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PROJECT_FOLDER="$(dirname "$TESTS_FOLDER")"
 TEST_BASH="${TEST_BASH:-bash}"
-TEST_TOOLS="${TEST_TOOLS:-/opt/test-tools}"
 
 source "$TESTS_FOLDER/require-container.bash"
 
@@ -93,7 +91,7 @@ set_fake_machine_paths() {
 
   # The pretend commands come first, so they hide the real ones.
   FAKE_PATH="$FAKE_MACHINE/commands:$FAKE_MACHINE/installed-programs"
-  FAKE_PATH="$FAKE_PATH:$TEST_TOOLS/yq:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  FAKE_PATH="$FAKE_PATH:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
   # A test can add variables here, as NAME=value.
   EXTRA_ENVIRONMENT=()

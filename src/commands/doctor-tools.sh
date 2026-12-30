@@ -1,16 +1,17 @@
-# Doctor's checks for the tools: the user's sections in dotyard.conf, links and
-# hooks. scripts/check-manifests checks the manifests that ship with dotyard.
+# Doctor's checks for the tools: the user's sections in dotyard.conf, packages, links
+# and hooks. scripts/check-manifests checks the manifests that ship with dotyard.
 #
 # "doctor" checks all tools and shows only problems. "doctor <tool>" shows every
-# check for one tool.
+# check for one tool. Only the package and links of a tool in dotyard.conf can be a
+# problem: the other tools don't have to be here.
 
 # Prints what is wrong with the sections for a tool in dotyard.conf, apart from
-# mistakes in the file: report_config_mistakes shows those. One problem per line: the
+# mistakes in the file: check_config_mistakes shows those. One problem per line: the
 # tool, a tab, and the problem.
 list_manifest_problems() {
   local line_number tool section platform key value
   while IFS="$CONF_SEPARATOR" read -r line_number tool section platform key value; do
-    # report_wrong_tool_names_in_config has shown the names that no tool can have.
+    # check_tool_names_in_config has shown the names that no tool can have.
     if [[ -z $tool ]] || ! name_can_be_a_tool "$tool"; then
       continue
     fi
@@ -24,100 +25,234 @@ list_manifest_problems() {
   done <<<"$MACHINE_CONFIG_LINES"
 }
 
-# Checks one tool and shows only what is wrong. --verbose also shows what was
-# found.
-#   $1: the tool
-# Exit code: the number of problems.
-check_one_tool_quickly() {
-  local tool="$1" package hook_note="" source destination
-  local problem_count=0 link_count=0
-  # First, also for a hook that isn't for this platform: a wrong name in its
-  # platforms line can be the reason that the tool isn't used here.
-  set_tool_hook "$tool"
-  if [[ -n $HOOK_PATH ]]; then
-    hook_note=" hook=$(shorten_home_path "$HOOK_PATH")"
-    check_hook_contents "$HOOK_PATH"
-    if [[ -n $HOOK_PROBLEM ]]; then
-      log error "$tool: hook $(shorten_home_path "$HOOK_PATH"): $HOOK_PROBLEM"
-      problem_count=$((problem_count + 1))
-    fi
+# Shows something about a tool that is fine. When all tools are checked, only --verbose
+# shows it.
+#   $1: the message
+show_tool_detail() {
+  if [[ -n $DOCTOR_TOOL ]]; then
+    report_passed_check "$1"
+  else
+    log debug "$1"
   fi
-  if ! tool_is_used_here "$tool"; then
-    log debug "$tool: not used on ${PLATFORM:-this platform}"
-    return "$problem_count"
-  fi
-  package="$(print_tool_package "$tool")"
-  log debug "$tool: package=${package:-<none>} command=$(print_tool_command "$tool")$hook_note"
-
-  while IFS=$'\t' read -r source destination; do
-    link_count=$((link_count + 1))
-    log debug "$tool: link config/$source -> $(shown_destination_path "$destination")"
-  done < <(list_tool_links "$tool")
-  if [[ $link_count -eq 0 ]]; then
-    log debug "$tool: nothing to link on ${PLATFORM:-this platform}"
-  fi
-  return "$problem_count"
 }
 
 # Checks every tool.
 check_all_tools() {
-  local tool manifest_problems problem_line tool_count=0 unused_count=0 problem_count=0
+  local tool manifest_problems problem_line tool_count=0 used_count=0 failed_checks_before="$FAILED_CHECKS"
   if [[ $MANIFEST_IS_VALID != true ]]; then
     return 0
   fi
   manifest_problems="$(list_manifest_problems)" || manifest_problems=""
   while IFS= read -r problem_line; do
     if [[ -n $problem_line ]]; then
-      problem_count=$((problem_count + 1))
       # The tool is before the tab, the problem after it.
-      log error "dotyard.conf: ${problem_line%%$'\t'*}: ${problem_line#*$'\t'}"
+      report_failed_check "dotyard.conf: ${problem_line%%$'\t'*}: ${problem_line#*$'\t'}"
     fi
   done <<<"$manifest_problems"
 
   while IFS= read -r tool; do
     tool_count=$((tool_count + 1))
-    if ! tool_is_used_here "$tool"; then
-      unused_count=$((unused_count + 1))
+    if tool_is_used_here "$tool"; then
+      used_count=$((used_count + 1))
     fi
-    if ! check_one_tool_quickly "$tool"; then
-      problem_count=$((problem_count + 1))
-    fi
+    check_tool "$tool"
   done < <(list_manifest_tools)
-
-  if [[ $problem_count -gt 0 ]]; then
-    report_failed_check "tools: $problem_count problem(s) in $tool_count tools on ${PLATFORM:-this platform}"
-  else
-    report_passed_check "tools: all $tool_count resolve on ${PLATFORM:-this platform} ($((tool_count - unused_count)) used here)"
+  if [[ $FAILED_CHECKS -eq $failed_checks_before ]]; then
+    report_passed_check "tools: no problems in $tool_count tools ($used_count used on ${PLATFORM:-this platform})"
   fi
 }
 
-# Checks one tool and shows every check.
-#   $1: the tool
-check_one_tool_in_detail() {
-  local tool="$1" problem_line tool_command_name
+# Stops the run with exit code 2 when the tool on the command line isn't one.
+check_tool_exists() {
+  if [[ $MANIFEST_IS_VALID == true ]] && ! tool_exists "$DOCTOR_TOOL"; then
+    log error "unknown tool: $DOCTOR_TOOL (tools: $(join_manifest_tool_names))"
+    exit 2
+  fi
+}
+
+# Checks the tool on the command line.
+check_named_tool() {
+  local problem_line
+  if [[ $MANIFEST_IS_VALID != true ]]; then
+    return 0
+  fi
   while IFS= read -r problem_line; do
-    if [[ ${problem_line%%$'\t'*} == "$tool" ]]; then
-      report_failed_check "dotyard.conf: $tool: ${problem_line#*$'\t'}"
+    if [[ ${problem_line%%$'\t'*} == "$DOCTOR_TOOL" ]]; then
+      report_failed_check "dotyard.conf: $DOCTOR_TOOL: ${problem_line#*$'\t'}"
     fi
   done < <(list_manifest_problems || true)
+  if ! tool_is_used_here "$DOCTOR_TOOL"; then
+    log info "$DOCTOR_TOOL: not used on ${PLATFORM:-this platform} ($(explain_why_not_used "$DOCTOR_TOOL"))"
+  fi
+  check_tool "$DOCTOR_TOOL"
+}
+
+# Checks the package, the hook and the links of one tool.
+#   $1: the tool
+check_tool() {
+  local tool="$1" source destination link_count=0
   if ! tool_is_used_here "$tool"; then
-    log info "$tool: not used on ${PLATFORM:-this platform} ($(explain_why_not_used "$tool"))"
+    # A wrong name in the platforms line of the hook can be the reason.
     check_hook_of_tool "$tool"
     return 0
   fi
-
-  tool_command_name="$(print_tool_command "$tool")"
-  set_tool_package "$tool"
-  if [[ -n $TOOL_PACKAGE ]]; then
-    report_passed_check "$tool: package $TOOL_PACKAGE ($TOOL_PACKAGE_MANAGER), command $tool_command_name"
-  elif tool_has_hook "$tool"; then
-    report_passed_check "$tool: no package here; the hook installs it, or says how (command $tool_command_name)"
-  else
-    report_passed_check "$tool: no package here (only checks that $tool_command_name is there)"
-  fi
   check_hook_of_tool "$tool"
-  check_links_of_tool "$tool"
+  # Looking up a package takes time, and nobody would see the answer for this tool.
+  if [[ -z $DOCTOR_TOOL && $VERBOSE != true ]] && ! tool_has_to_be_complete "$tool"; then
+    return 0
+  fi
+  check_package_of_tool "$tool"
+  while IFS=$'\t' read -r source destination; do
+    link_count=$((link_count + 1))
+    check_link "$tool" "$source" "$destination"
+  done < <(list_tool_links "$tool")
+  if [[ $link_count -eq 0 ]]; then
+    show_tool_detail "$tool: nothing to link on ${PLATFORM:-this platform}"
+  fi
 }
+
+# Says whether a tool has to be complete on this machine: it is in dotyard.conf, and
+# that file is there and has no mistakes.
+#   $1: the tool
+tool_has_to_be_complete() {
+  # Without the file, the lists can come from an older config that isn't taken over yet.
+  [[ -f $DOTYARD_CONFIG && $CONFIG_HAS_MISTAKES != true ]] && tool_is_in_config "$1"
+}
+
+# Prints why the package or a link of a tool may be missing, for messages.
+#   $1: the tool
+print_why_tool_can_be_incomplete() {
+  if tool_is_in_config "$1"; then
+    echo "not checked further before dotyard.conf is right"
+  else
+    echo "not in dotyard.conf"
+  fi
+}
+
+# ─── The package ────────────────────────────────────────────────────────
+
+# Checks that a tool is installed. One that dotyard can't install is only a warning, as
+# in dotyard link.
+#   $1: the tool
+check_package_of_tool() {
+  local tool="$1" is_installed=false tool_command_name package_text
+  # This also sets TOOL_PACKAGE and TOOL_PACKAGE_MANAGER.
+  if tool_is_installed "$tool"; then
+    is_installed=true
+  fi
+  tool_command_name="$(print_tool_command "$tool")"
+  package_text="package $TOOL_PACKAGE ($TOOL_PACKAGE_MANAGER), command $tool_command_name"
+  if [[ -z $TOOL_PACKAGE ]]; then
+    package_text="no package here, command $tool_command_name"
+  fi
+
+  if [[ $is_installed == true ]]; then
+    show_tool_detail "$tool: $package_text"
+  elif ! tool_has_to_be_complete "$tool"; then
+    show_tool_detail "$tool: $package_text; not installed, $(print_why_tool_can_be_incomplete "$tool")"
+  elif [[ -z $TOOL_PACKAGE ]] && tool_has_hook "$tool"; then
+    show_tool_detail "$tool: no package here; the hook installs it, or says how (command $tool_command_name)"
+  elif [[ -z $TOOL_PACKAGE ]]; then
+    log warn "$tool: $tool_command_name isn't installed, and dotyard has no package for it on ${PLATFORM:-this platform}; install it yourself"
+  elif ! tool_is_known "$tool"; then
+    # Its name can be a typing mistake: check_unknown_tools_in_config asks about that.
+    show_tool_detail "$tool: not installed, and dotyard doesn't know this tool; when the name is right, run: dotyard link $tool"
+  elif ! package_manager_works "$TOOL_PACKAGE_MANAGER"; then
+    report_failed_check "$tool: not installed, and its package $TOOL_PACKAGE needs $TOOL_PACKAGE_MANAGER, which can't be used here; install $TOOL_PACKAGE_MANAGER, or take $tool out of dotyard.conf with: dotyard unlink $tool"
+  else
+    report_repairable_problem "$tool: not installed" \
+      "$tool: install $TOOL_PACKAGE with $TOOL_PACKAGE_MANAGER" repair_tool_package "$tool"
+  fi
+}
+
+# Installs the package of a tool. Its hook doesn't run: a hook can do anything, and the
+# user has only said yes to the package.
+#   $1: the tool
+# Exit code: 1 when it failed.
+repair_tool_package() {
+  install_tool_package "$1" || return 1
+  if tool_has_hook "$1"; then
+    NEXT_STEPS+="$1: run its hook too, with: dotyard link $1"$'\n'
+  fi
+}
+
+# ─── The links ──────────────────────────────────────────────────────────
+
+# Checks one link of a tool, whatever kind of link it is.
+#   $1: the tool
+#   $2: the source, a path in config/
+#   $3: the destination
+check_link() {
+  local tool="$1" source="$2" destination="$3" destination_path link_text state_text repair_text
+  destination_path="$(full_destination_path "$destination")"
+  set_link_state "$source" "$destination"
+  state_text="$(describe_link_state "$LINK_STATE" "$destination_path")"
+  link_text="$tool: config/$source -> $(shown_destination_path "$destination")"
+  repair_text="$tool: link $(shown_destination_path "$destination") to config/$source"
+  if [[ $LINK_IS_COPY == true ]]; then
+    repair_text="$tool: copy config/$source to $destination, as root"
+  elif [[ $LINK_HAS_SECRETS == true ]]; then
+    repair_text="$tool: fill in $(shown_destination_path "$destination") from config/$source"
+  fi
+
+  if [[ $LINK_STATE == injected ]]; then
+    check_permissions_of "$destination_path" go-rwx
+    if ! filled_file_has_source "$destination_path" "$(calculate_sha256 <"$DOTYARD_REPO/config/$source")"; then
+      if tool_has_to_be_complete "$tool"; then
+        report_repairable_problem "$link_text: older than its source in the repo" "$repair_text again" \
+          repair_link "$tool" "$source" "$destination"
+      fi
+      return 0
+    fi
+  fi
+  if link_state_is_good "$LINK_STATE"; then
+    show_tool_detail "$link_text ($state_text)"
+  elif ! tool_has_to_be_complete "$tool"; then
+    show_tool_detail "$link_text: $state_text ($(print_why_tool_can_be_incomplete "$tool"))"
+  elif folder_of_link_is_broken "$destination_path"; then
+    report_failed_check "$link_text: can't be made, because $(shorten_home_path "$(nearest_existing_path "$destination_path")") is a link to nothing; remove that link, then run: dotyard doctor fix $tool"
+  elif link_has_one_right_answer "$source" "$destination_path"; then
+    report_repairable_problem "$link_text: $state_text" "$repair_text" repair_link "$tool" "$source" "$destination"
+  else
+    # Something of the user's own is there. link asks about it, and makes a backup.
+    report_failed_check "$link_text: $state_text; to choose what happens with it, run: dotyard link $tool"
+  fi
+}
+
+# Says whether a link that isn't right can be repaired without a choice of the user:
+# there is nothing in its place, or only a link of dotyard's own to where the repo was
+# before. Uses LINK_STATE.
+#   $1: the source, a path in config/
+#   $2: the full path of the link
+link_has_one_right_answer() {
+  case "$LINK_STATE" in
+    # symlink: an old link to a config that has secrets now.
+    missing | symlink) return 0 ;;
+    # A link to nothing. dotyard's own always end in config/ and the source.
+    broken) [[ $(readlink "$2") == */config/"$1" ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+# Says whether a folder above a path is a link to nothing, so that nothing can be made
+# in it.
+#   $1: the full path
+folder_of_link_is_broken() {
+  local existing_path
+  existing_path="$(nearest_existing_path "$1")"
+  [[ $existing_path != "$1" && -L $existing_path && ! -e $existing_path ]]
+}
+
+# Puts one config in its place, as dotyard link does.
+#   $1: the tool
+#   $2: the source, a path in config/
+#   $3: the destination
+# Exit code: 1 when it isn't in place afterwards.
+repair_link() {
+  create_link "$1" "$2" "$3"
+}
+
+# ─── The hook ───────────────────────────────────────────────────────────
 
 # Puts in HOOK_PROBLEM what is wrong with a hook. Empty when it is fine. Also
 # looks for what check_hook_can_run leaves out: mistakes inside the file.
@@ -147,7 +282,7 @@ check_hook_contents() {
   fi
 }
 
-# Checks the hook of a tool, when it has one, and shows it.
+# Checks the hook of a tool, when it has one.
 #   $1: the tool
 check_hook_of_tool() {
   local tool="$1" shown_path
@@ -160,31 +295,8 @@ check_hook_of_tool() {
   if [[ -n $HOOK_PROBLEM ]]; then
     report_failed_check "$tool: hook $shown_path: $HOOK_PROBLEM"
   elif ! tool_has_hook "$tool"; then
-    log info "$tool: hook $shown_path is not for ${PLATFORM:-this platform}"
+    show_tool_detail "$tool: hook $shown_path is not for ${PLATFORM:-this platform}"
   else
-    report_passed_check "$tool: hook $shown_path"
-  fi
-}
-
-# Checks all links of a tool. A link that isn't in place is only a warning,
-# because dotyard link repairs it.
-#   $1: the tool
-check_links_of_tool() {
-  local tool="$1" source destination link_text state_text link_count=0
-  while IFS=$'\t' read -r source destination; do
-    link_count=$((link_count + 1))
-    set_link_state "$source" "$destination"
-    link_text="$tool: config/$source -> $(shown_destination_path "${destination:-?}")"
-    state_text="$(describe_link_state "$LINK_STATE" "$(full_destination_path "$destination")")"
-    if link_state_is_good "$LINK_STATE"; then
-      report_passed_check "$link_text ($state_text)"
-    elif tool_is_in_config "$tool"; then
-      log warn "$link_text: $state_text (dotyard link $tool fixes it)"
-    else
-      log info "$link_text: $state_text (not in dotyard.conf)"
-    fi
-  done < <(list_tool_links "$tool")
-  if [[ $link_count -eq 0 ]]; then
-    log info "$tool: nothing to link on ${PLATFORM:-this platform}"
+    show_tool_detail "$tool: hook $shown_path"
   fi
 }
