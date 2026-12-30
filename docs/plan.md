@@ -21,7 +21,8 @@ from 2026-12-27: dotyard is a pure Bash script, not TypeScript or Node.
 [Tests](#11-tests) · [Releases](#12-repo-and-releases) ·
 [Packaging](#13-packaging) · [Steps](#14-steps) ·
 [Open questions](#15-still-to-decide) · [Left out](#16-dropped-or-later) ·
-[Other work](#17-work-outside-dotyard)
+[Other work](#17-work-outside-dotyard) ·
+[Review notes](#18-notes-from-the-first-review)
 
 ## 1. Goal
 
@@ -429,3 +430,19 @@ checked against the current repo, except where noted.
 | Lid-closed toggle in the Omarchy bar and menu | Dotfiles issue #159 is open and has a branch | `okay-i-need-a-cheeky-waterfall-of-ca7c07f3-8fcb-44a6-b71d-d632be07dfcf.md` |
 | GPG signing keys on YubiKeys | Planned | `yubikey-gpg-plan.md` |
 | pfSense VLANs and addresses | Applied as of December 2026 | `vlan-address-plan-original.md` |
+
+## 18. Notes from the first review
+
+Everything Pavel commented on pull request 1 (2026-12-30), to come back to.
+
+| Comment | Where it stands |
+|---|---|
+| Will it work exactly like the current `dotfiles.sh`? | **To check.** Pavel tries it for real once it is merged |
+| Claude does the work, Pavel directs it and does the system design | **Done**, in [Goal](#1-goal) |
+| Maybe no manifest: one file that lists package names, and an install script per tool, loaded like hooks | **To design.** Pinned in [What dotyard reads](#4-what-dotyard-reads) |
+| Put a pin on the manifest fields for now | **Pinned.** Goes with the point above |
+| Make the command line more like atuin's | **Later**, once the merged version is checked. See [Commands](#5-commands) |
+| Runs should show up in `journalctl`, so a server can send them to Graylog | **To build.** See [Output and logging](#output-and-logging) |
+| 3.0 is changing and starts from scratch, with a proper way to do version control and "updating for actions" | **To design.** Version numbers start over. Still to ask: does "actions" mean hooks or GitHub Actions? |
+| mise, npm, cargo and other language tools as package managers | **To design.** May not matter if the manifest goes |
+| Answer the open questions right away | **Waiting for Pavel.** Suggestions are in [Still to decide](#15-still-to-decide) |
