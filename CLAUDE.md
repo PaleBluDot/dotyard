@@ -130,6 +130,18 @@ Subagents work in Claude Code's own worktrees, in `.claude/worktrees/`. Remove e
 one when its work is pushed. Run at most four subagents at once. The specialists of a
 review count too.
 
-**No two running tasks change the same file.** Compare a new task with every running task
-and open pull request first, and give each agent its own files by name. Shared parts go into
-`dev` first, alone.
+**Never stop everything to wait for one job.** A running task, a review or a pull request
+only holds back work that changes the same files. Everything else goes on.
+
+- Each time a task starts or ends, look for free work, and start it until four subagents
+  run or nothing is left that can start safely. A review of one pull request is no reason
+  to leave the other places empty.
+- Work smart, so that there are no merge conflicts: **no two running tasks change the same
+  file.** Compare a new task with every running task and open pull request first, and give
+  each agent its own files by name. Adding a line in another place of a plain list, such as
+  `src/modules.list`, is fine.
+- When a task needs a file that is taken, cut it differently: start with the part that has
+  its own files, and add the rest when the file is free.
+- When many tasks need the same file, split that file early, in small pieces by area.
+  Work on other files goes on during that.
+- Only wait when nothing else can start. Then say which task waits, and for which file.
