@@ -41,10 +41,9 @@ set_package_to_write() {
     package="-"
   elif package_is_listed "$tool" "$manager" "$package"; then
     return 0
-  elif [[ $manager == yay || $manager == paru ]] && package_is_listed "$tool" pacman "$package"; then
-    # A pacman package that isn't in its repos comes from the AUR by itself.
-    return 0
   fi
+  # This also writes a line for yay or paru when the package has the tool's own
+  # name: a package only comes from the AUR when a line says so.
   PACKAGE_MANAGER_TO_WRITE="$manager"
   PACKAGE_TO_WRITE="$package"
 }
