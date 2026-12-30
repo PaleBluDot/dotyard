@@ -101,6 +101,12 @@ teardown() {
   assert_not_contains "$(cat "$JOURNAL" "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-token"
 }
 
+@test "a password with a slash in a URL stays out of the journal and the log" {
+  run --separate-stderr dotyard link "https://me:pa/secret-token@example.com/a" fd
+  assert_contains "$(cat "$JOURNAL")" "run started: dotyard link https://example.com/a fd"
+  assert_not_contains "$(cat "$JOURNAL" "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-token"
+}
+
 @test "a token after the ? in a URL stays out of the journal and the log" {
   run --separate-stderr dotyard link "https://example.com/a?token=secret-token" fd
   assert_contains "$(cat "$JOURNAL")" "run started: dotyard link https://example.com/a fd"

@@ -75,13 +75,16 @@ check_repo_address() {
   local web_login_pattern='^[Hh][Tt][Tt][Pp][Ss]?://.*@'
   # The only address without :// that can have an @: name@host:path.
   local ssh_address_pattern='^[^/:@[:space:]]+@[^/:@[:space:]]+:[^@]*$'
+  # A folder on this machine has no login, and its name can have an @ in it.
+  local local_path_pattern='^(/|[.]/|[.][.]/|~)'
   if [[ $address == *::* ]]; then
     # git runs what comes after ext:: as a command.
     log error "an address with :: in it isn't allowed: git can run a command from it"
     exit 2
   fi
-  if [[ $address =~ $password_pattern || $address =~ $web_login_pattern ]] ||
-    [[ $address != *://* && $address == *@* && ! $address =~ $ssh_address_pattern ]]; then
+  if [[ ! $address =~ $local_path_pattern ]] &&
+    [[ $address =~ $password_pattern || $address =~ $web_login_pattern ||
+      ($address != *://* && $address == *@* && ! $address =~ $ssh_address_pattern) ]]; then
     # It would end up in the repo's git config, and in the list of processes.
     log error "leave the name and password out of the address: git asks for them, or uses the login you saved"
     exit 2

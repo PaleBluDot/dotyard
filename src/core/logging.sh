@@ -51,7 +51,9 @@ MESSAGE_WITHOUT_PASSWORDS=""
 
 # Takes the user name and password, or token, out of every URL in a message, and
 # puts the result in MESSAGE_WITHOUT_PASSWORDS: https://me:secret@example.com
-# becomes https://example.com. The URL of a git clone can have them. Also cuts off
+# becomes https://example.com. The URL of a git clone can have them. A password can
+# have a / or an @ in it, so everything up to the last @ goes. That is too much when
+# the @ is in the path, but better than too little. Also cuts off
 # everything from the ? in a URL, where a token can be: https://example.com/a?key=b
 # becomes https://example.com/a. Takes the control characters out too.
 #   $1: the message
@@ -60,7 +62,7 @@ set_message_without_passwords() {
   set_text_without_control_characters "$1"
   message="$TEXT_WITHOUT_CONTROL_CHARACTERS"
   # In a variable, because Bash versions disagree on quotes after =~.
-  local login_pattern='://[^/@[:space:]]+@'
+  local login_pattern='://[^[:space:]]*@'
   local query_pattern='://[^?[:space:]]*[?][^[:space:]]*'
   while [[ $message =~ $login_pattern ]]; do
     login_part="${BASH_REMATCH[0]}"

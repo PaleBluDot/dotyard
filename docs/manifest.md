@@ -321,6 +321,9 @@ destination. doctor shows all mistakes at once: the line, what is wrong and what
 can write there. It also shows a `repo` folder that isn't there and names that a tool
 can't have. `dotyard config set` refuses a value that would be a mistake.
 
+`dotyard backup` and `dotyard restore` only warn and go on. They stop when no `repo`
+setting can be read either and `DOTYARD_REPO` isn't set.
+
 ### What dotyard writes in it
 
 `dotyard add` moves a config folder into your repo. It writes a

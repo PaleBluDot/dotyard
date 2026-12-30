@@ -222,6 +222,21 @@ assert_remembered_repo() {
   assert_nothing_at "$FAKE_HOME/dotfiles"
 }
 
+@test "init accepts a folder on this machine with an @ in its path" {
+  mkdir "$FAKE_MACHINE/me@work"
+  cp -R "$DOTFILES_REPO" "$FAKE_MACHINE/me@work/dotfiles"
+  cd "$FAKE_MACHINE/me@work"
+  local address
+  for address in "./me@home/dots" "../me@work/dotfiles" "~/me@work/dotfiles"; do
+    run --separate-stderr dotyard init --dry-run "$address"
+    assert_exit_code 0
+    assert_contains "$output" "git clone -- $address"
+  done
+  run --separate-stderr dotyard init "$FAKE_MACHINE/me@work/dotfiles"
+  assert_exit_code 0
+  assert_remembered_repo "~/dotfiles"
+}
+
 @test "init accepts an SSH address" {
   run --separate-stderr dotyard init --dry-run "git@example.com:owner/dots.git"
   assert_exit_code 0
@@ -315,11 +330,22 @@ EOF
 }
 
 @test "messages on the terminal have no password in them" {
-  EXTRA_ENVIRONMENT=(DOTYARD_REPO="/https://me:secret-word@example.com/dots")
+  local login
+  # A password can have a / or an @ in it.
+  for login in "me:secret-word" "me:secret-word/more" "me:pa/secret-word" "me:secret-word@pa/more"; do
+    EXTRA_ENVIRONMENT=(DOTYARD_REPO="/https://$login@example.com/dots")
+    run --separate-stderr dotyard list aliases
+    assert_exit_code 1
+    assert_contains "$stderr" "https://example.com/dots"
+    assert_not_contains "$stderr" "secret-word"
+  done
+}
+
+@test "an address with an @ in its path keeps the part after it, and the text around it" {
+  EXTRA_ENVIRONMENT=(DOTYARD_REPO="/https://example.com/@me/dots")
   run --separate-stderr dotyard list aliases
   assert_exit_code 1
-  assert_contains "$stderr" "example.com/dots"
-  assert_not_contains "$stderr" "secret-word"
+  assert_contains "$stderr" "DOTYARD_REPO is set to /https://me/dots, but that folder isn't there"
 }
 
 @test "init --path starts the setup screen without a warning about --path" {

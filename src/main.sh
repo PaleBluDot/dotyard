@@ -84,7 +84,7 @@ command_only_prints() {
 
 # Says whether a command works with a mistake in dotyard.conf. These don't use the
 # settings, or they help to find the mistake. backup and restore only need the place
-# of the repo: a mistake is no reason to be without a backup.
+# of the repo, see check_config_mistakes_for_backup.
 #   $1: the command
 command_works_with_config_mistakes() {
   case "$1" in
@@ -92,6 +92,23 @@ command_works_with_config_mistakes() {
     doctor | info | self-update | gen-completions | backup | restore) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# Looks for mistakes in dotyard.conf before backup and restore. A mistake is no
+# reason to be without a backup, so there is only a warning, unless the place of the
+# repo isn't known. The mistake can be in the line that says it, and in the default
+# folder can be another repo: backup would copy the wrong files, and restore would
+# not know which files are in the repo and must stay as they are.
+# Exit code: stops the run with 1 when the place of the repo isn't known.
+check_config_mistakes_for_backup() {
+  if [[ -z $MACHINE_CONFIG_MISTAKES ]]; then
+    return 0
+  fi
+  if [[ -z $REPO_FROM_ENVIRONMENT && -z $(print_setting repo) ]]; then
+    log error "dotyard.conf has a mistake in it and no repo setting that can be read, so dotyard doesn't know where your dotfiles repo is; run dotyard doctor to see what is wrong"
+    exit 1
+  fi
+  log warn "dotyard.conf has a mistake in it; run dotyard doctor to see what is wrong"
 }
 
 # Does what has to happen before a command: shows its title, reads the settings,
@@ -191,6 +208,9 @@ main() {
   if ! command_works_with_config_mistakes "$COMMAND_NAME"; then
     stop_at_config_mistakes
   fi
+  case "$COMMAND_NAME" in
+    backup | restore) check_config_mistakes_for_backup ;;
+  esac
   prepare_command "$COMMAND_NAME"
   # Every command has a function: cmd_link, cmd_gen_completions, ...
   # check_command_exists has made sure that this is one of them.
