@@ -309,7 +309,7 @@ cmd_init() {
     exit 2
   fi
   if ! command -v git >/dev/null 2>&1; then
-    log error "git isn't installed; run: dotyard doctor"
+    log error "git isn't installed; run: dotyard doctor fix"
     exit 1
   fi
   set_init_folder

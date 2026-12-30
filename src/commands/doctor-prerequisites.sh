@@ -1,9 +1,51 @@
-# Doctor's checks for the system, git and yq.
-#
-# git and yq are installed when they are missing.
+# Doctor's checks for the system and git, and for what a repair needs: root rights and a
+# network. A repair that can't work is left for the user, with the step to take.
 
-# true once check_yq has found the right yq.
-YQ_OK=false
+# Why this user can't do something as root now, and what to do. Empty when it may work.
+# Set by set_root_problem.
+ROOT_PROBLEM=""
+
+# Why a package can't be installed now, and what to do. Empty when it may work. Set by
+# set_install_problem.
+INSTALL_PROBLEM=""
+
+# Sets ROOT_PROBLEM. On a terminal, only the password shows whether the user may use sudo,
+# so that isn't known here.
+set_root_problem() {
+  ROOT_PROBLEM=""
+  if [[ $EUID -eq 0 ]]; then
+    return 0
+  fi
+  if ! command -v sudo >/dev/null 2>&1; then
+    ROOT_PROBLEM="it needs root, and sudo isn't installed; install sudo as root"
+  # Only for the repair itself: doctor and a dry run never call sudo.
+  elif [[ $DOCTOR_FIXES_PROBLEMS == true && $DRY_RUN != true ]] && ! has_terminal &&
+    ! sudo -n true </dev/null >/dev/null 2>&1; then
+    ROOT_PROBLEM="it needs root, and without a terminal sudo can't ask for your password; open a terminal"
+  fi
+}
+
+# Says whether this computer surely has no network: Linux has no route to anywhere but
+# itself. It asks the network nothing, so a network that doesn't work isn't noticed.
+network_is_off() {
+  [[ $DOTYARD_OS == linux && -r /proc/net/route ]] || return 1
+  # The first line has the names of the columns. The file for IPv6 has none, and has the
+  # network device at the end of the line. lo is the computer itself.
+  [[ -z $(tail -n +2 /proc/net/route) ]] && ! grep -qsv ' lo$' /proc/net/ipv6_route
+}
+
+# Sets INSTALL_PROBLEM.
+#   $1: the package manager
+set_install_problem() {
+  INSTALL_PROBLEM=""
+  if package_manager_uses_root "$1"; then
+    set_root_problem
+    INSTALL_PROBLEM="$ROOT_PROBLEM"
+  fi
+  if [[ -z $INSTALL_PROBLEM ]] && network_is_off; then
+    INSTALL_PROBLEM="this computer has no network; connect it"
+  fi
+}
 
 # Checks that dotyard supports this system.
 check_operating_system() {
@@ -18,51 +60,29 @@ check_operating_system() {
   fi
 }
 
-# Installs a program that dotyard needs when it is missing.
-#   $1: git or yq
-# Exit code: 1 when it is still missing after that.
-ensure_program_is_installed() {
-  if command -v "$1" >/dev/null 2>&1; then
-    return 0
-  fi
-  install_prerequisite "$1" || true
-  command -v "$1" >/dev/null 2>&1
-}
-
-# Prints why a program is still missing after ensure_program_is_installed.
-explain_missing_program() {
-  if [[ $DRY_RUN == true ]]; then
-    echo "not installed (dry run: nothing was installed)"
-  else
-    echo "not installed"
-  fi
-}
-
 # Checks that git is there.
 check_git() {
-  if ensure_program_is_installed git; then
-    report_passed_check "git: $(git --version) at $(command -v git)"
+  set_install_problem "$PKG_MANAGER"
+  if command -v git >/dev/null 2>&1; then
+    report_passed_check "git: $(safe_git --version) at $(command -v git)"
+  elif [[ -n $PKG_MANAGER && -n $INSTALL_PROBLEM ]]; then
+    report_failed_check "git: not installed, and $INSTALL_PROBLEM, then run: dotyard doctor fix"
+  elif [[ -n $PKG_MANAGER ]]; then
+    report_repairable_problem "git: not installed" "install git with $PKG_MANAGER" repair_missing_git
   else
-    report_failed_check "git: $(explain_missing_program)"
+    report_failed_check "git: not installed; install it yourself, because dotyard knows no package manager here"
   fi
 }
 
-# Checks that yq is there, and that it is the right one. There are two programs
-# with this name. dotyard needs the one by mikefarah, version 4. The other one,
-# written in Python, reads other expressions.
-check_yq() {
-  local version
-  if ! ensure_program_is_installed yq; then
-    report_failed_check "yq: $(explain_missing_program) (needs mikefarah/yq v4)"
-    return 0
-  fi
-  version="$(yq --version 2>&1 || true)"
-  log debug "yq --version: $version"
-  if [[ $version == *mikefarah* ]]; then
-    YQ_OK=true
-    report_passed_check "yq: $version at $(command -v yq)"
-  else
-    # Not replaced: the user may need the other one for something else.
-    report_failed_check "yq: $(command -v yq) is not mikefarah/yq ($version); remove it, then run doctor again"
+# Installs git.
+# Exit code: 1 when it failed.
+repair_missing_git() {
+  install_git
+}
+
+# Checks git for one tool. Only a tool with clones needs it.
+check_git_for_clones() {
+  if [[ $MANIFEST_IS_VALID == true && -n $(list_tool_clones "$DOCTOR_TOOL") ]]; then
+    check_git
   fi
 }

@@ -80,3 +80,10 @@ assert_dry_run_changes_nothing() {
 @test "doctor" {
   assert_dry_run_changes_nothing doctor
 }
+
+@test "doctor fix" {
+  assert_dry_run_changes_nothing doctor fix
+  # The problems are still there.
+  assert_exit_code 1
+  assert_contains "$output" "make the dotyard command"
+}

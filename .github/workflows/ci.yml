@@ -1,4 +1,6 @@
-# Checks every pull request into dev or main, on one Debian machine.
+# Checks every pull request into dev or main, on one Debian machine. Into dev that is
+# only lint, which is quick. Into main it is everything: the pull request from dev into
+# main gets a new run after every change that goes into dev.
 # tests/run does the work, so the same checks can be run on any machine with
 # Docker. See docs/testing.md, also for the tests that are off for now.
 name: CI
@@ -28,5 +30,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run the checks and the tests on Debian
-        run: tests/run
+      - name: Run the quick checks, and into main also all tests
+        env:
+          TARGET_BRANCH: ${{ github.base_ref }}
+        run: |
+          if [[ $TARGET_BRANCH == main ]]; then
+            tests/run
+          else
+            tests/run lint
+          fi

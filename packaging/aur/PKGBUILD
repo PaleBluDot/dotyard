@@ -16,9 +16,7 @@ arch=('any')
 url='https://github.com/PaleBluDot/dotyard'
 # There is no "license" line because dotyard has no license yet.
 
-# go-yq is mikefarah's yq, the one dotyard needs. The package that is called
-# yq is a different program, and pacman can't have both installed.
-depends=('bash' 'git' 'go-yq')
+depends=('bash' 'git')
 optdepends=('gum: checkbox lists on the setup screen')
 
 source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")

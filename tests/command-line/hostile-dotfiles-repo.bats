@@ -292,42 +292,44 @@ EOF
 
 # ─── Links in the repo ──────────────────────────────────────────────────
 
-@test "doctor never writes through a link at local.gitconfig" {
+@test "doctor fix never writes through a link at local.gitconfig" {
   skip_on_macos
   create_fake_ssh_agent
   echo "my own" >"$FAKE_HOME/private-file"
   ln -s "$FAKE_HOME/private-file" "$DOTFILES_REPO/config/git/local.gitconfig"
-  run --separate-stderr dotyard doctor
+  run --separate-stderr dotyard doctor fix --force
   assert_exit_code 1
   assert_contains "$stderr" "config/git/local.gitconfig in the dotfiles repo is a link"
   assert_file_text "$FAKE_HOME/private-file" "my own"
 }
 
-@test "doctor never makes a file through a link to nothing" {
+@test "doctor fix never makes a file through a link to nothing" {
   skip_on_macos
   create_fake_ssh_agent
   ln -s "$FAKE_HOME/not-there-yet" "$DOTFILES_REPO/config/git/local.gitconfig"
-  run --separate-stderr dotyard doctor
+  run --separate-stderr dotyard doctor fix --force
   assert_exit_code 1
   assert_nothing_at "$FAKE_HOME/not-there-yet"
 }
 
-@test "doctor never writes local.gitconfig in a folder outside the repo" {
+@test "doctor fix never writes local.gitconfig in a folder outside the repo" {
   skip_on_macos
   create_fake_ssh_agent
   mv "$DOTFILES_REPO/config/git" "$FAKE_HOME/other-folder"
   echo "my own" >"$FAKE_HOME/other-folder/local.gitconfig"
   ln -s "$FAKE_HOME/other-folder" "$DOTFILES_REPO/config/git"
-  run --separate-stderr dotyard doctor
+  run --separate-stderr dotyard doctor fix --force
   assert_exit_code 1
   assert_contains "$stderr" "outside the dotfiles repo"
   assert_file_text "$FAKE_HOME/other-folder/local.gitconfig" "my own"
 }
 
-@test "doctor still writes a normal local.gitconfig" {
+@test "doctor fix writes a normal local.gitconfig" {
   skip_on_macos
   create_fake_ssh_agent
   run --separate-stderr dotyard doctor
+  assert_nothing_at "$DOTFILES_REPO/config/git/local.gitconfig"
+  run --separate-stderr dotyard doctor fix --force
   assert_contains "$(cat "$DOTFILES_REPO/config/git/local.gitconfig")" "GENERATED FILE"
 }
 

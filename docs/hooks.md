@@ -180,6 +180,9 @@ dotyard, and these variables:
 The old names `DOTFILES` (the repo), `DOTFILES_PLATFORM`, `DOTFILES_COMMAND` and
 `DOTFILES_TOOL` work too. A hook can't read answers from standard input.
 
+A hook doesn't get the 1Password session of dotyard or of your shell. A hook that uses
+`op` has to sign in itself.
+
 ## What a hook gives back
 
 | Output | What dotyard does |

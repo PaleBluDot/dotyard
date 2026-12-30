@@ -1,25 +1,34 @@
-# Doctor's checks for the manifests and dotyard.conf.
+# Doctor's checks for the manifests and dotyard.conf. A mistake in dotyard.conf is only
+# shown, never corrected: only the user knows what the line had to say.
 
 # true once check_manifest has read the tools without problems.
 MANIFEST_IS_VALID=false
 
+# true when dotyard knows no dotfiles repo at all. Set by check_manifest.
+REPO_IS_UNKNOWN=false
+
+# true when dotyard.conf has a mistake in it, or names a repo that isn't there. It isn't
+# sure then what belongs on this machine, so no tool is repaired. Set by
+# check_config_mistakes.
+CONFIG_HAS_MISTAKES=false
+
 # Checks that the dotfiles repo and dotyard's own manifests are there and can be
-# read. check_machine_config checks dotyard.conf.
+# read, and reads the settings. check_machine_config checks dotyard.conf.
 check_manifest() {
   local mistake
   if ! dotfiles_repo_is_there; then
-    # report_config_mistakes has shown it when the repo setting is wrong. With
+    # check_config_mistakes has shown it when the repo setting is wrong. With
     # another mistake, that can be in the line that says where the repo is.
     if [[ -n $REPO_FROM_ENVIRONMENT || -z $DOTYARD_REPO$MACHINE_CONFIG_MISTAKES ]]; then
       report_failed_check "$(print_missing_repo_message)"
       if [[ -z $DOTYARD_REPO ]]; then
-        print_ways_to_get_repo >&2
+        REPO_IS_UNKNOWN=true
+        # doctor fix shows them in its list, see show_problems_for_user.
+        if [[ $DOCTOR_FIXES_PROBLEMS != true ]]; then
+          print_ways_to_get_repo >&2
+        fi
       fi
     fi
-    return 0
-  fi
-  if [[ $YQ_OK != true ]]; then
-    report_failed_check "tools: can't check them without mikefarah/yq"
     return 0
   fi
   if ! print_shipped_files_folder >/dev/null 2>&1; then
@@ -38,10 +47,10 @@ check_manifest() {
   fi
   MANIFEST_IS_VALID=true
   report_passed_check "tools: $(list_manifest_tools | grep -c .) found ($DOTYARD_REPO)"
+  load_settings
 }
 
-# Checks that dotyard.conf is there. load_settings has made the file by now, except
-# in a dry run.
+# Checks that dotyard.conf is in a folder of its own, and shows what is in it.
 check_machine_config() {
   local shown_config
   if [[ $MANIFEST_IS_VALID != true ]]; then
@@ -49,23 +58,16 @@ check_machine_config() {
   fi
   shown_config="$(shorten_home_path "$DOTYARD_CONFIG")"
   if config_folder_links_into_repo; then
-    if [[ $DRY_RUN == true ]]; then
-      log info "dotyard.conf: $(shorten_home_path "$CONFIG_DIR") still links into the repo (dry run; doctor without -d makes it a real folder)"
-    else
-      report_failed_check "dotyard.conf: $(shorten_home_path "$CONFIG_DIR") links into the repo; it must be a real folder"
-    fi
+    report_failed_check "dotyard.conf: $(shorten_home_path "$CONFIG_DIR") links into the repo, and it must be a real folder; remove the link with: rm $(shorten_home_path "$CONFIG_DIR"), then run: dotyard setup"
     return 0
   fi
-  # report_config_mistakes has shown them.
+  # check_config_mistakes has shown them.
   if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
     return 0
   fi
   if [[ ! -f $DOTYARD_CONFIG ]]; then
-    if [[ $DRY_RUN == true ]]; then
-      log info "dotyard.conf: not there yet (dry run; doctor without -d writes it)"
-    else
-      report_failed_check "dotyard.conf: not found at $shown_config"
-    fi
+    # Normal on a new machine.
+    log info "dotyard.conf: not there yet ($shown_config); dotyard setup makes it"
     return 0
   fi
   warn_about_archived_tools_in_config
@@ -82,10 +84,11 @@ config_folder_links_into_repo() {
 # Shows every mistake in dotyard.conf as a failed check, also a repo setting that
 # doesn't lead to a dotfiles repo. This comes before the other checks, because a
 # mistake can make those fail too.
-report_config_mistakes() {
+check_config_mistakes() {
   local mistake
   while IFS= read -r mistake; do
     if [[ -n $mistake ]]; then
+      CONFIG_HAS_MISTAKES=true
       report_failed_check "$mistake"
     fi
   done <<<"$MACHINE_CONFIG_MISTAKES"$'\n'"$(print_repo_setting_mistake)"
@@ -107,20 +110,48 @@ print_repo_setting_mistake() {
   done <<<"$MACHINE_CONFIG_LINES"
 }
 
-# Says that a theme line from an older dotyard does nothing. No failed check: it does no
-# harm.
-warn_about_old_theme_setting() {
+# Checks for a theme line from an older dotyard, which does nothing. With a mistake in
+# the file, that comes first: the file can't be written until it is right.
+check_old_theme_setting() {
   local line_number section key
+  if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
+    return 0
+  fi
   while IFS="$CONF_SEPARATOR" read -r line_number _ section _ key _; do
     if [[ $section == settings && $key == theme ]]; then
-      log warn "$(print_config_line_mistake "$line_number" "dotyard doesn't do themes any more, so this line can go")"
+      report_repairable_problem \
+        "$(print_config_line_mistake "$line_number" "dotyard doesn't do themes any more, so this line can go")" \
+        "take the theme line, which does nothing, out of dotyard.conf" repair_old_theme_setting
     fi
   done <<<"$MACHINE_CONFIG_LINES"
 }
 
+# Takes the theme line out of dotyard.conf. Every other line stays as it is.
+# Exit code: 1 when the file can't be written.
+repair_old_theme_setting() {
+  replace_conf_file "$DOTYARD_CONFIG" print_config_without_theme || return 1
+  log success "dotyard.conf: took out the theme line"
+  read_machine_config_again
+}
+
+# Prints dotyard.conf without the theme line in [[settings]].
+# Exit code: 1 when the file can't be read or printing fails.
+print_config_without_theme() {
+  local line current_section=""
+  while IFS= read -r line || [[ -n $line ]]; do
+    split_conf_line "$line"
+    if [[ $LINE_KIND == section ]]; then
+      current_section="$LINE_SECTION"
+    elif [[ $LINE_KIND == value && $current_section == settings && $LINE_KEY == theme ]]; then
+      continue
+    fi
+    printf '%s\n' "$line" || return 1
+  done <"$DOTYARD_CONFIG" || return 1
+}
+
 # Shows every name in dotyard.conf that no tool can have as a failed check. Any
 # other name is fine: without a manifest, a tool gets the package with its name.
-report_wrong_tool_names_in_config() {
+check_tool_names_in_config() {
   local line_number tool section key
   while IFS="$CONF_SEPARATOR" read -r line_number tool section _ key _; do
     if is_name_list "$section"; then
@@ -161,13 +192,13 @@ tool_is_known() {
 
 # Warns about the names in [[required]] and [[tools]] that can be typing mistakes.
 # It isn't an error: a tool can have only a package with its name.
-warn_about_unknown_tools_in_config() {
+check_unknown_tools_in_config() {
   local line_number section tool
   if [[ $MANIFEST_IS_VALID != true ]]; then
     return 0
   fi
   while IFS="$CONF_SEPARATOR" read -r line_number _ section _ tool _; do
-    # report_wrong_tool_names_in_config has shown the names that no tool can have.
+    # check_tool_names_in_config has shown the names that no tool can have.
     if is_name_list "$section" && [[ -n $tool ]] && name_can_be_a_tool "$tool" && ! tool_is_known "$tool"; then
       log warn "$(print_config_line_mistake "$line_number" \
         "dotyard doesn't know this tool, so link installs the package with that name. Is it a typing mistake?")"

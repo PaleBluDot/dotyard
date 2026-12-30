@@ -14,6 +14,7 @@
 #   choices     what completions offer for the arguments:
 #                 none             nothing
 #                 tools            the names of the tools
+#                 fix-and-tools    the word fix, and the names of the tools
 #                 config-folders   the folders in ~/.config
 #                 folders          any folder
 #                 other words      exactly those words
@@ -34,7 +35,7 @@ Tools|list|<type>|aliases functions tools||print only names: aliases, functions 
 Tools|status|[tool]|tools||show what is installed and linked
 Maintenance|update||none|--dry-run --force --no-color|get the latest dotfiles and show what changed
 Maintenance|self-update||none|--dry-run --check|update dotyard itself
-Maintenance|doctor|[tool]|tools|--dry-run|check what dotyard needs, and fix what it can
+Maintenance|doctor|[fix] [tool]|fix-and-tools|--dry-run --force|show what is wrong, or repair it with doctor fix
 Maintenance|backup|<folder>|folders|--dry-run --force|copy the files listed in backup.conf to a folder
 Maintenance|restore|<folder>|folders|--dry-run|put the files of a backup back
 Maintenance|wipe||none|--dry-run|undo everything dotyard set up on this machine

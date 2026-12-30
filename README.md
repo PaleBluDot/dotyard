@@ -92,8 +92,9 @@ To see what it would do first:
    ```
 
 In a new repo there is nothing to choose yet. Put your first config in it with
-`dotyard add <tool>`. If something doesn't work, `dotyard doctor` checks
-everything dotyard needs, and `dotyard link -dv` shows what it would do.
+`dotyard add <tool>`. If something doesn't work, `dotyard doctor` shows
+what is wrong, `dotyard doctor fix` repairs what it can, and `dotyard link -dv` shows
+what link would do.
 [docs/hooks.md](docs/hooks.md) is about adding your own steps for a tool.
 
 dotyard remembers the place of your repo in its settings. It looks at the
@@ -114,7 +115,7 @@ dotyard archive <tool…>  put away tools you no longer use
 dotyard update           bring this machine up to date with your dotfiles repo
 dotyard self-update      update dotyard itself
 dotyard status [tool]    what's installed and linked
-dotyard doctor [tool]    check the setup and fix what it can
+dotyard doctor [tool]    show what is wrong; dotyard doctor fix repairs it
 dotyard list <what>      list aliases, functions or tools
 dotyard wipe             undo everything dotyard set up here
 dotyard backup <folder>  copy the files listed in your backup.conf to a folder

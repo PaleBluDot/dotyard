@@ -17,8 +17,11 @@ request: they say what was meant, not what happens.
 1. You are in your own worktree, which starts from `main`. Go to the branch of the pull request:
    `git fetch -q origin`, then `git switch --detach origin/branch-name`. For a review of an area,
    use `origin/dev`.
-2. Read the diff with `git diff origin/dev...HEAD`, then every function the change calls and every
-   function that calls it. Most bugs are where new code meets old.
+   For a change that isn't committed yet, you get the path of a worktree. Read
+   `git -C <path> diff HEAD`, and the new files that `git -C <path> status --short` lists. Change
+   nothing in that folder, and mount it read-only in your container.
+2. For a pull request, read the diff with `git diff origin/dev...HEAD`. Then always read every function
+   the change calls and every function that calls it. Most bugs are where new code meets old.
 
 ## Three rounds
 
@@ -38,7 +41,8 @@ request: they say what was meant, not what happens.
   the network. Never mount the home folder or the Docker socket in it.
 - Make up false tokens, keys and passwords. Never use real ones.
 - When you search the web, use general words: no names, code or details of this project.
-- GitHub Actions runs the tests that `docs/testing.md` names. Use its results, and don't run them yourself.
+- For a change that isn't committed yet, run shellcheck and the test files that use it. GitHub Actions runs all the
+  tests later: `docs/testing.md` says when. Don't run them all yourself.
 
 ## Boundaries
 

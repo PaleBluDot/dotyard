@@ -11,7 +11,7 @@
 # newest packages, and the tests should show when a new distro version breaks
 # dotyard.
 
-# ─── bats and yq, in fixed versions ─────────────────────────────────────
+# ─── bats, in a fixed version ───────────────────────────────────────────
 FROM debian:trixie-slim AS test-tools
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git
 COPY install-test-tools /usr/local/bin/

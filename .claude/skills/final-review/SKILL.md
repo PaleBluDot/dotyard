@@ -25,9 +25,11 @@ still open.
 
 For each area, in this order:
 1. Start the `reviewer` for the final review of that area. It calls all three specialists. That makes four
-   agents, so start no other one until its report is in.
-2. Start the `refactorer` with the area and the whole report. It opens one small pull request into `dev`. Wait
-   until every check on its newest commit passes.
+   of the five places, so start nothing else until its report is in.
+2. Start the `refactorer` with the area and the whole report. Before each commit, start `code-reviewer` with
+   the path of its worktree, and send back what it finds. When nothing is left, tell the refactorer to
+   commit, push and open one small pull request into `dev`. Wait until every check on its newest commit
+   passes.
 3. After a critical or high finding, let the specialist who found it look at the fix.
 4. Ask the owner before you squash the pull request, unless they said that you may.
 5. Tell the owner in a few lines what was found, and what is fixed.
