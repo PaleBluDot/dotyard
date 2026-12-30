@@ -1,4 +1,5 @@
-# The init command: gets a dotfiles repo on this machine and remembers its place.
+# The init command: gets a dotfiles repo on this machine, remembers its place, and
+# goes straight on to the setup screen.
 #
 # It clones a repo, makes a new one, or uses a folder that already is one. It
 # never changes a folder that is there, never pushes, and makes nothing on
@@ -136,6 +137,27 @@ stop_at_linked_config_folder() {
   fi
 }
 
+# Prints the last two parts of a git address: owner/repo, for owner/repo itself, for
+# git@github.com:owner/repo.git and for https://github.com/owner/repo.
+#   $1: the address
+print_owner_and_repo() {
+  local address="${1%/}" address_of_owner
+  address="${address%.git}"
+  # In an SSH address a : comes before the owner.
+  address="${address//://}"
+  address_of_owner="${address%/*}"
+  echo "${address_of_owner##*/}/${address##*/}"
+}
+
+# Says whether the repo in INIT_FOLDER was cloned from an address before.
+#   $1: the git address, or owner/repo for one on GitHub
+repo_is_cloned_already() {
+  local cloned_from
+  folder_is_dotfiles_repo "$INIT_FOLDER" || return 1
+  cloned_from="$(git -C "$INIT_FOLDER" config --get remote.origin.url 2>/dev/null)" || return 1
+  [[ $(print_owner_and_repo "$cloned_from") == "$(print_owner_and_repo "$1")" ]]
+}
+
 # Clones the user's dotfiles repo into INIT_FOLDER.
 #   $1: the git address, or owner/repo for one on GitHub
 # Stops the run with exit code 1 when that failed.
@@ -207,6 +229,7 @@ start_setup_after_init() {
     log success "ready; run: dotyard setup"
     return 0
   fi
+  SETUP_STARTED_BY_INIT=true
   # init has no --force, so a --force given to it must not make setup skip the
   # backups. --path was for init, and setup would warn about it.
   FORCE=false
@@ -241,8 +264,12 @@ cmd_init() {
 
   if [[ -n $address ]]; then
     check_repo_address "$address"
-    clone_dotfiles_repo "$address"
-    stop_at_linked_config_folder
+    if repo_is_cloned_already "$address"; then
+      log info "using the dotfiles repo in $shown_folder: it is cloned already"
+    else
+      clone_dotfiles_repo "$address"
+      stop_at_linked_config_folder
+    fi
   elif folder_is_dotfiles_repo "$INIT_FOLDER"; then
     log info "using the dotfiles repo in $shown_folder"
   elif [[ -e $INIT_FOLDER/.git ]]; then

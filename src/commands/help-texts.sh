@@ -116,7 +116,7 @@ What's in the way of a link:
   nothing                   link it
   already our link          "already linked"
   a real file               ask, back it up to <file>.bak, link it
-  a real folder             leave it alone (warn)
+  a real folder             the same, also with --force: never deleted
   a link to somewhere else  ask, replace it
 
 Never touches anything inside the repo (through a linked folder), apart
@@ -145,8 +145,8 @@ the end.
 
   -d  show what would happen, change nothing (doesn't ask for sudo)
   -v  also show the package manager's output and ls -l of each link
-  --force  no questions, no backups: replace files and folders, and fill
-           in 1Password files again
+  --force  no questions, no backups of files: replace what is in the way,
+           and fill in 1Password files again
   --required  add the named tools to [[required]] in dotyard.conf
 
 Examples:
@@ -162,14 +162,15 @@ dotyard unlink [tool...] [-d] [-v] [--force]
 
 Remove tools: the package, then its clones (only real clones of the repo that
 [[clone]] names), then the config links (backups are put back), then the tool
-comes off dotyard.conf. Doesn't ask before removing the package. Hook steps
-aren't undone.
+comes off dotyard.conf. With a tool named, it doesn't ask before removing the
+package. Hook steps aren't undone.
 
 Only removes a package that dotyard installed, with the package manager that
 installed it. One that was there before, or that dotyard installed before it
 remembered them, stays.
 
-  dotyard unlink             pick from the tools in dotyard.conf
+  dotyard unlink             pick from the tools in dotyard.conf, and say yes
+                             once for all of them
   dotyard unlink cowsay      that tool
 
 Removes the package only (pacman -R, apt remove, ...), never its
@@ -194,13 +195,17 @@ show_help_for_init() {
   cat <<'EOF'
 dotyard init [address] [--path <folder>] [-d]
 
-Get your dotfiles repo on this machine. dotyard remembers where it is.
+Get your dotfiles repo on this machine, and go straight on to dotyard setup, where
+you choose your tools. dotyard remembers where the repo is.
 
-  dotyard init owner/repo       clone it from GitHub, then start dotyard setup
+  dotyard init owner/repo       clone it from GitHub, unless it is there already
   dotyard init <git address>    the same, from any git server
   dotyard init --path <folder>  use a repo that is already in that folder
   dotyard init                  make a new, empty repo: a config/ folder and
-                                a first commit
+                                a first commit. It has nothing to set up yet
+
+Leaving setup keeps the repo; dotyard setup goes on later. Without a terminal, and
+with -d, init doesn't start setup.
 
 The repo goes in ~/dotfiles, or in the folder after --path. A folder that is
 already there is never changed, and nothing is pushed or made on GitHub.
@@ -237,7 +242,7 @@ Settings:
   repo               the folder of your dotfiles repo
   theme              a theme in your dotfiles repo, for machines without Omarchy
   shell              your login shell: zsh, bash or fish. This only saves it:
-                     dotyard setup --force also changes the login shell
+                     dotyard setup also changes the login shell
   log_file           the full path of the log
   backup_suffix      the ending of backups, normally .bak
   check_for_updates  true or false: say when there is a new dotyard
@@ -260,27 +265,39 @@ dotyard setup [-d] [-v] [--force] [--no-color]
 Choose what this machine gets. "dotyard" alone does the same. Without a
 dotfiles repo it says how to get one: see dotyard init --help.
 
-The setup screen has four steps:
+The setup screen has three steps:
   1. every tool used on this platform, the ones in dotyard.conf switched on.
      Switched on = link (install + link), switched off = unlink (unlink +
-     remove the package). Required tools can't be switched off here.
+     remove the package, if dotyard installed it). Required tools can't be
+     switched off here. A tool that you switch off stays off until you pick it
+     again, also when its program is still installed.
   2. which of the picked tools are required on this machine.
-  3. the theme (config/omarchy/themes; theme-set switches to it after the
-     tools are set up; keeping the current one changes nothing).
-  4. the login shell: zsh, bash or fish, starting on the current one. Asked
-     once: saved as shell in dotyard.conf, linked, required here, and set
-     with chsh (asks for your password). --force asks again. Not on
-     Windows.
+  3. the login shell: zsh, bash or fish, starting on the current one. Another
+     one is linked, required here, set with chsh, and then saved as shell in
+     dotyard.conf. Not on Windows.
 
-With gum (installed first, priority: high): checkbox lists, with gum's
-keys shown under each list (x toggles, Enter = done); Esc = cancel
-(nothing changes).
+Then it shows what will be installed, linked and removed, and which of your own
+files are in the way, and asks once whether to go on, also with --force. Until you
+say yes no tool changes, and Ctrl-C leaves. There is no way back to an earlier
+step: leave, and start again. After the yes, Ctrl-C stops the work, and says what
+was finished. When something needs sudo, it asks for your password once, before the
+work. chsh asks for it again.
+
+The yes covers your own files too: a file or folder in the way is moved to
+<name>.bak. When there is an old .bak, both stay and the tool isn't linked.
+
+With gum installed: checkbox lists, with the keys above each list. Type to filter,
+Tab switches a tool on or off, Enter = done. Press Tab before Enter: Enter alone
+doesn't switch on the tool that you typed. A gum before 0.15 can't filter, and has
+x instead of Tab. When gum is missing and your package manager has it, setup asks
+once whether to install it.
 Without gum: numbered lists, [x] = on, [R] = required; type numbers to
-switch (1 3 5, 2-4, a = all), Enter = continue.
+switch (1 3 5, 2-4, a = all), Enter = continue, q = leave.
 
   -d  show what would happen, change nothing
   -v  show every step (quiet otherwise; everything goes to the log)
-  --force  no questions, no backups: replace whatever is in the way
+  --force  delete files that are in the way instead of backing them up. The
+           summary names them first. Folders still go to .bak
   --no-color  show the banner without colour
 EOF
 }

@@ -9,6 +9,9 @@ FAILED_COMMAND=""
 FAILED_FILE=""
 FAILED_LINE=""
 
+# true while the setup screen asks its questions, before anything is changed.
+SETUP_ASKS_QUESTIONS=false
+
 # Remembers a command that failed. It doesn't print anything: Bash 3.2 also runs
 # this trap for commands that may fail, such as the ones tested by an if.
 #   $1: the file it is in
@@ -38,10 +41,22 @@ log_run_end() {
   # The normal value. Ctrl-C during a "while IFS= read" gets here with the empty IFS
   # of that read, and the code below would then not split lines into words.
   local IFS=$' \t\n'
+  # Ctrl-C at a moment when run_cmd didn't run a command. It has said it otherwise.
+  # Bash exits with 130 then, but gives this trap a 0. A run that isn't stopped never
+  # ends with 0 while there is work in progress.
+  if [[ ($exit_code -eq 0 || $exit_code -eq 130) && -n $WORK_IN_PROGRESS ]]; then
+    exit_code=130
+    log error "$(print_interrupted_work)"
+  # The same for Ctrl-C at a question of the setup screen, or at sudo's.
+  elif [[ ($exit_code -eq 0 || $exit_code -eq 130) && $SETUP_ASKS_QUESTIONS == true ]]; then
+    exit_code=130
+    # The terminal shows ^C on the line of the question.
+    print_always ""
+    print_setup_cancelled
   # The run stopped at a command that failed: say which one. Not after an
   # "exit 1" in the code, because then the reason was already printed. The
   # remembered failure only counts when it is also the last command.
-  if [[ $exit_code -ne 0 && -n $FAILED_LINE && $last_command == "$FAILED_COMMAND" &&
+  elif [[ $exit_code -ne 0 && -n $FAILED_LINE && $last_command == "$FAILED_COMMAND" &&
     $last_command != exit && $last_command != "exit "* ]]; then
     log error "command failed (exit $exit_code) at $(print_failed_place): $FAILED_COMMAND"
   fi

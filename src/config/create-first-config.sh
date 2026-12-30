@@ -123,10 +123,10 @@ use_imported_config() {
   done <<<"$IMPORTED_SETTINGS"
 }
 
-# Writes dotyard.conf when there is none yet. Stops the run with exit code 1 when
-# the file can't be written, except for doctor.
+# Makes the first dotyard.conf when there is none yet: finds an old config, uses it
+# for this run, and writes the file. The setup screen writes it later, after a yes.
 create_first_config() {
-  local shown_config_file old_file_note=""
+  local shown_config_file
   # Also when it is a broken link (-L) or a folder: load_machine_config reports
   # those, in a dry run too.
   if [[ -z $DOTYARD_REPO || -e $DOTYARD_CONFIG || -L $DOTYARD_CONFIG ]]; then
@@ -137,6 +137,9 @@ create_first_config() {
   sort_old_config_records
   use_imported_config
 
+  if [[ $SETUP_WAITS_FOR_YES == true ]]; then
+    return 0
+  fi
   if [[ $DRY_RUN == true ]]; then
     if [[ -n $OLD_CONFIG_ORIGIN ]]; then
       log info "dry run, would write $shown_config_file from $OLD_CONFIG_ORIGIN ($(describe_imported_tools))"
@@ -145,7 +148,14 @@ create_first_config() {
     fi
     return 0
   fi
+  write_first_config
+}
 
+# Writes the first dotyard.conf, with what sort_old_config_records found. Stops the
+# run with exit code 1 when the file can't be written, except for doctor.
+write_first_config() {
+  local shown_config_file old_file_note=""
+  shown_config_file="$(shorten_home_path "$DOTYARD_CONFIG")"
   # It has shown an error when this fails. Without the file it isn't sure which
   # tools are required, so only doctor goes on: it helps to find the problem.
   if ! create_config_file "$IMPORTED_SETTINGS" "$IMPORTED_REQUIRED_TOOLS" "$IMPORTED_OTHER_TOOLS"; then

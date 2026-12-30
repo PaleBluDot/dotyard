@@ -136,6 +136,12 @@ prepare_command() {
     setup | update) print_banner ;;
     status | doctor) print_version_title ;;
   esac
+  # The setup screen writes nothing until the user says yes.
+  if [[ $command_name == setup ]]; then
+    read_settings_without_writing
+    warn_unused_flags "$command_name"
+    return 0
+  fi
   # doctor first has to check that the tools can be read. It does the next
   # steps itself.
   if [[ $command_name != doctor ]]; then

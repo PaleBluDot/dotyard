@@ -1,7 +1,8 @@
 # Links one config from the dotfiles repo into the home folder.
 #
 # create_symlink does that, also for dotyard's own command. What is in the way
-# is only replaced after asking, or with --force. A file is backed up first.
+# is only replaced after asking, or with --force. A file or folder is backed up first.
+# --force makes no backup of a file, but it does of a folder: that can hold a lot.
 #
 # Nothing is deleted before the link is there. What is in the way is first moved
 # aside in its own folder, and goes back when the link can't be made or when a
@@ -217,21 +218,33 @@ undo_unfinished_replacement() {
 # Exit code: 1 when it was left alone, also because the backup failed.
 clear_away_file() {
   local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
-  local backup_path="$destination_path$BACKUP_SUFFIX" shown_backup="$shown_destination$BACKUP_SUFFIX"
   if [[ $FORCE == true ]]; then
     log warn "$tool: --force: replacing the real file $shown_destination, no backup"
     move_aside "$tool" "$destination_path" "$(print_temporary_place "$destination_path")"
     return
   fi
+  move_to_backup "$tool" "$2" file
+}
 
+# Moves a real file or folder to a backup next to it, after asking. --force doesn't
+# ask.
+#   $1: the tool
+#   $2: the destination, a path in the home folder
+#   $3: file or folder, for the messages
+# Exit code: 1 when it was left alone, also because the backup failed.
+move_to_backup() {
+  local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2" kind="$3"
+  local backup_path="$destination_path$BACKUP_SUFFIX" shown_backup="$shown_destination$BACKUP_SUFFIX"
   # Never replace an older backup.
   if [[ -e $backup_path || -L $backup_path ]]; then
-    log error "$tool: $shown_destination is a real file, and an old backup $shown_backup is in the way; check it, delete it, then run link again"
+    log error "$tool: $shown_destination is a real $kind, and an old backup $shown_backup is in the way; check it, move it away, then run dotyard again"
     return 1
   fi
-  if [[ $DRY_RUN == true ]]; then
+  if [[ $FORCE == true ]]; then
+    log debug "$tool: --force: backing up $shown_destination without asking"
+  elif [[ $DRY_RUN == true ]]; then
     log info "dry run, would ask: back up $shown_destination to $shown_backup and replace it?"
-  elif ! ask_yes_or_no "$tool: $shown_destination is a real file. Back it up to $shown_backup and replace it?"; then
+  elif ! ask_yes_or_no "$tool: $shown_destination is a real $kind. Back it up to $shown_backup and replace it?"; then
     log warn "$tool: left $shown_destination alone"
     return 1
   fi
@@ -244,23 +257,19 @@ clear_away_file() {
   fi
 }
 
-# Removes a real folder, but only with --force: there is no backup.
+# Moves a real folder to a backup, after asking. It is never deleted, also not with
+# --force.
 #   $1: the tool
 #   $2: the destination, a path in the home folder
 # Exit code: 1 when it was left alone.
 clear_away_folder() {
   local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
   check_folder_is_without_dotfiles_repo "$tool" "$destination_path" || return 1
-  if [[ $FORCE != true ]]; then
-    log warn "$tool: $shown_destination is a real folder; left it alone (--force replaces it, with no backup)"
-    return 1
-  fi
   if is_home_or_config_folder "$destination_path"; then
     log error "$tool: $shown_destination is your home folder or ~/.config itself; never deleted"
     return 1
   fi
-  log warn "$tool: --force: deleting the real folder $shown_destination, no backup"
-  move_aside "$tool" "$destination_path" "$(print_temporary_place "$destination_path")"
+  move_to_backup "$tool" "$2" folder
 }
 
 # Removes a link to something else, after asking.

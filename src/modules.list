@@ -33,6 +33,7 @@ config/login-shell.sh
 config/read-old-config.sh
 config/create-first-config.sh
 config/follow-installed-tools.sh
+config/settings-for-setup.sh
 config/choose-tools.sh
 
 # Installing and removing packages.
@@ -87,9 +88,11 @@ ui/ask-questions.sh
 ui/run-summary.sh
 ui/banner.sh
 ui/gum-lists.sh
+ui/show-progress.sh
 ui/setup-screen.sh
 ui/pick-setup-tools.sh
-ui/pick-theme-and-shell.sh
+ui/pick-login-shell.sh
+ui/setup-plan.sh
 ui/apply-setup.sh
 
 # The commands. A long one has more than one file.
