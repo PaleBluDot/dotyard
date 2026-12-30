@@ -11,15 +11,15 @@ dotyard add <tool...> [-d] [-v] [--force]
 Adopt an existing tool config from ~/.config/<tool> into the dotfiles repo:
   1. Copies ~/.config/<tool> into config/<tool> in the repo.
   2. Detects the package that installed the tool on this machine.
-  3. Adds an entry into config/dotfiles/manifest.yml with the package
-     and links mapping.
+  3. Writes the package or the link in ~/.config/dotyard/dotyard.conf, only
+     when dotyard's own manifest and the defaults don't fit.
   4. Backs up ~/.config/<tool> to <tool>.bak (or deletes with --force).
      An older <tool>.bak is never replaced: add stops before it starts.
   5. Links the tool into place and adds it to [[tools]] in dotyard.conf.
 
   -d  show what would happen, change nothing
   -v  show every step
-  --force  overwrite existing repo config or manifest.yml entry
+  --force  overwrite an existing config/<tool> in the repo
 
 Example:
   dotyard add starship
@@ -35,7 +35,8 @@ dotyard remove <tool...> [-d] [-v] [--force]
 Reverse dotyard add without removing the installed package:
   1. Removes the repo symlink at ~/.config/<tool>.
   2. Restores ~/.config/<tool>.bak when it exists.
-  3. Removes the tool from dotyard.conf and manifest.yml.
+  3. Removes the tool from dotyard.conf, and the link that add wrote there.
+     A package section stays: it can be your own.
   4. Removes config/<tool> from the repo.
 
 The live config must still be a link into this repo. Without --force, a
@@ -64,11 +65,16 @@ No tool = every tool in dotyard.conf. --required adds the named tools to
 [[required]] instead (unlink and the interactive screen keep those).
 
 Order: priority: high first, then the required tools, then the rest.
-A tool with nothing to install here (~ in manifest.yml, or no package:) is
-still linked, and dotyard checks that its command is there. A tool that
-isn't used on this platform is skipped. Repos under clone: are cloned once
-the links are in place, only when missing (an existing clone is never
-touched). Then config/dotfiles/hooks/<tool>.sh runs, if there is one.
+A tool is a folder or file in the repo's config/. Its package and links come
+from ~/.config/dotyard/dotyard.conf, then dotyard's own manifests, then the
+defaults: a package with the tool's name, and config/<tool> linked to
+~/.config/<tool>. The first package manager that has the tool and works here
+is used: the system's own, yay or paru, mise, cargo, npm.
+A tool with nothing to install here (a package of -) is still linked, and
+dotyard checks that its command is there. A tool that isn't used on this
+platform is skipped. Repos under [[clone]] are cloned once the links are in
+place, only when missing (an existing clone is never touched). Then your own
+hook for the tool runs, if there is one in ~/.config/dotyard/hooks/.
 
 A tool that used to link its whole folder and now links files inside it:
 the old folder link becomes a real folder, and clones that were made
@@ -123,10 +129,14 @@ show_help_for_unlink() {
   cat <<'EOF'
 dotyard unlink [tool...] [-d] [-v] [--force]
 
-Remove tools: the package, then its clones (only real clones of the repo
-manifest.yml names), then the config links (backups are put back), then
-the tool comes off dotyard.conf. Doesn't ask before removing the package.
-Hook steps aren't undone.
+Remove tools: the package, then its clones (only real clones of the repo that
+[[clone]] names), then the config links (backups are put back), then the tool
+comes off dotyard.conf. Doesn't ask before removing the package. Hook steps
+aren't undone.
+
+Only removes a package that dotyard installed, with the package manager that
+installed it. One that was there before, or that dotyard installed before it
+remembered them, stays.
 
   dotyard unlink             interactive: pick from the tools in dotyard.conf
   dotyard unlink cowsay      that tool
@@ -185,8 +195,8 @@ dotyard wipe [-d] [-v]
 Undo everything dotyard set up on this machine, to test it again from
 scratch:
   - every tool used here: remove its clones, its links and system copies
-    (backups are put back), and for the tools in dotyard.conf its package
-    (not the required ones)
+    (backups are put back), and the package that dotyard installed for it
+    (not for the required ones)
   - then dotyard's own link (~/.local/bin/dotyard)
 
 Kept: required packages, dotyard.conf (so "dotyard link" sets up the
@@ -283,14 +293,14 @@ dotyard doctor [tool] [-d] [-v]
 Check that everything dotyard needs is in place, and fix what it can:
   OS and package manager, git, yq (installs either when missing; on
   Debian/Ubuntu yq comes from its GitHub release, checksum-verified),
-  manifest.yml and dotyard.conf, the dotyard command link, PATH, and every
-  tool in manifest.yml (platform names, link sources, hooks). It also
-  makes dotyard.conf match the tools that are installed.
+  dotyard's manifests and dotyard.conf, the dotyard command link, PATH, and
+  every tool (links, hooks). It also makes dotyard.conf match the tools that
+  are installed.
 
   dotyard doctor          everything above
-  dotyard doctor nvim     one tool: OS, yq and manifest.yml (git too when
-                           it clones a repo), then its manifest.yml
-                           problems, package and command here, its hook,
+  dotyard doctor nvim     one tool: OS, yq and the manifests (git too when
+                           it clones a repo), then its problems in
+                           dotyard.conf, package and command here, its hook,
                            and each link (source there, linked or not)
 
 It also notes what a reinstall would lose. These aren't failed checks:
@@ -370,7 +380,7 @@ Names only, one per line, so it pipes into fzf or grep:
   aliases     every alias in config/shell/aliases, sorted, each once
               (the ones set only for zsh or only for bash too)
   functions   every function in config/shell/functions/, sorted
-  tools       every tool, in manifest.yml order, then the hook-only ones
+  tools       every tool, in alphabetical order
 
 Changes nothing. aliases and functions work without yq.
 

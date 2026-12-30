@@ -4,9 +4,9 @@
 # need no network. fake-machine.bash links it as apt, apt-cache, apt-mark, dpkg,
 # dpkg-query and brew. It only knows the calls dotyard makes.
 #
-# "Installing" a package makes a file in installed-packages/, with the name of the
-# package manager in it, and a small program in installed-programs/. Removing it
-# deletes both. Every call is written to command-log, for tests that check what
+# "Installing" a package makes an empty file in installed-packages/, another one in
+# installed-with-<package manager>/, and a small program in installed-programs/.
+# Removing it deletes them. Every call is written to command-log, for tests that check what
 # was run.
 #
 # A package called no-such-package can't be installed.
@@ -32,7 +32,8 @@ program_of_package() {
 install_package() {
   local program_path
   program_path="$FAKE_MACHINE/installed-programs/$(program_of_package "$1")"
-  echo "$COMMAND_NAME" >"$FAKE_MACHINE/installed-packages/$1"
+  mkdir -p "$FAKE_MACHINE/installed-with-$COMMAND_NAME"
+  touch "$FAKE_MACHINE/installed-packages/$1" "$FAKE_MACHINE/installed-with-$COMMAND_NAME/$1"
   printf '#!/bin/sh\necho "pretend program 1.0"\n' >"$program_path"
   chmod 755 "$program_path"
 }
@@ -40,7 +41,7 @@ install_package() {
 # Pretends to remove a package.
 # Argument 1: the package name.
 remove_package() {
-  rm -f "$FAKE_MACHINE/installed-packages/$1"
+  rm -f "$FAKE_MACHINE/installed-packages/$1" "$FAKE_MACHINE/installed-with-$COMMAND_NAME/$1"
   rm -f "$FAKE_MACHINE/installed-programs/$(program_of_package "$1")"
 }
 
@@ -55,8 +56,9 @@ is_package_installed() {
 # Argument 1: apt or brew.
 list_packages_installed_with() {
   local package_file
-  for package_file in "$FAKE_MACHINE/installed-packages"/*; do
-    if [[ -f $package_file && $(cat "$package_file") == "$1" ]]; then
+  for package_file in "$FAKE_MACHINE/installed-with-$1"/*; do
+    # Without any package, the * stays a *.
+    if [[ -f $package_file ]]; then
       basename "$package_file"
     fi
   done

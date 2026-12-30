@@ -26,21 +26,20 @@ check_created_manifests() {
   create_manifest fd.conf '[[package]]' 'apt = fd-find' '[[link]]' 'folder = ~/elsewhere'
   check_created_manifests
   assert_exit_code 0
-  assert_same_text "1 manifests and 0 hooks are fine" "$output"
+  assert_same_text "1 manifests are fine" "$output"
 }
 
 @test "check-manifests finds unknown sections, keys and managers" {
-  # The wrong value on line 2 isn't reported: values are only checked in a
-  # manifest that reads without mistakes.
   create_manifest fd.conf '[[tool]]' 'platforms = linux beos' 'colour = red' \
     '[[package]]' 'zypper = fd' '[[link.beos]]' '[[bat.package]]'
   check_created_manifests
   assert_exit_code 1
-  assert_same_text 'manifests/fd.conf:3: unknown key colour in [[tool]]
+  assert_same_text 'manifests/fd.conf:2: unknown platform: beos
+manifests/fd.conf:3: unknown key colour in [[tool]]
 manifests/fd.conf:5: unknown key zypper in [[package]]
 manifests/fd.conf:6: unknown section [[link.beos]]
 manifests/fd.conf:7: unknown section [[bat.package]]' "$output"
-  assert_contains "$stderr" "4 problem(s)"
+  assert_contains "$stderr" "5 problem(s)"
 }
 
 @test "check-manifests finds unknown platforms" {
@@ -48,8 +47,7 @@ manifests/fd.conf:7: unknown section [[bat.package]]' "$output"
   create_manifest fd.conf '[[tool]]' 'platforms = linux beos *'
   check_created_manifests
   assert_exit_code 1
-  assert_same_text 'manifests/fd.conf:2: unknown platform beos
-manifests/fd.conf:2: unknown platform *' "$output"
+  assert_same_text 'manifests/fd.conf:2: unknown platform: beos *' "$output"
 }
 
 @test "check-manifests doesn't call a manifest with a mistake a default one" {

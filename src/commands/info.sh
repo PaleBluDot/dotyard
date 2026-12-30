@@ -55,6 +55,14 @@ print_found_package_managers() {
   echo "${found_managers:-none}"
 }
 
+# Prints the folder with the manifests that ship with dotyard, or nothing when
+# they aren't there. info only shows that, so the error message is left out.
+print_shipped_manifests_path() {
+  local shipped_files_folder
+  shipped_files_folder="$(print_shipped_files_folder 2>/dev/null)" || return 0
+  echo "$shipped_files_folder/manifests"
+}
+
 # Prints the path of the log: the log_file setting, or the default.
 print_log_path() {
   # In the same way as use_log_file_setting reads it. Sets FULL_PATH.
@@ -94,6 +102,7 @@ show_program_and_platform() {
   print_info_line "version" "$(print_dotyard_version)"
   print_info_line "installed as" "$(print_install_method)"
   print_info_path "program" "$SELF_FILE"
+  print_info_path "manifests" "$(print_shipped_manifests_path)"
 
   printf '\nPlatform\n'
   print_info_line "system" "${DOTYARD_OS:-not supported}${DOTYARD_DISTRO:+, $DOTYARD_DISTRO}"
@@ -110,11 +119,11 @@ show_file_locations() {
   if [[ -n $DOTYARD_REPO ]]; then
     print_info_line "version" "$(print_clone_version "$DOTYARD_REPO")"
   fi
-  print_info_path "manifest" "$DOTYARD_TOOLS"
-  print_info_path "hooks" "$HOOKS_DIR"
+  print_info_path "tools" "$DOTYARD_TOOLS"
 
   printf '\nThis machine\n'
   print_info_path "settings" "$DOTYARD_CONFIG"
+  print_info_path "hooks" "$HOOKS_DIR"
   print_info_path "log" "$(print_log_path)"
   print_info_line "journal" "journalctl -t dotyard  (on Linux with systemd)"
   print_info_path "state" "$INSTALLED_TOOLS_FILE"

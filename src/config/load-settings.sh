@@ -1,12 +1,13 @@
 # Reads the config files at the start of a run and applies the settings.
 #
-# There are two config files, and the hooks:
-#   config/dotfiles/manifest.yml      in the dotfiles repo: every tool, with its
-#                                     package, links and clones
-#   config/dotfiles/hooks/<tool>.sh   in the dotfiles repo: extra steps for one
-#                                     tool (optional)
+# These are the files:
+#   config/<tool>                     in the dotfiles repo: the configs of a tool
+#   manifests/<tool>.conf             ships with dotyard: the package, links and
+#                                     clones of a tool, where the defaults are wrong
 #   ~/.config/dotyard/dotyard.conf    what this machine uses: its settings and
-#                                     tools
+#                                     tools, and the user's changes to the manifests
+#   ~/.config/dotyard/hooks/          the user's own scripts to install a tool or
+#                                     do extra steps for it (optional)
 
 # Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"
@@ -17,37 +18,40 @@ THEME=""
 
 # Prints the answer to a question about a YAML file. Uses mikefarah's yq.
 #   $1: the question, in yq's language
-#   $2: the file. Default: manifest.yml.
+#   $2: the file
 query_yaml() {
-  yq eval "$1" "${2:-$DOTYARD_TOOLS}"
+  yq eval "$1" "$2"
 }
 
-# Says whether there is a manifest.yml and a yq to read it with.
-manifest_can_be_read() {
-  [[ -n $DOTYARD_TOOLS && -f $DOTYARD_TOOLS ]] && command -v yq >/dev/null 2>&1
+# Says whether there is a config/ folder with tools, and a yq to read config.yml
+# with.
+settings_can_be_read() {
+  [[ -n $DOTYARD_TOOLS && -d $DOTYARD_TOOLS ]] && command -v yq >/dev/null 2>&1
 }
 
-# Reads manifest.yml, the hooks and dotyard.conf, and applies the settings. Does
-# nothing when manifest.yml can't be read yet.
+# Reads the tools, the hooks and dotyard.conf, and applies the settings. Does
+# nothing when they can't be read yet. Not for a command that only prints: this can
+# write dotyard.conf and the log file.
 #
 # Call this directly, not inside $(...). That would be a separate process, and
 # everything it read would be lost when that process ends.
 load_settings() {
-  if ! manifest_can_be_read; then
+  if ! settings_can_be_read; then
     return 0
   fi
   load_manifest
+  # Without the tools, a first dotyard.conf would be written without them too.
+  if [[ $MANIFEST_LOADED != true ]]; then
+    return 0
+  fi
   # Asked once here, so that every $(...) after this has the answer already.
   has_graphical_interface || true
-  # A command that only prints doesn't make a dotyard.conf, and status doesn't
-  # either: it only reads, but it does write a log.
-  if ! command_only_prints "$COMMAND_NAME" && [[ $COMMAND_NAME != status ]]; then
+  # status only reads, so it doesn't make a dotyard.conf.
+  if [[ $COMMAND_NAME != status ]]; then
     create_first_config
   fi
   load_machine_config
   case "$COMMAND_NAME" in
-    # It doesn't need the file.
-    list) ;;
     # doctor shows the mistakes as failed checks.
     doctor) ;;
     # status changes nothing, so it can go on with the lines that are fine.
@@ -61,10 +65,7 @@ load_settings() {
   THEME="${value:-$THEME}"
   value="$(print_setting backup_suffix)"
   BACKUP_SUFFIX="${value:-$BACKUP_SUFFIX}"
-  # That makes the log file, so not for a command that only prints either.
-  if ! command_only_prints "$COMMAND_NAME"; then
-    use_log_file_setting
-  fi
+  use_log_file_setting
   log debug "settings: backup_suffix=$BACKUP_SUFFIX log_file=${LOG_FILE:-<none>}"
 }
 
@@ -86,20 +87,29 @@ use_log_file_setting() {
   fi
 }
 
-# Stops the run with exit code 1 when the tools can't be read, and says what to
-# do. For commands that need them. dotyard.conf may be missing: that is normal on
-# a new machine.
-require_manifest() {
-  if [[ -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
-    log error "manifest.yml not found${DOTYARD_TOOLS:+ at $DOTYARD_TOOLS}; run: dotyard doctor"
+# Stops the run with exit code 1 when there is no dotfiles repo with a config/
+# folder.
+require_config_folder() {
+  if [[ -z $DOTYARD_TOOLS || ! -d $DOTYARD_TOOLS ]]; then
+    log error "no dotfiles repo with a config/ folder found${DOTYARD_TOOLS:+ at $DOTYARD_REPO}; run: dotyard doctor"
     exit 1
   fi
+}
+
+# Stops the run with exit code 1 when the tools can't be read, and says what to
+# do. For commands that need them. dotyard.conf may be missing: that is normal on
+# a new machine. load_settings has checked it for mistakes.
+require_manifest() {
+  require_config_folder
   if ! command -v yq >/dev/null 2>&1; then
     log error "yq is not installed; run: dotyard doctor"
     exit 1
   fi
   if [[ $MANIFEST_LOADED != true ]]; then
-    log error "manifest.yml can't be read; run: dotyard doctor"
+    # Shows its own error message when they aren't there.
+    print_shipped_files_folder >/dev/null || exit 1
+    show_shipped_manifest_mistakes
+    log error "nothing changed; dotyard's own manifests have mistakes in them. Install dotyard again (see the README)"
     exit 1
   fi
 }

@@ -7,8 +7,9 @@
 # packages needs all of them.
 #   $1: the tool
 tool_is_installed() {
-  local tool="$1" package
+  local tool="$1" manager package
   set_tool_package "$tool"
+  manager="$TOOL_PACKAGE_MANAGER"
   package="$TOOL_PACKAGE"
   if [[ $package != *" "* ]]; then
     set_tool_command "$tool"
@@ -16,7 +17,7 @@ tool_is_installed() {
       return 0
     fi
   fi
-  [[ -n $package ]] && print_package_version "$package" >/dev/null
+  [[ -n $package ]] && print_package_version "$manager" "$package" >/dev/null
 }
 
 # Prints where an installed tool was found: the path of its command, or its
@@ -24,19 +25,21 @@ tool_is_installed() {
 #   $1: the tool
 # Exit code: 1 when it isn't installed.
 print_tool_location() {
-  local tool="$1" command_path package
-  package="$(print_tool_package "$tool")"
+  local tool="$1" command_path manager package
+  set_tool_package "$tool"
+  manager="$TOOL_PACKAGE_MANAGER"
+  package="$TOOL_PACKAGE"
   if [[ $package == *" "* ]]; then
-    print_package_version "$package" >/dev/null || return 1
-    echo "$PKG_MANAGER packages ${package// /, }"
+    print_package_version "$manager" "$package" >/dev/null || return 1
+    echo "$manager packages ${package// /, }"
     return 0
   fi
   if command_path="$(command -v "$(print_tool_command "$tool")" 2>/dev/null)"; then
     echo "$command_path"
     return 0
   fi
-  if [[ -n $package ]] && print_package_version "$package" >/dev/null; then
-    echo "$PKG_MANAGER package $package"
+  if [[ -n $package ]] && print_package_version "$manager" "$package" >/dev/null; then
+    echo "$manager package $package"
     return 0
   fi
   return 1
@@ -47,9 +50,9 @@ print_tool_location() {
 # don't know --version and open a window instead.
 #   $1: the tool
 print_installed_version() {
-  local tool="$1" package version
-  package="$(print_tool_package "$tool")"
-  if [[ -n $package ]] && version="$(print_package_version "$package")"; then
+  local tool="$1" version
+  set_tool_package "$tool"
+  if [[ -n $TOOL_PACKAGE ]] && version="$(print_package_version "$TOOL_PACKAGE_MANAGER" "$TOOL_PACKAGE")"; then
     echo "$version"
     return 0
   fi
@@ -78,12 +81,12 @@ print_command_version() {
 # isn't installed gets the version that would be installed.
 #   $1: the tool
 print_tool_with_version() {
-  local tool="$1" package
-  package="$(print_tool_package "$tool")"
+  local tool="$1"
   if tool_is_installed "$tool"; then
     print_name_with_version "$tool" "$(print_installed_version "$tool")"
-  elif [[ $DRY_RUN == true && -n $package ]]; then
-    print_name_with_version "$tool" "$(print_available_version "$package")"
+  elif [[ $DRY_RUN == true && -n $TOOL_PACKAGE ]]; then
+    # tool_is_installed has set these two.
+    print_name_with_version "$tool" "$(print_available_version "$TOOL_PACKAGE_MANAGER" "$TOOL_PACKAGE")"
   else
     echo "$tool"
   fi

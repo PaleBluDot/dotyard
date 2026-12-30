@@ -60,7 +60,7 @@ EOF
 print_environment_table() {
   cat <<'EOF'
 DOTYARD_REPO|the folder of your dotfiles repo
-DOTYARD_THEME_NO_RELOAD|passed on to the hooks, which then don't reload programs for a new theme
+DOTYARD_THEME_NO_RELOAD|passed on to your theme hook, which then doesn't reload programs
 EOF
 }
 

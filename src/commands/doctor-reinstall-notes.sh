@@ -96,8 +96,7 @@ list_packages_of_tools() {
     set_tool_package "$tool"
     # Not quoted on purpose: a tool can have several packages.
     for package in $TOOL_PACKAGE; do
-      # aur/ only says where the package comes from.
-      echo "${package#aur/}"
+      echo "$package"
     done
   done < <(list_manifest_tools)
 }
@@ -148,17 +147,12 @@ note_hand_installed_packages_of() {
 # [[packages]]. Not when the tools or dotyard.conf can't be read: every package would
 # look unknown then.
 note_hand_installed_packages() {
-  local manager packages_of_tools
   if [[ $MANIFEST_IS_VALID != true || -n $MACHINE_CONFIG_MISTAKES ]]; then
     return 0
   fi
-  packages_of_tools="$(list_packages_of_tools)"
-  for manager in pacman apt dnf brew; do
-    # Linux can have brew next to its own package manager.
-    if [[ $manager == "$PKG_MANAGER" || $manager == brew ]]; then
-      note_hand_installed_packages_of "$manager" "$packages_of_tools"
-    fi
-  done
+  # Only the system's own package manager. link doesn't install with another one that
+  # can be there too, such as brew on Linux.
+  note_hand_installed_packages_of "$PKG_MANAGER" "$(list_packages_of_tools)"
 }
 
 # ─── Ignored files without a backup ─────────────────────────────────────
@@ -173,7 +167,7 @@ list_paths_in_backup_conf() {
     return 0
   fi
   read_backup_list_file 2>/dev/null
-  while IFS="$FIELD_SEPARATOR" read -r tool path; do
+  while IFS="$CONF_SEPARATOR" read -r tool path; do
     if [[ -n $path ]] && ! is_line_in_list "$tool" "$TOOLS_FOR_OTHER_MACHINES"; then
       print_path_to_back_up "$path"
     fi

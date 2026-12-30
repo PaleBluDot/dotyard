@@ -29,12 +29,13 @@ exists in their own images, or for a GitHub-hosted runner.
 
 | Path | What it holds |
 |---|---|
-| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo. `hooks.bats` runs the hooks on their own, `check-manifests.bats` runs that script, and `read-conf-file.bats` tests the reader of `.conf` files |
+| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo. `run-hooks.bats` tests when dotyard runs a hook, `check-manifests.bats` runs that script, and `read-conf-file.bats` tests the reader of `.conf` files |
 | `tests/real-packages/` | One machine from new to wiped, with the real ones |
 | `tests/fake-machine.bash` | Makes the fake home, runs dotyard on it, and has the `assert_` checks |
 | `tests/fake-release.bash` | Makes pretend releases of dotyard, to install and update from |
 | `tests/fake-commands/` | The pretend package manager, sudo, curl, gh, logger and 1Password's op |
 | `tests/fixtures/dotfiles/` | A dotfiles repo with three tools: git, starship and fd |
+| `tests/fixtures/manifests/` | Manifests with a mix of links for those tools. `use-manifests.bats` uses the shipped ones |
 | `tests/Dockerfile` | The images |
 | `tests/install-test-tools` | Downloads bats and yq in fixed versions, and checks them |
 | `tests/require-container.bash` | Refuses to run anywhere else |

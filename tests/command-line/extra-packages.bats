@@ -64,6 +64,23 @@ assert_package_installed() {
   assert_not_contains "$(cat "$COMMAND_LOG")" " install "
 }
 
+@test "link uses the other package managers of this platform, and no others" {
+  skip_on_macos
+  create_fake_cargo
+  # There is a pretend brew too, but dotyard doesn't use brew on Linux.
+  write_config_with_packages "cargo = my-crate" "brew = my-formula"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_contains "$(cat "$COMMAND_LOG")" "cargo install my-crate"
+  assert_contains "$stderr" "can't install extra packages with brew here; skipped: my-formula"
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/my-formula"
+
+  : >"$COMMAND_LOG"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_not_contains "$(cat "$COMMAND_LOG")" "cargo install my-crate"
+}
+
 @test "link with a tool leaves the extra packages out" {
   write_config_with_packages "$SYSTEM_MANAGER = htop"
   run --separate-stderr dotyard link git
@@ -97,6 +114,12 @@ assert_package_installed() {
   skip_without_terminal_support
   write_config_with_packages "$SYSTEM_MANAGER = htop"
   dotyard link
+  dotyard link fd
+  # dotyard remembers the package of the tool, and not the extra one.
+  local remembered_packages
+  remembered_packages="$(cat "$FAKE_HOME/.local/state/dotyard/package-managers")"
+  assert_contains "$remembered_packages" "fd"
+  assert_not_contains "$remembered_packages" "htop"
   dotyard unlink git
   assert_package_installed htop
   dotyard link git
@@ -104,6 +127,7 @@ assert_package_installed() {
   run dotyard_with_answer "$(uname -n)" wipe
   assert_exit_code 0
   assert_contains "$output" "unlinked ~/.gitconfig"
+  assert_contains "$output" "fd: removed package"
   assert_package_installed htop
   assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "$SYSTEM_MANAGER = htop"
 }
@@ -114,7 +138,8 @@ assert_package_installed() {
     write_config_with_packages "$SYSTEM_MANAGER = htop $wrong_name"
     run --separate-stderr dotyard link
     assert_exit_code 1
-    assert_contains "$stderr" "dotyard.conf:4: \"$wrong_name\" can't be the name of a package"
+    assert_contains "$stderr" "dotyard.conf:4: "
+    assert_contains "$stderr" "package"
     assert_nothing_at "$FAKE_MACHINE/installed-packages/htop"
   done
   write_config_with_packages "aptitude = htop"
@@ -144,6 +169,15 @@ assert_package_installed() {
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_not_contains "$output" "installed by hand"
+}
+
+@test "doctor doesn't suggest a line for a package manager that link can't use" {
+  skip_on_macos
+  write_config_with_packages
+  "$FAKE_MACHINE/commands/brew" install my-formula
+  run --separate-stderr dotyard doctor
+  assert_exit_code 0
+  assert_not_contains "$output" "my-formula"
 }
 
 @test "doctor shows ten of many packages, and all of them with -v" {

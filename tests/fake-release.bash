@@ -24,7 +24,7 @@ write_dotyard_with_version() {
 create_release_folder() {
   mkdir -p "$2"
   write_dotyard_with_version "$1" "$2/dotyard"
-  cp -R "$PROJECT_FOLDER/manifests" "$PROJECT_FOLDER/hooks" "$2/"
+  cp -R "$PROJECT_FOLDER/manifests" "$2/"
   # The project can be mounted read-only; an install has to be removable.
   chmod -R u+w "$2"
 }

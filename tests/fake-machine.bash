@@ -26,7 +26,8 @@ source "$TESTS_FOLDER/require-container.bash"
 # ─── Making the fake machine ────────────────────────────────────────────
 
 # Copies the dotyard to test into a folder, always under the name dotyard,
-# because dotyard links to its own file by that name.
+# because dotyard links to its own file by that name. The manifests go next to
+# it, as in a release.
 # Argument 1: the folder.
 # Sets: TESTING_LAUNCHER, true when the file only works next to its src/.
 copy_dotyard_to_test() {
@@ -48,6 +49,9 @@ copy_dotyard_to_test() {
     cp "$built_program" "$destination_folder/dotyard"
   fi
   chmod 755 "$destination_folder/dotyard"
+  cp -R "$PROJECT_FOLDER/manifests" "$destination_folder/manifests"
+  # The project can be mounted read-only; bats has to remove the copy.
+  chmod -R u+w "$destination_folder/manifests"
 }
 
 # Copies the test dotfiles repo and makes it a git repo with one commit.
@@ -74,7 +78,8 @@ commit_in_repo() {
 
 # Works out where everything of the fake machine is. Makes nothing.
 # Sets: FAKE_MACHINE, FAKE_HOME, DOTFILES_REPO, DOTYARD_PROGRAM, COMMAND_LOG,
-#       JOURNAL, DOTYARD_CONFIG_FILE, FAKE_PATH and EXTRA_ENVIRONMENT.
+#       JOURNAL, DOTYARD_CONFIG_FILE, FAKE_PATH and
+#       EXTRA_ENVIRONMENT.
 set_fake_machine_paths() {
   # The real path: on macOS the temporary folder is behind a link.
   FAKE_MACHINE="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/fake-machine"
@@ -98,7 +103,7 @@ set_fake_machine_paths() {
 # Sets the same variables as set_fake_machine_paths.
 create_fake_machine() {
   set_fake_machine_paths
-  mkdir -p "$FAKE_HOME/.config" "$FAKE_HOME/.local/state" "$FAKE_MACHINE/program" \
+  mkdir -p "$FAKE_HOME/.config/dotyard" "$FAKE_HOME/.local/state" "$FAKE_MACHINE/program" \
     "$FAKE_MACHINE/commands" "$FAKE_MACHINE/installed-packages" "$FAKE_MACHINE/installed-programs"
   touch "$COMMAND_LOG" "$FAKE_MACHINE/old-variables-log" "$JOURNAL"
 
@@ -113,7 +118,35 @@ create_fake_machine() {
   ln -s "$TESTS_FOLDER/fake-commands/logger" "$FAKE_MACHINE/commands/logger"
 
   copy_dotyard_to_test "$FAKE_MACHINE/program"
+  # These give the three tools of the test repo a mix of links: files, a file in a
+  # folder and a whole folder.
+  cp "$TESTS_FOLDER"/fixtures/manifests/*.conf "$FAKE_MACHINE/program/manifests/"
   create_dotfiles_repo "$DOTFILES_REPO"
+}
+
+# Makes a pretend cargo that writes its calls in the command log.
+create_fake_cargo() {
+  cat >"$FAKE_MACHINE/commands/cargo" <<'EOF'
+#!/bin/sh
+# A pretend cargo. The package name is the last word, and its program too.
+fake_machine="$(dirname "$0")/.."
+echo "cargo $*" >>"$fake_machine/command-log"
+case "$1 $2" in
+  "install --list")
+    for package_path in "$fake_machine"/cargo-packages/*; do
+      echo "$(basename "$package_path") v1.0:"
+    done
+    ;;
+  install*)
+    mkdir -p "$fake_machine/cargo-packages"
+    touch "$fake_machine/cargo-packages/$2"
+    printf '#!/bin/sh\necho 1.0\n' >"$fake_machine/installed-programs/$2"
+    chmod 755 "$fake_machine/installed-programs/$2"
+    ;;
+  uninstall*) rm "$fake_machine/installed-programs/$2" "$fake_machine/cargo-packages/$2" ;;
+esac
+EOF
+  chmod 755 "$FAKE_MACHINE/commands/cargo"
 }
 
 # ─── Running dotyard ────────────────────────────────────────────────────

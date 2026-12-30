@@ -24,28 +24,25 @@ print_extra_packages() {
 }
 
 # Says whether dotyard can install extra packages with a package manager on this
-# machine: the system's own one, and yay on Arch.
+# machine: it has to belong to this platform, and it has to work.
 #   $1: the package manager
 can_install_extra_packages_with() {
-  [[ $1 == "$PKG_MANAGER" ]] || [[ $1 == yay && $PKG_MANAGER == pacman ]]
+  list_has_word "$PLATFORM_PACKAGE_MANAGERS" "$1" && package_manager_works "$1"
 }
 
-# Installs one extra package when it is missing.
+# Installs one extra package when it is missing. It isn't remembered as installed by
+# dotyard, as the package of a tool is: unlink and wipe would remove it then.
 #   $1: the package manager
 #   $2: the package
 # Exit code: 1 when it failed, after saying so.
 install_extra_package() {
-  local manager="$1" package="$2" package_to_install="$2"
-  # package-manager.sh gets a package with aur/ in front from the AUR.
-  if [[ $manager == yay ]]; then
-    package_to_install="aur/$package"
-  fi
-  if print_one_package_version "$package_to_install" >/dev/null; then
+  local manager="$1" package="$2"
+  if print_one_package_version "$manager" "$package" >/dev/null; then
     log debug "extra package $package: already installed"
     return 0
   fi
   log info "extra package $package: not installed, installing it with $manager"
-  if ! run_package_manager install "$package_to_install"; then
+  if ! run_package_manager install "$manager" "$package"; then
     log error "extra package $package: installing it with $manager failed; run again with -v to see why"
     return 1
   fi

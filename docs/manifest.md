@@ -5,10 +5,6 @@ dotyard ships one per tool, in `manifests/<tool>.conf`, and only for tools where
 the defaults are wrong. Your own settings and changes go in
 [`dotyard.conf`](#your-own-settings-dotyardconf), in the same format.
 
-> The `dotyard` script doesn't read the manifests yet. In `dotyard.conf` it uses
-> `[[settings]]`, `[[packages]]`, `[[required]]` and `[[tools]]`. The rest of this page is the format
-> it will follow.
-
 ## The defaults
 
 A tool is a folder (or a single file) in your dotfiles repo's `config/`. Without
@@ -17,6 +13,15 @@ a manifest, dotyard:
 - links `config/<name>` to `~/.config/<name>`
 - installs a package called `<name>` with the system's own package manager
 - looks for a command called `<name>` to see if it is installed
+
+These names in `config/` are never tools: `dotfiles`, `dotyard`, `op`, `shell` and
+`theme`. They hold files that tools share, or that belong to dotyard or the old
+dotfiles script. The same goes for hidden files, and for names with anything else
+than letters, numbers, `.`, `_` and `-` in them, or a `-` at the end. A hook or a
+section in `dotyard.conf` doesn't change that.
+
+A tool doesn't need a folder in `config/` when it has a section or a name in
+`dotyard.conf`. Without the folder it has no default link.
 
 For each field, the first of these that has it is used:
 
@@ -93,7 +98,7 @@ The tool's name isn't in the file, because the file name says it.
 
 **With `[[package]]`, only the package managers it lists can install the tool.**
 There is no fallback to the tool's name. A tool with only `brew` is not
-available on Debian, unless its [hook](hooks.md) covers Debian. Without
+available on Debian, unless [a hook of your own](hooks.md) installs it. Without
 `[[package]]`, the tool's name is used with the system's package manager (the first
 one in each row).
 
@@ -108,12 +113,23 @@ brew = -
 
 - `glow` is one package. `1password 1password-cli` are two, installed together.
 - `-` means it is part of the OS: dotyard only checks the command.
+- A name can't start or end with `-`, and can only have letters, digits and
+  `@ / . _ + : -` in it. Only `brew`, `scoop`, `npm` and `mise` take names with a `/`
+  or an `@`, such as `my-tap/tools/fd` and `python@3.12`. For the others that would
+  be a path, a group or a version. Only `mise` takes a web address, and options after
+  a name: `github:owner/repo[bin=name]`.
 - Entries are alternatives. Only the first one that works on the machine is used.
+- dotyard remembers each package it installs, and with which package manager, in
+  `~/.local/state/dotyard/package-managers`. `unlink` and `wipe` remove only those.
+  A package that you installed yourself stays. So does one from before dotyard
+  remembered them: remove it with the package manager.
+- `npm` packages go in `~/.local`, so they don't need root. `mise` adds the tool to
+  its global config.
 - AUR packages go under `yay` or `paru`. Both also install normal pacman
   packages, so a list that mixes the two goes there as well.
 - A `pacman` package that isn't in the machine's repos is tried in the AUR.
-- An empty `[[package]]` section means no package manager has it: only the hook
-  can install it.
+- An empty `[[package]]` section means no package manager has it: only
+  [a hook of your own](hooks.md) can install it.
 
 ### command
 
@@ -148,7 +164,9 @@ called `folder` can't be linked on its own.
 
 `../` is allowed only once, at the start.
 
-The value is the destination. It starts with `~/` or `$HOME/`, or is a full path.
+The value is the destination. It starts with `~/` or `$HOME/`, or is a full path. It
+can't have `..`, `.` or `//` in it or a `/` at the end, and can't be your home folder
+or `~/.config` itself. The same goes for the destination of a `[[clone]]`.
 
 `[[link]]` is for every platform. `[[link.<platform>]]` is for one: `arch`,
 `debian`, `fedora`, `mac`, `windows`, or `linux` for all three Linux ones.
@@ -174,6 +192,9 @@ env = ~/Library/Application Support/go/env
 - A path your repo doesn't have is skipped, because a manifest can't know which
   files you keep.
 - A destination outside the home folder becomes a copy owned by root.
+- Run `dotyard unlink <tool>` before you change or remove a link in `dotyard.conf`, and
+  `dotyard link <tool>` after it. dotyard only knows the links as they are now, so it
+  would leave the old link and its backup behind.
 - A file with `op://` references is filled in from 1Password.
 
 ### clone
@@ -200,7 +221,7 @@ Use it when the package name is the default. A tool that needs `[[package]]` is
 already limited by the package managers it lists.
 
 A tool is available on a platform when `platforms` allows it (or isn't there),
-and a package manager or the tool's hook covers it.
+and a package manager or your own hook covers it.
 
 ## Your own settings: dotyard.conf
 
@@ -274,15 +295,15 @@ yay = some-aur-package
 
 - `dotyard link` without a tool installs the missing ones, after the tools. With
   `-d` it only shows them.
-- Lines for package managers that this machine doesn't have are skipped.
-- For now, only the system's own package manager (`pacman`, `apt`, `dnf`, `brew` or
-  `winget`) and `yay` on Arch can install them. For another one that is on the
-  machine, dotyard warns and skips the line.
+- The package managers are the ones [for this platform](#package), without `mise`.
+  Lines for one that this machine doesn't have are skipped. For one that is there but
+  can't be used, such as `brew` on Linux, dotyard warns and skips the line.
+- A `mise` line is a mistake: mise writes its list in its own config, and other
+  machines can share that file.
 - `dotyard unlink` and `dotyard wipe` never remove them. A package you take off the
   list stays installed.
-- A name that starts or ends with a dash or has odd characters in it is a mistake.
-  So are web addresses and groups such as `@development`. Only names for `brew`,
-  `scoop` and `npm` can have a `/`, such as `my-tap/tools/fd`.
+- The names follow the same rules as [in a manifest](#package). A `-` instead of a
+  name is a mistake here.
 
 `dotyard doctor` lists the packages you installed by hand that belong to no tool and
 aren't here yet, with the line to add. It never adds them itself. On Debian and
@@ -323,10 +344,21 @@ and tools it couldn't use.
 
 ### When there is a mistake in it
 
-dotyard shows the line and changes nothing until you correct it. `dotyard status`
-and `dotyard doctor` still work.
+dotyard shows the line and changes nothing until you correct it. A mistake is, for
+example, an unknown section or a wrong destination. `dotyard status` and
+`dotyard doctor` still work, and `doctor` lists all mistakes.
 
 ### What dotyard writes in it
+
+`dotyard add` moves a config folder into your repo. It writes a
+`[[<tool>.package]]` or `[[<tool>.link]]` section only when the manifest and the
+defaults don't fit: another package is installed, the manifest doesn't link the
+whole folder, or dotyard can't find a package for the tool at all. In that last
+case it writes `-`, so that a later `link` doesn't try to install a guess.
+
+`dotyard remove` takes that link section out again. Any other link section is yours
+and stays. A package section always stays, because it can be yours too: `remove` names
+it, so that you can delete it. As long as it is there, dotyard knows the tool.
 
 dotyard rewrites the names in `[[required]]` and `[[tools]]`, in alphabetical
 order. When you pick a login shell on the setup screen, it also changes
@@ -337,9 +369,9 @@ sections end up below them.
 ## Read the files in a script
 
 `src/config/read-conf-file.sh` reads both kinds of file. In `dotyard.conf` it can
-also change one value or one list of names without touching the other lines. It
-changes nothing in a file with a mistake in it. The comments in it explain how to
-use it.
+also change one value or one list of names, or remove a section, without touching
+the other lines. It changes nothing in a file with a mistake in it. The comments in
+it explain how to use it.
 
 ## Check the files
 
@@ -348,5 +380,5 @@ scripts/check-manifests
 ```
 
 It needs only Bash. It reports lines, sections, keys, package managers and
-platforms that it doesn't know, wrong values, fields that only repeat a default,
-and hooks without a platforms line.
+platforms that it doesn't know, wrong values, and fields that only repeat a
+default.

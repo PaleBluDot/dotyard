@@ -34,7 +34,7 @@ package() {
   install -Dm644 README.md "$pkgdir/usr/share/doc/dotyard/README.md"
 
   install -d "$pkgdir/usr/share/dotyard"
-  cp -r manifests hooks "$pkgdir/usr/share/dotyard/"
+  cp -r manifests "$pkgdir/usr/share/dotyard/"
 
   # Each shell looks for completions in its own folder.
   install -Dm644 man/dotyard.1 "$pkgdir/usr/share/man/man1/dotyard.1"

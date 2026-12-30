@@ -57,29 +57,41 @@ show_one_tool() {
     return 0
   fi
   show_tool_package "$tool"
-  if tool_has_hook "$tool"; then
-    print_result "  hook:       config/dotfiles/hooks/$tool.sh"
-  fi
+  show_tool_hook "$tool"
   if tool_has_high_priority "$tool"; then
     print_result "  priority:   high (installed before the others)"
   fi
   show_tool_links "$tool"
 }
 
+# Shows the hook of a tool, when it has one.
+#   $1: the tool
+show_tool_hook() {
+  local not_here=""
+  set_tool_hook "$1"
+  if [[ -z $HOOK_PATH ]]; then
+    return 0
+  fi
+  if ! tool_has_hook "$1"; then
+    not_here=" (not for ${PLATFORM:-this platform})"
+  fi
+  print_result "  hook:       $(shorten_home_path "$HOOK_PATH")$not_here"
+}
+
 # Shows where a tool is in dotyard.conf, its package, its command, and what is
 # installed.
 #   $1: the tool
 show_tool_package() {
-  local tool="$1" tool_command_name package
+  local tool="$1" tool_command_name
   tool_command_name="$(print_tool_command "$tool")"
-  package="$(print_tool_package "$tool")"
+  set_tool_package "$tool"
   case "$(print_config_list_of_tool "$tool")" in
     required) print_result "  config:     required (dotyard.conf)" ;;
     tools) print_result "  config:     tools (dotyard.conf)" ;;
     *) print_result "  config:     not in dotyard.conf (dotyard link $tool adds it)" ;;
   esac
-  if [[ -n $package ]]; then
-    print_result "  package:    $package (${PKG_MANAGER:-no package manager})"
+  if [[ -n $TOOL_PACKAGE ]]; then
+    print_result "  package:    $TOOL_PACKAGE ($TOOL_PACKAGE_MANAGER)"
   elif tool_has_hook "$tool"; then
     print_result "  package:    none here; the hook installs it, or says how"
   else

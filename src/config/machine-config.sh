@@ -2,7 +2,7 @@
 #
 # It holds the tools of this machine, which of them are required, packages that
 # aren't a tool, and the settings. write-machine-config.sh changes the file. Its
-# sections that change the manifest of a tool aren't used here.
+# sections that change the manifest of a tool are used in load-manifest.sh.
 #
 # A setting is kept in a variable SETTING_<name>, with an = sign in front of the
 # value to tell an empty value from none.
@@ -13,6 +13,9 @@ MACHINE_CONFIG_LOADED=false
 # What is wrong in dotyard.conf, one mistake per line, such as
 # "dotyard.conf:3: unknown key colour in [[settings]]". Empty when nothing is.
 MACHINE_CONFIG_MISTAKES=""
+
+# The lines of dotyard.conf without a mistake, as read_conf_file prints them.
+MACHINE_CONFIG_LINES=""
 
 # The names in the two lists of dotyard.conf, one per line, each ending in a
 # newline. REQUIRED_TOOL_NAMES is [[required]], OTHER_TOOL_NAMES is [[tools]].
@@ -33,6 +36,7 @@ load_machine_config() {
   fi
   MACHINE_CONFIG_LOADED=true
   MACHINE_CONFIG_MISTAKES=""
+  MACHINE_CONFIG_LINES=""
   REQUIRED_TOOL_NAMES=""
   OTHER_TOOL_NAMES=""
   EXTRA_PACKAGES=""
@@ -46,13 +50,15 @@ load_machine_config() {
     return 0
   fi
 
-  # The file is read twice: read_conf_file prints the mistakes and the good lines
-  # in two different places, and a variable can hold only one of them. This time
-  # only the mistakes: those are on standard error.
-  MACHINE_CONFIG_MISTAKES="$(read_conf_file "$DOTYARD_CONFIG" settings 2>&1 >/dev/null)" || true
-  MACHINE_CONFIG_MISTAKES="${MACHINE_CONFIG_MISTAKES//"$DOTYARD_CONFIG"/dotyard.conf}"
+  # read_conf_file prints the good lines and the mistakes in two different places,
+  # and a variable can hold only one of them. So a file with a mistake in it is
+  # read a second time, for only the mistakes: those are on standard error.
+  if ! MACHINE_CONFIG_LINES="$(read_conf_file "$DOTYARD_CONFIG" settings 2>/dev/null)"; then
+    MACHINE_CONFIG_MISTAKES="$(read_conf_file "$DOTYARD_CONFIG" settings 2>&1 >/dev/null)" || true
+    MACHINE_CONFIG_MISTAKES="${MACHINE_CONFIG_MISTAKES//"$DOTYARD_CONFIG"/dotyard.conf}"
+  fi
 
-  # The second time only the lines without one. The _ parts aren't needed here.
+  # The _ parts aren't needed here.
   local section key value
   while IFS="$CONF_SEPARATOR" read -r _ _ section _ key value; do
     # The line of the [[section]] itself has no key.
@@ -63,7 +69,7 @@ load_machine_config() {
       tools) OTHER_TOOL_NAMES+="$key"$'\n' ;;
       packages) EXTRA_PACKAGES+="$key $value"$'\n' ;;
     esac
-  done < <(read_conf_file "$DOTYARD_CONFIG" settings 2>/dev/null || true)
+  done <<<"$MACHINE_CONFIG_LINES"
 }
 
 # Shows every mistake in dotyard.conf as an error. Only for when there is one.
@@ -90,11 +96,12 @@ warn_about_config_mistakes() {
 
 # Reads dotyard.conf once more, because the user can have changed it during this
 # run. When it is gone, what was read before still counts.
-# Exit code: 1 when it has a mistake in it now, after showing them all. The lists
-# stay as they were then: a required tool on a line that can't be read has to stay
+# Exit code: 1 when it has a mistake in it now, after showing them all. What was
+# read before stays then: a required tool on a line that can't be read has to stay
 # required for the rest of the run.
 read_machine_config_again() {
   local earlier_required_tools="$REQUIRED_TOOL_NAMES" earlier_other_tools="$OTHER_TOOL_NAMES"
+  local earlier_lines="$MACHINE_CONFIG_LINES" earlier_extra_packages="$EXTRA_PACKAGES"
   if [[ ! -e $DOTYARD_CONFIG && ! -L $DOTYARD_CONFIG ]]; then
     return 0
   fi
@@ -103,6 +110,8 @@ read_machine_config_again() {
   if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
     REQUIRED_TOOL_NAMES="$earlier_required_tools"
     OTHER_TOOL_NAMES="$earlier_other_tools"
+    MACHINE_CONFIG_LINES="$earlier_lines"
+    EXTRA_PACKAGES="$earlier_extra_packages"
     show_config_mistakes
     return 1
   fi
@@ -167,7 +176,7 @@ print_config_list_of_tool() {
 }
 
 # Prints the tools in dotyard.conf that exist and are used on this platform, one
-# per line, in the order of manifest.yml.
+# per line, in alphabetical order.
 list_config_tools() {
   local tool
   while IFS= read -r tool; do
@@ -191,7 +200,7 @@ print_run_order_group() {
 }
 
 # Prints tools in the order they are handled, one per line. Within a group they
-# keep the order of manifest.yml.
+# keep the order of the alphabet.
 #   $@: the tools
 sort_tools_in_run_order() {
   local wanted_tools tool group
