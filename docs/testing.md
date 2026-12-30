@@ -4,7 +4,7 @@ The tests run in containers, so they can't touch your home folder or your
 packages. You need Docker and git, nothing else.
 
 ```bash
-tests/run                    # everything
+tests/run                    # lint, current-bash and debian, as on GitHub
 tests/run lint bash-3.2      # only these
 DOTYARD_BIN=~/Downloads/dotyard tests/run current-bash    # test another file
 ```
@@ -74,14 +74,13 @@ setup() {
 
 ## On GitHub
 
-`.github/workflows/ci.yml` runs all of this on every pull request into `dev` or
-`main`, and after every push to `dev`. The last job is called `ci` and only
-passes when the others did, so that is the one to require before a merge.
+`.github/workflows/ci.yml` runs `tests/run` on every pull request into `dev` or
+`main`, on one Debian machine: `lint`, `current-bash` and `debian`. The job is
+called `ci`, and that is the one to require before a merge.
 
-The command-line tests also run on macOS with its own Bash 3.2, but only on
-pull requests into `main` and with the "Run workflow" button, because macOS
-minutes cost ten times as much. That button only shows up once the workflow is
-on `main`. Tests that type an answer are skipped there.
+Off for now: Bash 3.2, `launcher`, Fedora and Arch, which still run when you
+name them, and macOS. So a mistake that only shows up there isn't found on
+GitHub.
 
 ## Lint settings
 
