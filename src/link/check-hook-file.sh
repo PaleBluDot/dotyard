@@ -70,7 +70,9 @@ others_can_write() {
   fi
   # Many Linux systems give every user a group of their own with the same name,
   # and let it write by default. Nobody else is in there.
-  [[ $group != "$(id -un)" || $group != "$(id -gn)" ]]
+  if [[ $group == "$(id -un)" && $group == "$(id -gn)" ]]; then
+    return 1
+  fi
 }
 
 # Says whether a hook knows --dry-run: when its code has that text. In a comment
