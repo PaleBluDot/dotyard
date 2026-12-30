@@ -1,7 +1,0 @@
-# starship, a shell prompt.
-version: 1
-package:
-  pacman: starship
-  apt: starship
-  brew: starship
-  winget: Starship.Starship

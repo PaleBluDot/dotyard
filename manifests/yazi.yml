@@ -1,6 +1,0 @@
-# yazi, a file manager in the terminal.
-version: 1
-package:
-  pacman: yazi
-  brew: yazi
-  winget: sxyazi.yazi

@@ -180,13 +180,8 @@ check_with_shellcheck() {
 
 # Checks dotyard's manifests with the repo's own checker.
 check_manifests() {
-  local image_name
   echo "scripts/check-manifests"
-  # The debian test image has the yq that the checker needs.
-  image_name="$(build_test_image debian)" || return 1
-  # shellcheck disable=SC2016  # the container's bash fills in PATH
-  run_in_container manifests "$image_name" \
-    bash -c 'PATH="/opt/test-tools/yq:$PATH" scripts/check-manifests'
+  run_in_container manifests "$OLDEST_BASH_IMAGE" bash scripts/check-manifests
 }
 
 # Runs every check that only reads files.

@@ -1,3 +1,0 @@
-# gobuster, finds hidden paths on web servers.
-version: 1
-platforms: [linux, mac]

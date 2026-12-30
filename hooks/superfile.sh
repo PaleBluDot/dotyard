@@ -7,7 +7,7 @@
 # and dnf keeps it updated. Debian gets the latest GitHub release, checked
 # against the checksums published with it, as ~/.local/bin/spf; "dotyard
 # update" installs a newer one over it. Every other platform installs
-# superfile from manifests/superfile.yml.
+# superfile from manifests/superfile.conf.
 #
 # Arguments from dotyard: --dry-run, --verbose, --force. Prints nothing when
 # there is nothing to do; "next: ..." lines go to dotyard's Next steps.
@@ -202,7 +202,7 @@ update_superfile() {
   echo "superfile: updated v${installed_version:-?} -> $release_tag"
 }
 
-# manifests/superfile.yml covers the other platforms.
+# manifests/superfile.conf covers the other platforms.
 case "${DOTYARD_PLATFORM:-}" in
   debian | fedora) ;;
   *) exit 0 ;;

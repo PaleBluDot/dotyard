@@ -23,14 +23,17 @@ A tool can be only a hook, with no manifest and no config folder.
 
 ### Turn off a general hook
 
-In `~/.config/dotyard/config.yml`:
+> The `dotyard` script doesn't read `dotyard.conf` yet. It still uses
+> `~/.config/dotyard/config.yml`.
 
-```yaml
-hooks:
-  bash: off
+In `~/.config/dotyard/dotyard.conf`:
+
+```ini
+[[hooks]]
+bash = off
 ```
 
-`false` means the same. Your own hook for that tool still runs. To replace a
+`off` is the only value. Your own hook for that tool still runs. To replace a
 general hook, turn it off and write your own.
 
 ## Any language
@@ -51,7 +54,7 @@ A comment in the first 30 lines says where the hook runs:
 - Other languages use their own comment mark, such as `// platforms: mac`.
 - On other platforms the hook doesn't run.
 - It also makes the tool available there, even without a package. Warp has no
-  `apt:` entry in its manifest, but its hook lists `debian`.
+  `apt` line in its manifest, but its hook lists `debian`.
 - dotyard's own hooks must have this line. In yours, leaving it out means `all`.
 
 ## What a hook gets
