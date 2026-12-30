@@ -5,7 +5,9 @@
 #
 # The test dotfiles repo has the tools fd, git and starship, in that order. git is
 # always installed, so it is on from the start. The screens are: the tools, the
-# required tools and the login shell, where Enter keeps bash.
+# required tools, the login shell, where Enter keeps bash, and the first time the password
+# manager, where Enter means none. This machine has no desktop, so there are no fonts:
+# setup-steps.bats is about those.
 
 load ../fake-machine
 
@@ -96,8 +98,9 @@ assert_nothing_changed() {
 }
 
 @test "without gum: numbers switch tools on" {
-  # 1 = fd, Enter = done, Enter = none required, Enter = bash, y = go on.
-  run dotyard_with_answer $'1\n\n\n\ny'
+  # 1 = fd, Enter = done, Enter = none required, Enter = bash, Enter = no
+  # password manager, y = go on.
+  run dotyard_with_answer $'1\n\n\n\n\ny'
   assert_exit_code 0
   assert_contains "$output" "[x] git"
   assert_contains "$output" "not installed"
@@ -108,7 +111,7 @@ assert_nothing_changed() {
 @test "answering no changes nothing, also on a new machine without dotyard.conf" {
   local files_before
   files_before="$(describe_home_and_repo)"
-  run dotyard_with_answer $'1\n\n\n\nn'
+  run dotyard_with_answer $'1\n\n\n\n\nn'
   assert_exit_code 0
   assert_contains "$output" "This will happen:"
   assert_contains "$output" "Cancelled; nothing changed."
@@ -392,8 +395,9 @@ create_last_hook() {
 
 @test "a gum that doesn't work is named, and the lists have numbers" {
   use_pretend_gum "broken"
-  # 1 = fd, Enter = done, Enter = none required, Enter = bash, y = go on.
-  run dotyard_with_answer $'1\n\n\n\ny'
+  # 1 = fd, Enter = done, Enter = none required, Enter = bash, Enter = no
+  # password manager, y = go on.
+  run dotyard_with_answer $'1\n\n\n\n\ny'
   assert_exit_code 0
   # What gum printed is cleared first.
   assert_contains "$output" $'\e[H\e[J'"[WARN] gum doesn't work here (exit code 2), so the lists have numbers"
@@ -405,7 +409,7 @@ create_last_hook() {
 
 @test "the lists and the summary show on the terminal when the output goes to a file" {
   OUTPUT_FILE="$FAKE_MACHINE/output"
-  run dotyard_with_answer $'1\n\n\n\ny'
+  run dotyard_with_answer $'1\n\n\n\n\ny'
   assert_exit_code 0
   assert_contains "$output" "1) [ ] fd"
   assert_in_summary "install" "fd"
@@ -580,7 +584,7 @@ make_pretend_chsh() {
   assert_contains "$output" "Cancelled; nothing changed."
   assert_nothing_changed "$files_before"
   # At "Go on?".
-  run dotyard_with_ctrl_c $'1\n\n\n\n' "This will happen:"
+  run dotyard_with_ctrl_c $'1\n\n\n\n\n' "This will happen:"
   assert_exit_code 130
   assert_contains "$output" "Cancelled; nothing changed."
   assert_nothing_changed "$files_before"
@@ -616,7 +620,7 @@ make_pretend_chsh() {
     touch "$DOTFILES_REPO/config/tool$number/settings"
   done
   # a = all on.
-  run dotyard_with_answer $'a\n\n\n\nn'
+  run dotyard_with_answer $'a\n\n\n\n\nn'
   assert_exit_code 0
   assert_contains "$output" "Looking at your tools..."
   assert_in_summary "install" "11: fd, starship, tool1, tool2, tool3, tool4, tool5, tool6, tool7, tool8 and 1 more"

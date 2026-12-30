@@ -103,6 +103,9 @@ ui/show-progress.sh
 ui/setup-screen.sh
 ui/pick-setup-tools.sh
 ui/pick-login-shell.sh
+ui/setup-fonts.sh
+ui/setup-password-manager.sh
+ui/setup-own-repos.sh
 ui/setup-plan.sh
 ui/apply-setup.sh
 

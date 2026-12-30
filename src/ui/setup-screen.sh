@@ -6,8 +6,15 @@
 #   1. which tools        ui/pick-setup-tools.sh
 #   2. which are required ui/pick-setup-tools.sh
 #   3. the login shell    ui/pick-login-shell.sh
-# Then the question whether to go on is in ui/setup-plan.sh, and the work itself in
-# ui/apply-setup.sh.
+#   4. the fonts          ui/setup-fonts.sh, only with a desktop
+#   5. password manager   ui/setup-password-manager.sh, only the first time
+# Then the question whether to go on is in ui/setup-plan.sh, and the work on the tools and
+# the login shell in ui/apply-setup.sh. The user's own repos have no question:
+# ui/setup-own-repos.sh.
+#
+# A new step is one file, with functions for its question, its lines in the summary and its
+# work. Call the question in ask_setup_questions and the work in show_setup_screen, both
+# below, and the summary in show_setup_plan, in ui/setup-plan.sh.
 
 # The tools on the screen, what is known about them, and what is chosen for them.
 # These lists belong together: number 3 in each of them is about the same tool. The
@@ -83,13 +90,13 @@ load_setup_tools() {
   done < <(list_manifest_tools)
 }
 
-# Asks everything: the three steps, and whether to go on. While it runs,
+# Asks everything: the steps, and whether to go on. While it runs,
 # SETUP_ASKS_QUESTIONS is true, so that log_run_end can tell what Ctrl-C stopped.
 # Exit code: 1 when there is nothing to do or the user left, after saying so.
 ask_setup_questions() {
   SETUP_ASKS_QUESTIONS=true
   # A step fails when the user cancels it.
-  if ! pick_setup_tools || ! pick_required_tools || ! pick_login_shell; then
+  if ! pick_setup_tools || ! pick_required_tools || ! pick_login_shell || ! pick_fonts || ! pick_password_manager; then
     SETUP_ASKS_QUESTIONS=false
     print_setup_cancelled
     return 1
@@ -123,11 +130,16 @@ show_setup_screen() {
     return 0
   fi
   write_settings_after_yes
+  save_picked_fonts
+  save_picked_password_manager
   print_always ""
   YES_COVERS_ALL_QUESTIONS=true
   apply_picked_tools
   YES_COVERS_ALL_QUESTIONS=false
   apply_picked_shell
+  apply_picked_fonts
+  apply_own_repos
+  explain_missing_password_program
   run_last_hooks_after_setup
   print_setup_result
 }

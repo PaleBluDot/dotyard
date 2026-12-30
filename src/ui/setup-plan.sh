@@ -22,8 +22,8 @@ PLAN_TO_REPLACE=""   # links to something else, and system files
 PLAN_TO_DELETE=""    # files that --force replaces without a backup
 PLAN_IN_THE_WAY=""   # what stays, so that the tool can't be linked
 
-# The tools that need root for a package or a system file, with commas between. Set
-# by sort_tools_into_setup_plan.
+# The tools and fonts that need root for a package or a system file, with commas between.
+# Set by sort_tools_into_setup_plan and add_fonts_to_plan.
 PLAN_NEEDS_ROOT=""
 
 # Says whether a tool has a clone that isn't there yet.
@@ -226,21 +226,6 @@ print_setup_plan_paths() {
   done <<<"$2"
 }
 
-# Prints the line about the login shell: when it changes, or when dotyard.conf has
-# another one than the user kept.
-print_login_shell_plan() {
-  local login_shell
-  if [[ -z $PICKED_SHELL ]]; then
-    return 0
-  fi
-  login_shell="$(print_login_shell)"
-  if [[ $PICKED_SHELL == "$login_shell" ]]; then
-    print_setup_plan_line "login shell" "stays $PICKED_SHELL (dotyard.conf has $(print_setting shell))"
-  else
-    print_setup_plan_line "login shell" "$PICKED_SHELL${login_shell:+ (now $login_shell)}"
-  fi
-}
-
 # Shows the summary.
 # Exit code: 1 when there is nothing to do, after saying so.
 show_setup_plan() {
@@ -250,7 +235,10 @@ show_setup_plan() {
     old_config="$OLD_CONFIG_ORIGIN ($(describe_imported_tools))"
   fi
   sort_tools_into_setup_plan
-  if [[ -z $PLAN_TO_INSTALL$PLAN_TO_LINK$PLAN_TO_RUN_HOOK$PLAN_TO_REMOVE$PLAN_TO_UNLINK$PLAN_TO_REQUIRE$PLAN_TO_ADD$PLAN_TO_TAKE_OFF$NEW_SECRETS$FILES_WAITING_FOR_MANAGER$old_config$PICKED_SHELL ]]; then
+  # After the line above, which empties PLAN_NEEDS_ROOT. The fonts can add to it.
+  add_fonts_to_plan
+  add_own_repos_to_plan
+  if [[ -z $PLAN_TO_INSTALL$PLAN_TO_LINK$PLAN_TO_RUN_HOOK$PLAN_TO_REMOVE$PLAN_TO_UNLINK$PLAN_TO_REQUIRE$PLAN_TO_ADD$PLAN_TO_TAKE_OFF$NEW_SECRETS$FILES_WAITING_FOR_MANAGER$old_config$PICKED_SHELL$PICKED_PASSWORD_MANAGER$PLAN_FONTS_TO_INSTALL$PLAN_FONTS_TO_REMOVE$PLAN_FONTS_TO_SAVE$PLAN_FONTS_TO_TAKE_OFF$PLAN_REPOS_TO_CLONE ]]; then
     print_always ""
     print_always "Everything is already the way you want it; nothing changed."
     return 1
@@ -268,6 +256,9 @@ show_setup_plan() {
   print_setup_plan_line "take off dotyard.conf" "$PLAN_TO_TAKE_OFF${PLAN_TO_TAKE_OFF:+ (not installed any more)}"
   print_setup_plan_line "take over settings from" "$old_config"
   print_login_shell_plan
+  print_font_plan
+  print_password_manager_plan
+  print_own_repo_plan
   print_setup_plan_paths "move to $BACKUP_SUFFIX and replace" "$PLAN_TO_BACK_UP"
   print_setup_plan_paths "replace" "$PLAN_TO_REPLACE"
   print_setup_plan_paths "delete without a backup" "$PLAN_TO_DELETE"
