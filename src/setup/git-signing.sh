@@ -73,7 +73,8 @@ check_signing_config_can_be_written() {
 
 # Writes local.gitconfig when it is missing or wrong, and sets
 # GIT_SIGNING_METHOD.
-# Exit code: 1 when this machine can't sign, or when the file must not be written.
+# Exit code: 1 when this machine can't sign, or when the file must not or can't be
+# written.
 set_up_git_signing() {
   local program_path signing_config shown_file="config/git/local.gitconfig"
   local config_file="$DOTYARD_REPO/$shown_file"
@@ -99,6 +100,9 @@ set_up_git_signing() {
     log info "dry run, would write $shown_file ($GIT_SIGNING_METHOD)"
     return 0
   fi
-  printf '%s\n' "$signing_config" >"$config_file"
+  if ! printf '%s\n' "$signing_config" >"$config_file"; then
+    report_failed_check "git signing: couldn't write $shown_file in the dotfiles repo; check its permissions and the free space, then run doctor again"
+    return 1
+  fi
   log success "git signing: wrote $shown_file ($GIT_SIGNING_METHOD)"
 }
