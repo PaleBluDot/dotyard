@@ -3,7 +3,7 @@
 # Runs dotyard's checks and tests in containers. Nothing runs on this machine
 # itself, so its home folder and packages are safe. Needs Docker and git.
 #
-#   tests/run                 everything
+#   tests/run                 lint, current-bash and debian, as on GitHub
 #   tests/run NAME...         only these:
 #
 #     lint            syntax, shellcheck, actionlint and
@@ -25,7 +25,9 @@ set -euo pipefail
 
 PROJECT_FOLDER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly PROJECT_FOLDER
-readonly ALL_CHECKS="lint current-bash bash-3.2 launcher debian fedora arch"
+# The other checks only run when they are named. They are off on GitHub for now.
+readonly DEFAULT_CHECKS="lint current-bash debian"
+readonly ALL_CHECKS="$DEFAULT_CHECKS bash-3.2 launcher fedora arch"
 
 # The programs lint uses, in fixed versions, so a new version can't make a
 # pull request fail that has nothing to do with it.
@@ -214,13 +216,13 @@ run_check() {
   esac
 }
 
-# Runs the checks named on the command line, or all of them.
+# Runs the checks named on the command line, or the default ones.
 # Arguments: the names.
 main() {
   local check_name failed_checks=""
   if [[ $# -eq 0 ]]; then
     # shellcheck disable=SC2086  # one argument for each name
-    set -- $ALL_CHECKS
+    set -- $DEFAULT_CHECKS
   fi
   # All names are checked first, so a typing mistake shows at once.
   for check_name in "$@"; do
