@@ -351,6 +351,8 @@ your terminal and prompt. Use the names of the files in
   `~/.local/share/fonts/dotyard/<name>/`. It isn't updated after that. For a newer
   version, delete that folder. dotyard then downloads the font again.
 - A font that is there already, installed in any way, isn't installed again.
+- When your fonts folder is in your dotfiles repo, dotyard writes and removes nothing
+  there, unless git ignores `dotyard/` in it.
 - A machine without a desktop gets no fonts. Neither does Windows.
 - Take a name off the list to remove the font. dotyard only removes fonts that it
   installed, and `dotyard wipe` does the same.

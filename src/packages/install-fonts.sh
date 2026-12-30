@@ -9,6 +9,11 @@
 # The newest release of Nerd Fonts. Fonts are only ever downloaded from here.
 readonly NERD_FONTS_RELEASE_URL="https://github.com/ryanoasis/nerd-fonts/releases/latest/download"
 
+# The most that may be in the archive of one font. The biggest one, Iosevka, has 1.2 GB
+# in it, and Noto has the most files: 400.
+readonly MAX_FONT_BYTES=3000000000
+readonly MAX_FONT_FILES=2000
+
 # dotyard remembers a font in the same file as the packages of the tools, with this in
 # front of its name. No tool can have a name with a colon in it.
 readonly REMEMBERED_FONT_START="font:"
@@ -69,8 +74,9 @@ load_installed_font_files() {
     INSTALLED_FONT_FILES="$(fc-list --format '%{file}\n' 2>/dev/null)" || INSTALLED_FONT_FILES=""
   else
     # macOS has no fc-list. A folder that isn't there is no problem.
+    # Hidden folders don't count: a font that wasn't copied completely can be in one.
     INSTALLED_FONT_FILES="$(find "$HOME/Library/Fonts" /Library/Fonts "$HOME/.local/share/fonts" \
-      /usr/share/fonts -type f 2>/dev/null)" || true
+      /usr/share/fonts -name '.*' -prune -o -type f -print 2>/dev/null)" || true
   fi
 }
 
@@ -124,10 +130,29 @@ print_reason_for_no_fonts() {
   fi
 }
 
-# Adds a font to FAILED_FONTS.
+# Adds fonts to FAILED_FONTS.
+#   $@: the fonts
+add_failed_fonts() {
+  local font_name
+  for font_name in "$@"; do
+    FAILED_FONTS="${FAILED_FONTS:+$FAILED_FONTS, }font $font_name"
+  done
+}
+
+# Says whether the folder of a downloaded font is in the dotfiles repo, for example
+# because the user's fonts folder is a link to it, and git doesn't ignore it there. Such a
+# folder is the user's: dotyard writes and deletes nothing in it.
 #   $1: the font
-add_failed_font() {
-  FAILED_FONTS="${FAILED_FONTS:+$FAILED_FONTS, }font $1"
+font_folder_belongs_to_dotfiles_repo() {
+  local font_folder existing_path real_font_folder
+  font_folder="$(print_downloaded_fonts_folder)/$1"
+  if [[ -z $DOTYARD_REPO ]] || ! is_inside_dotfiles_repo "$font_folder"; then
+    return 1
+  fi
+  # git needs the path without links in it. Only the part that exists can have links.
+  existing_path="$(nearest_existing_path "$font_folder")"
+  real_font_folder="$(resolve_symlinks "$existing_path")${font_folder#"$existing_path"}"
+  ! git_ignores_path "$real_font_folder"
 }
 
 # ─── Installing ─────────────────────────────────────────────────────────
@@ -212,7 +237,7 @@ install_fonts_from_packages() {
   for font_name in "$@"; do
     WORK_IN_PROGRESS="font $font_name"
     if [[ $has_root != true ]] || ! install_font_package "$font_name"; then
-      add_failed_font "$font_name"
+      add_failed_fonts "$font_name"
     fi
   done
 }
@@ -244,18 +269,27 @@ report_installed_font() {
 
 # ─── Downloading ────────────────────────────────────────────────────────
 
-# Downloads fonts from the newest release of Nerd Fonts.
+# Installs fonts from the newest release of Nerd Fonts.
 #   $@: the fonts
 # Adds the ones that failed to FAILED_FONTS.
 install_fonts_from_release() {
-  local font_name programs_are_there=true
-  require_programs_for_fonts || programs_are_there=false
+  local font_name
+  local -a fonts_to_download=()
+  # Before anything is downloaded or written.
   for font_name in "$@"; do
-    WORK_IN_PROGRESS="font $font_name"
-    if [[ $programs_are_there != true ]] || ! download_font "$font_name"; then
-      add_failed_font "$font_name"
+    if font_folder_belongs_to_dotfiles_repo "$font_name"; then
+      log error "font $font_name: not installed, because $(shorten_home_path "$(print_downloaded_fonts_folder)") is in your dotfiles repo; add that folder to .gitignore there first"
+      add_failed_fonts "$font_name"
+    else
+      fonts_to_download+=("$font_name")
     fi
   done
+  if [[ ${#fonts_to_download[@]} -eq 0 ]]; then
+    return 0
+  fi
+  if ! require_programs_for_fonts || ! download_fonts "${fonts_to_download[@]}"; then
+    add_failed_fonts "${fonts_to_download[@]}"
+  fi
 }
 
 # Checks that the programs to download and unpack a font are there. xz is installed when
@@ -285,39 +319,52 @@ require_programs_for_fonts() {
   fi
 }
 
-# Downloads one font, checks it and puts it in its own folder.
-#   $1: the font
-# Exit code: 1 when it failed, after saying so. Nothing is installed then.
-download_font() {
-  local font_name="$1" download_folder exit_code=0
+# Downloads fonts, checks them and puts each one in its own folder.
+#   $@: the fonts
+# Adds the ones that failed to FAILED_FONTS.
+# Exit code: 1 when no font could be tried, after saying so. FAILED_FONTS is unchanged then.
+download_fonts() {
+  local font_name download_folder
   if [[ $DRY_RUN == true ]]; then
     SOMETHING_CHANGED=true
-    log info "dry run, would download $NERD_FONTS_RELEASE_URL/$font_name.tar.xz into $(shorten_home_path "$(print_downloaded_fonts_folder)/$font_name"), after checking its SHA-256"
+    for font_name in "$@"; do
+      log info "dry run, would download $NERD_FONTS_RELEASE_URL/$font_name.tar.xz into $(shorten_home_path "$(print_downloaded_fonts_folder)/$font_name"), after checking its SHA-256"
+    done
     return 0
   fi
   # A new folder each time, that only the user can open. After Ctrl-C it stays behind in
   # the system's folder for temporary files.
   if ! download_folder="$(mktemp -d)"; then
-    log error "font $font_name: couldn't make a folder to download it to"
+    log error "fonts: couldn't make a folder to download them to"
     return 1
   fi
-  log info "font $font_name: downloading it from the newest release of Nerd Fonts"
-  check_and_place_font "$font_name" "$download_folder" || exit_code=1
-  rm -rf "$download_folder"
-  if [[ $exit_code -eq 0 ]]; then
-    report_installed_font "$font_name"
+  # The checksums of all fonts, once. Without them no font can be installed, so a machine
+  # without a network waits for this one download and not for one of each font.
+  if ! download_from_nerd_fonts SHA-256.txt "$download_folder"; then
+    rm -rf "$download_folder"
+    return 1
   fi
-  return "$exit_code"
+  for font_name in "$@"; do
+    WORK_IN_PROGRESS="font $font_name"
+    log info "font $font_name: downloading it from the newest release of Nerd Fonts"
+    if download_and_place_font "$font_name" "$download_folder"; then
+      report_installed_font "$font_name"
+    else
+      add_failed_fonts "$font_name"
+    fi
+    # Fonts are big, so each one is gone before the next one comes.
+    rm -rf "$download_folder/$font_name.tar.xz" "$download_folder/unpacked"
+  done
+  rm -rf "$download_folder"
 }
 
-# The steps of download_font that need its folder.
+# Downloads one font, checks it and puts it in its own folder.
 #   $1: the font
-#   $2: an empty folder
-# Exit code: 1 when one failed, after saying so.
-check_and_place_font() {
+#   $2: a folder with SHA-256.txt of the release in it, for the download
+# Exit code: 1 when a step failed, after saying so. Nothing is installed then.
+download_and_place_font() {
   local font_name="$1" download_folder="$2"
   local archive="$2/$1.tar.xz" unpacked_folder="$2/unpacked"
-  download_from_nerd_fonts SHA-256.txt "$download_folder" || return 1
   download_from_nerd_fonts "$font_name.tar.xz" "$download_folder" || return 1
   check_font_checksum "$font_name" "$download_folder" || return 1
   check_font_archive "$font_name" "$archive" || return 1
@@ -361,14 +408,14 @@ check_font_checksum() {
   log debug "font $font_name: SHA-256 matches ($actual_checksum)"
 }
 
-# Checks what is in a downloaded font before it is unpacked: only files and folders, and
-# none with a path that leads out of the folder it is unpacked in.
+# Checks what is in a downloaded font before it is unpacked: only files and folders, none
+# with a path that leads out of the folder it is unpacked in, and not far too much.
 #   $1: the font
 #   $2: the archive
 # Exit code: 1 when there is something else in it, after saying so.
 check_font_archive() {
   local font_name="$1" archive="$2" paths details
-  if ! paths="$(tar -tJf "$archive" 2>/dev/null)" || ! details="$(tar -tvJf "$archive" 2>/dev/null)"; then
+  if ! paths="$(tar -tJf "$archive" 2>/dev/null)" || ! details="$(tar --numeric-owner -tvJf "$archive" 2>/dev/null)"; then
     log error "font $font_name: $font_name.tar.xz can't be read; not installing it"
     return 1
   fi
@@ -377,6 +424,25 @@ check_font_archive() {
     log error "font $font_name: $font_name.tar.xz has links in it, or files that belong in another folder; not installing it"
     return 1
   fi
+  # The size is the third word on Linux (0/0 is one word), and the fifth on macOS.
+  if ! awk -v max_bytes="$MAX_FONT_BYTES" -v max_files="$MAX_FONT_FILES" '
+    { total_bytes += ($2 ~ /\//) ? $3 : $5 }
+    END { exit (total_bytes > max_bytes || NR > max_files) }' <<<"$details"; then
+    log error "font $font_name: $font_name.tar.xz has far more in it than a font; not installing it"
+    return 1
+  fi
+}
+
+# Copies the font and license files of an unpacked font to one folder.
+#   $1: the folder where the font was unpacked
+#   $2: the folder to copy them to
+# Exit code: 1 when one couldn't be copied. "find -exec cp" would hide that.
+copy_font_files() {
+  local font_files font_file
+  font_files="$(find "$1" -type f \( -name '*.ttf' -o -name '*.otf' -o -iname '*licen[cs]e*' -o -name 'OFL*' \))" || return 1
+  while IFS= read -r font_file; do
+    cp "$font_file" "$2/" || return 1
+  done <<<"$font_files"
 }
 
 # Copies the font and license files of an unpacked font to their own folder, and
@@ -396,15 +462,16 @@ place_font_files() {
     log error "font $font_name: $(shorten_home_path "$final_folder") is in the way; left it alone"
     return 1
   fi
-  # In a hidden folder first, which programs skip. Then one move puts it in place.
+  # In a hidden folder first, which programs skip. Then one move puts it in place. After
+  # Ctrl-C, the hidden folder of an earlier run can still be there.
+  rm -rf "$fonts_folder/.$font_name".??????
   if ! mkdir -p "$fonts_folder" || ! new_folder="$(mktemp -d "$fonts_folder/.$font_name.XXXXXX")"; then
     log error "font $font_name: can't write in $(shorten_home_path "$fonts_folder")"
     return 1
   fi
   # Remembered before the move. When the run stops in between, the font can still be
   # removed later, and the next run installs it again.
-  if ! find "$unpacked_folder" -type f \( -name '*.ttf' -o -name '*.otf' -o -iname '*licen[cs]e*' -o -name 'OFL*' \) \
-    -exec cp {} "$new_folder/" \; ||
+  if ! copy_font_files "$unpacked_folder" "$new_folder" ||
     ! chmod 644 "$new_folder"/* || ! chmod 755 "$new_folder" ||
     ! remember_package "$REMEMBERED_FONT_START$font_name" release "$font_name" ||
     ! mv "$new_folder" "$final_folder"; then
@@ -440,9 +507,9 @@ remove_fonts() {
     while read -r manager package; do
       WORK_IN_PROGRESS="font $font_name"
       if [[ $manager == release ]]; then
-        remove_downloaded_font "$font_name" || add_failed_font "$font_name"
+        remove_downloaded_font "$font_name" || add_failed_fonts "$font_name"
       elif [[ -n $package ]]; then
-        remove_font_package "$font_name" "$manager" "$package" || add_failed_font "$font_name"
+        remove_font_package "$font_name" "$manager" "$package" || add_failed_fonts "$font_name"
       fi
     done <<<"$(list_remembered_packages "$REMEMBERED_FONT_START$font_name")"
   done
@@ -458,6 +525,10 @@ remove_downloaded_font() {
   fonts_folder="$(print_downloaded_fonts_folder)"
   font_folder="$fonts_folder/$font_name"
   if [[ -d $font_folder ]]; then
+    if font_folder_belongs_to_dotfiles_repo "$font_name"; then
+      log error "font $font_name: $(shorten_home_path "$font_folder") is in your dotfiles repo, so it isn't removed; delete it there yourself"
+      return 1
+    fi
     if ! run_cmd rm -rf "$font_folder"; then
       log error "font $font_name: couldn't remove $(shorten_home_path "$font_folder")"
       return 1
@@ -473,11 +544,13 @@ remove_downloaded_font() {
   forget_package "$REMEMBERED_FONT_START$font_name" release "$font_name"
 }
 
-# Removes the package of a font. It stays when the user has it in [[packages]] too.
+# Removes the package of a font. It stays when the user has it in [[packages]] too, and
+# when the package manager refuses, because something else needs it. dotyard then forgets
+# it: the name is off the list already, so every later run would fail in the same way.
 #   $1: the font
 #   $2: the package manager
 #   $3: the package
-# Exit code: 1 when it failed, after saying so.
+# Exit code: 1 without root, after saying so.
 remove_font_package() {
   local font_name="$1" manager="$2" package="$3"
   if package_is_in_extra_packages "$manager" "$package"; then
@@ -485,10 +558,8 @@ remove_font_package() {
   elif package_manager_has_package "$manager" "$package"; then
     get_root_for_fonts "$font_name: a font to remove" || return 1
     if ! run_package_manager remove "$manager" "$package"; then
-      log error "font $font_name: removing $package with $manager failed; run again with -v to see why"
-      return 1
-    fi
-    if [[ $DRY_RUN != true ]]; then
+      log warn "font $font_name: $manager couldn't remove the package $package, so it stays; something else can need it"
+    elif [[ $DRY_RUN != true ]]; then
       log success "font $font_name: removed $package"
     fi
   fi
