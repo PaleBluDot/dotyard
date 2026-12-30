@@ -545,6 +545,21 @@ make_configs_in_the_way() {
   dotyard unlink starship
   dotyard link git
   assert_same_text "fd git" "$(tools_in_config tools)"
+
+  # The same for link without a tool, and for setup.
+  dotyard link
+  assert_same_text "fd git" "$(tools_in_config tools)"
+  use_pretend_gum "keep" "keep" "keep"
+  run dotyard_with_answer y
+  assert_contains "$output" "Everything is already the way you want it"
+  assert_same_text "fd git" "$(tools_in_config tools)"
+  assert_nothing_at "$FAKE_HOME/.config/starship.toml"
+
+  # Until the user links it again.
+  dotyard link starship
+  dotyard link
+  assert_same_text "fd git starship" "$(tools_in_config tools)"
+  assert_linked_to_repo "$FAKE_HOME/.config/starship.toml" starship/starship.toml
 }
 
 # Puts a pretend chsh on the fake machine. Argument 1: its exit code.

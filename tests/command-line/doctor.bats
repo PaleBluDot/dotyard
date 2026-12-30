@@ -124,6 +124,20 @@ assert_own_things_are_left_alone() {
   assert_contains "$output" "dotyard.conf: not there yet"
 }
 
+@test "doctor names a mistake in the manifest of a tool that only an old config.yml has" {
+  echo "required: [glow]" >"$FAKE_HOME/.config/dotyard/config.yml"
+  echo "this is a mistake" >>"$FAKE_MACHINE/program/manifests/glow.conf"
+  local arguments
+  for arguments in "doctor" "doctor fix --force"; do
+    # shellcheck disable=SC2086  # one argument for each word
+    run --separate-stderr dotyard $arguments
+    assert_exit_code 1
+    assert_contains "$output$stderr" "manifests/glow.conf"
+    assert_not_contains "$output$stderr" "no problems"
+    assert_nothing_at "$DOTYARD_CONFIG_FILE"
+  done
+}
+
 @test "doctor finds no problems after link and doctor fix" {
   dotyard link git fd starship
   run --separate-stderr dotyard doctor fix --force

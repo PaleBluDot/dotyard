@@ -506,6 +506,19 @@ EOF
   assert_remembered_repo "~/dotfiles"
 }
 
+@test "init names the mistake in a manifest that keeps it from taking over older settings" {
+  mkdir -p "$FAKE_HOME/.config/dotyard"
+  echo "required: [glow]" >"$FAKE_HOME/.config/dotyard/config.yml"
+  echo "this is a mistake" >>"$FAKE_MACHINE/program/manifests/glow.conf"
+  run --separate-stderr dotyard init --path "$DOTFILES_REPO"
+  assert_exit_code 1
+  assert_contains "$stderr" "manifests/glow.conf"
+  assert_contains "$stderr" "install dotyard again"
+  # The same command again wouldn't help.
+  assert_not_contains "$stderr" "run: dotyard init"
+  assert_nothing_at "$DOTYARD_CONFIG_FILE"
+}
+
 @test "init doesn't replace the setting of a repo that isn't there now" {
   mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
   printf '[[settings]]\nrepo = /mnt/drive/dotfiles\n' >"$DOTYARD_CONFIG_FILE"
