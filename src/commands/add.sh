@@ -57,7 +57,11 @@ add_one_tool() {
   # Before anything is changed: --force removes the copy in the repo below.
   package="$(find_package_of_tool "$tool")"
   manager="$(print_manager_of_package "$package")"
-  if [[ -n $package ]]; then
+  if [[ -n $package && -z $manager ]]; then
+    log warn "$tool: detected package $package, but it isn't in pacman's repos and no yay or paru here knows it, so dotyard can't install it on another machine"
+  elif [[ $manager == yay || $manager == paru ]]; then
+    log info "$tool: detected package on ${PLATFORM:-this platform}: $package, which comes from the AUR ($manager)"
+  elif [[ -n $package ]]; then
     log info "$tool: detected package on ${PLATFORM:-this platform}: $package ($manager)"
   else
     log debug "$tool: no package detected on ${PLATFORM:-this platform}"
