@@ -1,0 +1,183 @@
+# Everything dotyard prints and writes to its log file.
+#
+# log prints a message with a level (error, warn, info, success, debug), out
+# prints results, and ui prints what must always be seen. All of them also
+# write to the log file. The exit and error traps are here too: they log how a
+# run ended, and where it failed when a command stopped it.
+
+# ISO 8601 time with a colon in the offset: 2026-10-12T16:20:01-04:00.
+# BSD date (macOS) has no -I flag, so build it from +%z (-0400).
+# Bash 4.2+ formats the time itself (printf %(…)T): no date process for
+# every log line. macOS's /bin/bash 3.2 still uses date.
+_timestamp() {
+  local ts
+  if ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2))); then
+    printf -v ts '%(%Y-%m-%dT%H:%M:%S%z)T' -1
+  else
+    ts="$(date '+%Y-%m-%dT%H:%M:%S%z')"
+  fi
+  printf '%s:%s' "${ts%??}" "${ts: -2}"
+}
+
+# Append one line to the log file. Never fails the script.
+_log_to_file() {
+  if [[ -n $LOG_FILE ]]; then
+    printf '%s [%s] [%s] %s\n' "$(_timestamp)" "$1" "$LOG_CMD" "$2" >>"$LOG_FILE" 2>/dev/null || true
+  fi
+}
+
+# log <level> <message...>
+# error, warn, debug -> stderr; info, success -> stdout.
+# debug shows in the terminal only with --verbose; the file gets everything.
+log() {
+  local level="${1:-}"
+  shift || true
+  local message="$*"
+  local label
+
+  case "$level" in
+    error)   label="ERROR" ;;
+    warn)    label="WARN" ;;
+    info)    label="INFO" ;;
+    success) label="SUCCESS" ;;
+    debug)   label="DEBUG" ;;
+    *)
+      label="ERROR"
+      message="log() called with unknown level '$level': $message"
+      level="error"
+      ;;
+  esac
+
+  _log_to_file "$label" "$message"
+
+  case "$level" in
+    error | warn)
+      _tool_release
+      printf '[%s] %s\n' "$label" "$message" >&2
+      ;;
+    debug)
+      if [[ $VERBOSE == true ]]; then
+        printf '[%s] %s\n' "$label" "$message" >&2
+      fi
+      ;;
+    *)
+      if [[ $TOOL_HOLD == true && $level == success ]]; then
+        TOOL_HELD+="[$label] $message"$'\n'
+      elif [[ $QUIET != true || $VERBOSE == true ]]; then
+        _tool_release
+        printf '[%s] %s\n' "$label" "$message"
+      fi
+      ;;
+  esac
+}
+
+# link/update: start holding one tool's success lines (not with -v, and
+# not on the interactive screens, which print their own line per tool).
+_tool_hold() {
+  TOOL_HELD=""
+  TOOL_HOLD=false
+  if [[ $VERBOSE != true && $QUIET != true ]]; then
+    TOOL_HOLD=true
+  fi
+}
+
+# Print the held lines and stop holding: something is happening.
+_tool_release() {
+  if [[ $TOOL_HOLD == true ]]; then
+    TOOL_HOLD=false
+    printf '%s' "$TOOL_HELD"
+    TOOL_HELD=""
+  fi
+}
+
+# End of one tool: nothing changed = one line, as on the interactive
+# screen ("bat  installed, linked"); a change = the held lines.
+TOOL_WIDTH=0
+_tool_done() {
+  local tool="$1" line name
+  if [[ $TOOL_HOLD != true ]]; then
+    return 0
+  fi
+  if [[ $CHANGED == true ]]; then
+    _tool_release
+    return 0
+  fi
+  TOOL_HOLD=false
+  TOOL_HELD=""
+  # The name column is as wide as the longest name in this run.
+  if [[ $TOOL_WIDTH -eq 0 ]]; then
+    for name in ${TOOLS[@]+"${TOOLS[@]}"}; do
+      if [[ ${#name} -gt $TOOL_WIDTH ]]; then
+        TOOL_WIDTH=${#name}
+      fi
+    done
+  fi
+  printf -v line '  %-*s  %s' "$TOOL_WIDTH" "$tool" "$(_state_text "$tool")"
+  out "$line"
+}
+
+# A full-width rule with a title, for -v: "===== installing x (brew) =====".
+# No title = a plain rule.
+_rule() {
+  local title="${1:+ $1 }" total=76 left right pad
+  left=$(((total - ${#title}) / 2))
+  right=$((total - ${#title} - left))
+  printf -v pad '%*s' "$total" ""
+  pad="${pad// /=}"
+  printf '%s%s%s\n' "${pad:0:left}" "$title" "${pad:0:right}"
+}
+
+# Create the log folder and file. If that fails, keep going terminal-only.
+init_log() {
+  if mkdir -p "$LOG_DIR" 2>/dev/null && touch "$LOG_DIR/dotyard.log" 2>/dev/null; then
+    LOG_FILE="$LOG_DIR/dotyard.log"
+  else
+    LOG_FILE=""
+    log warn "can't write a log file in $LOG_DIR; logging to the terminal only"
+  fi
+}
+
+# Runs when the script exits for any reason.
+_on_exit() {
+  local code="$1" command="$2"
+  # set -e stopped the run: say where. Not for "exit N" (the script already
+  # said why), and only when the last command is the failure _on_error saw.
+  if [[ $code -ne 0 && -n $ERR_LINE && $command == "$ERR_COMMAND" &&
+    $command != exit && $command != "exit "* ]]; then
+    log error "command failed (exit $code) at line $ERR_LINE: $ERR_COMMAND"
+  fi
+  # What's installed now, for the next run's config.yml check: after
+  # wipe, the tools it removed are still listed for link to set up again.
+  case "${LOG_CMD:-}" in
+    link | unlink | update | wipe | interactive | add | remove) _installed_state_save ;;
+  esac
+  log debug "run finished, exit code $code"
+}
+
+# Runs when a command fails: remembers where, for _on_exit. It doesn't log
+# itself: Bash 3.2 (macOS /bin/bash) also runs it for failures inside
+# if/|| tests in functions and $(…), which aren't errors (Bash 4+ doesn't).
+ERR_LINE=""
+ERR_COMMAND=""
+_on_error() {
+  ERR_LINE="$1"
+  ERR_COMMAND="$2"
+}
+
+trap '_on_exit $? "$BASH_COMMAND"' EXIT
+trap '_on_error $LINENO "$BASH_COMMAND"' ERR
+
+# Program output (tables, details): stdout, and a copy in the log file.
+# Quiet mode keeps it in the log only.
+out() {
+  if [[ $QUIET != true || $VERBOSE == true ]]; then
+    printf '%s\n' "$*"
+  fi
+  _log_to_file "INFO" "$*"
+}
+
+# Interactive screens and their one-line results: always shown.
+ui() {
+  printf '%s\n' "$*"
+  _log_to_file "INFO" "$*"
+}
