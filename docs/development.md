@@ -18,6 +18,7 @@ combining them.
 | `src/main.sh` | Reads the command line and runs the command |
 | `src/modules.list` | Every file in `src/`, in the order they are loaded |
 | `dotyard` | The launcher: runs dotyard from a clone, without building |
+| `bootstrap.ps1` | Installs dotyard on Windows. Released as it is, not built |
 | `scripts/build` | Combines `src/` into `dist/dotyard`. Not part of a release |
 
 Every file starts with a comment on what it is for.
@@ -67,6 +68,14 @@ the `src/` file when dotyard runs from a clone.
    command needs first, such as the package list. Check that they fit.
 3. In `src/commands/help.sh`, add its help text, and add it to the overview.
 4. In `src/core/command-line.sh`, add it to the flags it supports.
+
+## The Windows installer
+
+`bootstrap.ps1` has to work in Windows PowerShell 5.1 and PowerShell 7. It is
+run with `irm ... | iex`, so keep it plain ASCII and never use `exit`, which would
+close the user's window. It pipes the released `dotyard` file into Git Bash,
+because dotyard installs itself only when it is piped. No automatic test runs it
+yet, so try a change on a real Windows machine.
 
 ## Rules
 

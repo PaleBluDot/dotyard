@@ -1,5 +1,6 @@
 # Shell files keep LF line endings everywhere, also on Windows.
 *.sh             text eol=lf
 /dotyard         text eol=lf
+/bootstrap.ps1   text eol=lf
 /scripts/*       text eol=lf
 /src/modules.list text eol=lf
