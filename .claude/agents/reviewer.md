@@ -26,13 +26,13 @@ what is new, what can it touch, and what is the worst that can happen?
 |---|---|
 | `security-reviewer` | breaking in, privacy, downloads, the installer and updates |
 | `code-reviewer` | lost files, bugs, tests, other systems, plain code, speed |
-| `experience-reviewer` | simple to use, clear messages, the first run, accessibility, help and docs |
+| `usability-reviewer` | simple to use, clear messages, the first run, accessibility, help and docs |
 
 **A pull request into `dev`:**
 - `code-reviewer`, always, when there is code.
 - `security-reviewer` as well, when the change touches sudo, the user's files, a value from a config
   file, a download, a hook, secrets, a workflow, or someone else's repo. When you doubt, call it.
-- `experience-reviewer` alone, when only text changes. When a pull request adds a screen or a question,
+- `usability-reviewer` alone, when only text changes. When a pull request adds a screen or a question,
   call it next to `code-reviewer`.
 - Look yourself at what the others would check, and say in the report what waits for the final review.
 
