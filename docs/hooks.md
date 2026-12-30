@@ -124,8 +124,8 @@ linked one can come from somebody else's dotfiles repo. So dotyard turns off wha
 doesn't need when it calls git itself:
 
 - **Always off:** git's own hooks (also the ones in `.git/hooks`), `core.fsmonitor`, the
-  pager, checking signatures in `git log`, `core.alternateRefsCommand`, addresses that
-  start with `ext::`, git's tracing to a file (`trace2`), and cleaning up after a fetch,
+  pager, checking signatures in `git log`, `core.alternateRefsCommand`,
+  `rebase.instructionFormat`, addresses that start with `ext::`, git's tracing to a file (`trace2`), and cleaning up after a fetch,
   with its `gc.recentObjectsHook`. Your own git still cleans up.
 - **Commands that only look**, such as `status`, `doctor`, `info` and `archive`, start no
   program from your git config. The one exception is a repo that you cloned with

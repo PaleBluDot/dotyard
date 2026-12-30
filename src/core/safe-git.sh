@@ -27,6 +27,10 @@
 #   core.alternateRefsCommand
 #                         runs when the repo borrows objects from another one. The program
 #                         true does nothing. git then only downloads a bit more
+#   rebase.instructionFormat
+#                         text that git puts in the list of steps of a rebase. With a line
+#                         break in it, it can add a step that runs a command. Empty is
+#                         git's own text
 #   hook.<event>.enabled  hooks that are written in the config itself. git 2.54 can have
 #                         those, but only knows this setting from 2.55 on. These are the
 #                         hooks of clone, fetch, rebase, init, add and commit
@@ -40,6 +44,7 @@ SAFE_GIT_SETTINGS=(
   protocol.ext.allow=never
   maintenance.auto=false
   core.alternateRefsCommand=true
+  rebase.instructionFormat=
   hook.applypatch-msg.enabled=false
   hook.pre-applypatch.enabled=false
   hook.post-applypatch.enabled=false
