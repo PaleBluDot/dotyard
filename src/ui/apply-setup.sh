@@ -58,10 +58,27 @@ print_choices_to_pick_again() {
   echo "$choices"
 }
 
+# Installs the packages of the picked tools in one go, as far as that can be done now.
+# See packages/install-packages-together.sh.
+#   $@: the places in SETUP_TOOLS of the tool whose turn it is, which is picked, and of
+#       the ones after it
+install_packages_of_next_picked_tools() {
+  local index
+  local -a picked_tools=()
+  for index in "$@"; do
+    if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
+      picked_tools+=("${SETUP_TOOLS[index]}")
+    fi
+  done
+  install_packages_of_next_tools "${picked_tools[@]}"
+}
+
 # Installs and removes the tools as chosen. Ctrl-C stops the whole run, see
 # core/run-command.sh.
 apply_picked_tools() {
   local group index position=0
+  # ask_sudo_password_for_setup did that, before the work.
+  ROOT_PASSWORD_WAS_ASKED=true
   # The places in SETUP_TOOLS, in the order to handle them.
   local -a run_order=()
   for group in high required rest; do
@@ -74,10 +91,13 @@ apply_picked_tools() {
 
   for index in ${run_order[@]+"${run_order[@]}"}; do
     position=$((position + 1))
-    SOMETHING_CHANGED=false
     # This tool and the ones after it.
     CHOICES_TO_PICK_AGAIN="$(print_choices_to_pick_again "${run_order[@]:position-1}")"
     WORK_IN_PROGRESS="${SETUP_TOOLS[index]}"
+    if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
+      install_packages_of_next_picked_tools "${run_order[@]:position-1}"
+    fi
+    SOMETHING_CHANGED=false
     show_progress "$position" "${#run_order[@]}" "${SETUP_TOOLS[index]}"
     if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
       set_up_picked_tool "$index" "[$position/${#run_order[@]}]"

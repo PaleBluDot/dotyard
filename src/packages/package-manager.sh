@@ -1,7 +1,7 @@
 # Installs and removes packages with a package manager.
 #
-# run_package_manager does that, for one package. Which packages a tool has is
-# decided in tool-package.sh and config/tool-manifest-fields.sh.
+# run_package_manager does that, for one package or for several in one call. Which
+# packages a tool has is decided in tool-package.sh and config/tool-manifest-fields.sh.
 
 # true once this run has refreshed apt's package lists.
 APT_UPDATED=false
@@ -10,7 +10,11 @@ APT_UPDATED=false
 # shows the output and doesn't read it, so this turns the warning off.
 readonly APT_WITHOUT_WARNING=(apt -o Apt::Cmd::Disable-Script-Warning=true)
 
-# The command that installs or removes one package. Set by set_install_command
+# true once the user refused sudo for the packages of all tools. sudo isn't asked again
+# then.
+ROOT_WAS_REFUSED=false
+
+# The command that installs or removes packages. Set by set_install_command
 # and set_remove_command.
 PACKAGE_COMMAND=()
 
@@ -51,18 +55,19 @@ set_aur_install_command() {
 
 # Sets PACKAGE_COMMAND to install a package.
 #   $1: the package manager
-#   $2: the package
+#   $2: the package. pacman, apt, dnf and brew can get more of them after it.
 # Exit code: 1 when that isn't possible here.
 set_install_command() {
   local manager="$1" package="$2"
+  shift
   case "$manager" in
     # Only from pacman's own repos, never from the AUR: tool-package.sh decides
     # whether a tool may come from there.
-    pacman) PACKAGE_COMMAND=(pacman -S --needed --noconfirm "$package") ;;
+    pacman) PACKAGE_COMMAND=(pacman -S --needed --noconfirm "$@") ;;
     yay | paru) set_aur_install_command "$manager" "$package" ;;
-    apt) PACKAGE_COMMAND=("${APT_WITHOUT_WARNING[@]}" install -y "$package") ;;
-    dnf) PACKAGE_COMMAND=(dnf install -y "$package") ;;
-    brew) PACKAGE_COMMAND=(brew install "$package") ;;
+    apt) PACKAGE_COMMAND=("${APT_WITHOUT_WARNING[@]}" install -y "$@") ;;
+    dnf) PACKAGE_COMMAND=(dnf install -y "$@") ;;
+    brew) PACKAGE_COMMAND=(brew install "$@") ;;
     winget) PACKAGE_COMMAND=(winget install -e --accept-package-agreements --accept-source-agreements --id "$package") ;;
     choco) PACKAGE_COMMAND=(choco install -y "$package") ;;
     scoop) PACKAGE_COMMAND=(scoop install "$package") ;;
@@ -112,7 +117,7 @@ package_manager_uses_root() {
 # Checks that the program in PACKAGE_COMMAND is there and may run, and puts sudo
 # in front when it needs root.
 #   $1: install or remove, for messages
-#   $2: the package, for messages
+#   $2: the package or packages, for messages
 # Exit code: 1 when it can't run.
 prepare_package_command() {
   local action="$1" package="$2" program="${PACKAGE_COMMAND[0]}"
@@ -122,6 +127,10 @@ prepare_package_command() {
       if [[ $EUID -ne 0 ]]; then
         if ! command -v sudo >/dev/null 2>&1; then
           log error "can't $action $package: needs root, and sudo isn't installed"
+          return 1
+        fi
+        if [[ $ROOT_WAS_REFUSED == true ]]; then
+          log error "can't $action $package: needs root, and sudo was refused"
           return 1
         fi
         PACKAGE_COMMAND=(sudo "${PACKAGE_COMMAND[@]}")
@@ -151,20 +160,21 @@ refresh_apt_package_lists() {
   run_cmd_as_root "${APT_WITHOUT_WARNING[@]}" update
 }
 
-# Installs or removes one package. The package manager's own output goes to the
+# Installs or removes a package. The package manager's own output goes to the
 # log, and the terminal shows it only with --verbose.
 #   $1: install or remove
 #   $2: the package manager
-#   $3: the package
+#   $3 and on: the package. More than one only to install with pacman, apt, dnf or brew.
 # Exit code: not 0 when it failed.
 run_package_manager() {
-  local action="$1" manager="$2" package="$3" exit_code=0
+  local action="$1" manager="$2" exit_code=0
+  shift 2
   if [[ $action == install ]]; then
-    set_install_command "$manager" "$package" || return 1
+    set_install_command "$manager" "$@" || return 1
   else
-    set_remove_command "$manager" "$package" || return 1
+    set_remove_command "$manager" "$1" || return 1
   fi
-  prepare_package_command "$action" "$package" || return 1
+  prepare_package_command "$action" "$*" || return 1
 
   HIDE_COMMAND_OUTPUT=true
   if [[ $action == install && $manager == apt ]]; then

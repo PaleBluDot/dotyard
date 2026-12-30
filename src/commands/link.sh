@@ -7,7 +7,7 @@
 #   $@: the tools, or nothing for every tool in dotyard.conf
 # Exit code: 1 when a tool or an extra package failed, 2 for wrong arguments.
 cmd_link() {
-  local tool changed_tools="" failed_tools="" config_list=tools
+  local tool position=0 changed_tools="" failed_tools="" config_list=tools
   require_manifest
   if [[ $REQUIRED_FLAG == true ]]; then
     config_list=required
@@ -23,12 +23,15 @@ cmd_link() {
   ask_sudo_password link ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}
 
   for tool in ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}; do
-    SOMETHING_CHANGED=false
+    position=$((position + 1))
     if ! tool_is_used_here "$tool"; then
       explain_skipped_tool "$tool" "$#"
       continue
     fi
     WORK_IN_PROGRESS="$tool"
+    # This tool and the ones after it.
+    install_packages_of_next_tools "${SELECTED_TOOLS[@]:position-1}"
+    SOMETHING_CHANGED=false
     # Nothing to do gives one line per tool instead of one for every link.
     hold_success_messages
     if ! set_up_tool "$tool" "$config_list"; then

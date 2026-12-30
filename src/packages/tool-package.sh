@@ -3,15 +3,31 @@
 # This decides whether there is anything to do and reports how it went.
 # package-manager.sh does the installing and removing.
 
-# The tool, the package manager and the package that install_packages is installing
-# now, with a space between. Empty when it isn't installing.
-PACKAGE_BEING_INSTALLED=""
+# What is being installed now: a line for each package, with the tool, the package
+# manager and the package, and a space between. Empty when nothing is.
+PACKAGES_BEING_INSTALLED=""
+
+# The tools that got a package from install-packages-together.sh in this run, with a
+# space before each. In a dry run: the ones that would.
+TOOLS_WITH_NEW_PACKAGES=""
 
 # Installs a tool's package when the tool isn't installed yet.
 #   $1: the tool
 # Exit code: 1 when it failed.
 install_tool_package() {
   local tool="$1" location absent_packages
+  if list_has_word "$TOOLS_WITH_NEW_PACKAGES" "$tool"; then
+    SOMETHING_CHANGED=true
+    if [[ $DRY_RUN == true ]]; then
+      return 0
+    fi
+    # When one of its packages is still missing, the steps below install that one.
+    if location="$(print_tool_location "$tool")"; then
+      set_tool_package "$tool"
+      report_tool_installed "$tool" "$TOOL_PACKAGE" "$location"
+      return 0
+    fi
+  fi
   if location="$(print_tool_location "$tool")"; then
     report_tool_already_installed "$tool" "$location"
     return 0
@@ -41,16 +57,22 @@ install_tool_package() {
 # Exit code: 1 when a name is wrong, after saying so.
 check_package_names() {
   local tool="$1"
+  set_package_name_mistake
+  if [[ -n $LINE_MISTAKE ]]; then
+    log error "$tool: left out, because its name can't be used as a package: $LINE_MISTAKE"
+    return 1
+  fi
+}
+
+# Puts what is wrong with the names in TOOL_PACKAGE in LINE_MISTAKE. Empty when they
+# are right.
+set_package_name_mistake() {
   LINE_MISTAKE=""
   # find_package_mistake reads these three.
   SECTION_NAME=package
   LINE_KEY="$TOOL_PACKAGE_MANAGER"
   LINE_VALUE="$TOOL_PACKAGE"
   find_package_mistake
-  if [[ -n $LINE_MISTAKE ]]; then
-    log error "$tool: left out, because its name can't be used as a package: $LINE_MISTAKE"
-    return 1
-  fi
 }
 
 # Prints which packages of a tool pacman can't install here, with commas between.
@@ -97,6 +119,14 @@ use_listed_aur_package() {
     log error "$tool: can't install it: $absent_packages isn't in the system's packages. If you know an AUR package that you trust, name it in $(shorten_home_path "$DOTYARD_CONFIG"), in a section [[$tool.package]] with the line: yay = <package>"
   fi
   return 1
+}
+
+# Says that dotyard has installed a tool, where, and which version.
+#   $1: the tool
+#   $2: its package, or several with spaces between
+#   $3: where it is, from print_tool_location
+report_tool_installed() {
+  log success "$1: installed $2: $3 ($(print_installed_version "$1"))"
 }
 
 # Says that a tool is installed, where, and which version.
@@ -178,7 +208,7 @@ install_missing_package() {
     log error "$tool: $package installed, but $(print_tool_command "$tool") still isn't on PATH"
     return 1
   fi
-  log success "$tool: installed $package: $location ($(print_installed_version "$tool"))"
+  report_tool_installed "$tool" "$package" "$location"
 }
 
 # Installs the packages of a tool that aren't there yet, and remembers those. One
@@ -197,12 +227,12 @@ install_packages() {
       log debug "package $package: already installed"
       continue
     fi
-    PACKAGE_BEING_INSTALLED="$tool $manager $package"
+    PACKAGES_BEING_INSTALLED="$tool $manager $package"
     if ! run_package_manager install "$manager" "$package"; then
-      PACKAGE_BEING_INSTALLED=""
+      PACKAGES_BEING_INSTALLED=""
       return 1
     fi
-    PACKAGE_BEING_INSTALLED=""
+    PACKAGES_BEING_INSTALLED=""
     # Right away: the next one can fail, and this one is there already.
     if [[ $DRY_RUN != true ]]; then
       remember_package "$tool" "$manager" "$package"
@@ -210,14 +240,23 @@ install_packages() {
   done
 }
 
-# After Ctrl-C: remembers the package of a tool that was being installed, when it is
-# there now. apt, for one, first completes a package that it is setting up.
-remember_interrupted_package() {
+# Remembers the packages in PACKAGES_BEING_INSTALLED that are there now. They were
+# missing before, so dotyard installed them.
+# Adds their tools to TOOLS_WITH_NEW_PACKAGES.
+remember_new_packages() {
   local tool manager package
-  read -r tool manager package <<<"$PACKAGE_BEING_INSTALLED"
-  if [[ -n $package ]] && package_manager_has_package "$manager" "$package"; then
-    remember_package "$tool" "$manager" "$package"
-  fi
+  while read -r tool manager package; do
+    if [[ -n $package ]] && package_manager_has_package "$manager" "$package"; then
+      remember_package "$tool" "$manager" "$package"
+      TOOLS_WITH_NEW_PACKAGES+=" $tool"
+    fi
+  done <<<"$PACKAGES_BEING_INSTALLED"
+}
+
+# After Ctrl-C: remembers what was installed in spite of it. apt, for one, first
+# completes a package that it is setting up.
+remember_interrupted_package() {
+  remember_new_packages
 }
 
 # Prints the packages that unlink and wipe would remove for a tool, with spaces
