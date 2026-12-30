@@ -85,7 +85,7 @@ font_is_installed() {
   if [[ -n $FONT_PACKAGE ]] && print_one_package_version "$PKG_MANAGER" "$FONT_PACKAGE" >/dev/null; then
     return 0
   fi
-  grep -q "/$FONT_FILE_PATTERN[^/]*$" <<<"$INSTALLED_FONT_FILES"
+  grep -q "/${FONT_FILE_PATTERN}[^/]*$" <<<"$INSTALLED_FONT_FILES"
 }
 
 # Prints the fonts that dotyard installed, one per line.
