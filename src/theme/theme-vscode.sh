@@ -35,34 +35,27 @@ print_vscode_settings_for_theme() {
   fi
 }
 
-# Says whether the theme may be written in a settings.json. A link is fine when it
-# leads to a file in the editor's own folder or in the dotfiles repo. Through any
-# other link, dotyard would change a file that isn't VS Code's.
-#   $1: the settings.json
+# Says whether the theme may be written in a settings.json. What counts is the place
+# that would really be written, with the links in every folder above it followed.
+# That has to be the editor's own settings.json, or a file in the dotfiles repo.
+# Anywhere else, dotyard would change a file that isn't VS Code's.
+#   $1: the settings.json. It doesn't have to exist yet.
 # Exit code: 1 when it may not, also for a link to a missing file.
 vscode_settings_can_get_theme() {
-  local settings_file="$1" real_file="$1" link_target editor_folder
-  if [[ ! -L $settings_file ]]; then
-    return 0
-  fi
+  local settings_file="$1" config_folder real_config_folder real_file
   # -e follows links, so this is a link to nothing, or links in a circle.
-  if [[ ! -e $settings_file ]]; then
+  if [[ -L $settings_file && ! -e $settings_file ]]; then
     return 1
   fi
-  # A link can lead to another link.
-  while [[ -L $real_file ]]; do
-    link_target="$(readlink "$real_file")"
-    case "$link_target" in
-      /*) real_file="$link_target" ;;
-      # A relative link starts at the folder it is in.
-      *) real_file="$(dirname "$real_file")/$link_target" ;;
-    esac
-  done
-  # The links in the folders above it.
-  real_file="$(resolve_symlinks "$real_file")"
-  # Code, the folder above User/settings.json.
-  editor_folder="$(resolve_symlinks "$(dirname "$(dirname "$settings_file")")")"
-  [[ $real_file == "$editor_folder/"* ]] || is_inside_dotfiles_repo "$real_file"
+  # First the file itself, when it is a link, and then the folders above it.
+  find_real_file "$settings_file" || return 1
+  real_file="$(print_real_path "$REAL_FILE_PATH")"
+  # The folder that has Code/User/settings.json in it. Only links up to here are
+  # followed: a link at Code or User must not decide what the editor's own file is.
+  config_folder="$(dirname "$(dirname "$(dirname "$settings_file")")")"
+  real_config_folder="$(print_real_path "$config_folder")"
+  [[ $real_file == "$real_config_folder${settings_file#"$config_folder"}" ]] ||
+    is_inside_dotfiles_repo "$real_file"
 }
 
 # Writes the colour theme into a settings.json. The file can have comments, so
