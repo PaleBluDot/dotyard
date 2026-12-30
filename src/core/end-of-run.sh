@@ -34,7 +34,7 @@ print_failed_place() {
 #   $1: the exit code
 #   $2: the last command that ran
 log_run_end() {
-  local exit_code="$1" last_command="$2"
+  local exit_code="$1" last_command="$2" journal_priority=info
   # The run stopped at a command that failed: say which one. Not after an
   # "exit 1" in the code, because then the reason was already printed. The
   # remembered failure only counts when it is also the last command.
@@ -48,6 +48,10 @@ log_run_end() {
     link | unlink | update | wipe | interactive | add | remove) save_installed_tools ;;
   esac
   log debug "run finished, exit code $exit_code"
+  if [[ $exit_code -ne 0 ]]; then
+    journal_priority=err
+  fi
+  write_to_journal "$journal_priority" "run finished: $COMMAND_NAME, exit code $exit_code"
 }
 
 trap 'log_run_end $? "$BASH_COMMAND"' EXIT

@@ -1,8 +1,12 @@
 # Everything dotyard prints and writes to its log file.
 #
-# log prints a message with a level (error, warn, info, success, debug),
+# log prints a message with a level (error, warn, info, success, unchanged, debug),
 # print_result prints results such as tables, and print_always prints what must
 # always be seen. All three also write to the log file.
+#
+# The start and end of a run, what it changed, its warnings and its errors also go
+# to the system's journal, where journalctl shows them. docs/logging.md says what
+# goes where.
 
 # Prints the current time in ISO 8601, with a colon in the time zone:
 # 2026-10-12T16:20:01-04:00.
@@ -19,19 +23,92 @@ current_timestamp() {
   printf '%s:%s' "${time_without_colon%??}" "${time_without_colon: -2}"
 }
 
+# A message without passwords. Set by set_message_without_passwords.
+MESSAGE_WITHOUT_PASSWORDS=""
+
+# Takes the user name and password, or token, out of every URL in a message, and
+# puts the result in MESSAGE_WITHOUT_PASSWORDS: https://me:secret@example.com
+# becomes https://example.com. The URL of a git clone can have them. Also cuts off
+# everything from the ? in a URL, where a token can be: https://example.com/a?key=b
+# becomes https://example.com/a.
+#   $1: the message
+set_message_without_passwords() {
+  local message="$1" login_part url_with_query
+  # In a variable, because Bash versions disagree on quotes after =~.
+  local login_pattern='://[^/@[:space:]]+@'
+  local query_pattern='://[^?[:space:]]*[?][^[:space:]]*'
+  while [[ $message =~ $login_pattern ]]; do
+    login_part="${BASH_REMATCH[0]}"
+    message="${message%%"$login_part"*}://${message#*"$login_part"}"
+  done
+  while [[ $message =~ $query_pattern ]]; do
+    url_with_query="${BASH_REMATCH[0]}"
+    message="${message%%"$url_with_query"*}${url_with_query%%[?]*}${message#*"$url_with_query"}"
+  done
+  MESSAGE_WITHOUT_PASSWORDS="$message"
+}
+
 # Adds one line to the log file, when there is one. Never stops the run.
 #   $1: the level, such as INFO
 #   $2: the message
 write_to_log_file() {
   if [[ -n $LOG_FILE ]]; then
-    printf '%s [%s] [%s] %s\n' "$(current_timestamp)" "$1" "$COMMAND_NAME" "$2" >>"$LOG_FILE" 2>/dev/null || true
+    set_message_without_passwords "$2"
+    printf '%s [%s] [%s] %s\n' "$(current_timestamp)" "$1" "$COMMAND_NAME" "$MESSAGE_WITHOUT_PASSWORDS" >>"$LOG_FILE" 2>/dev/null || true
   fi
 }
 
-# Prints a message and writes it to the log file. Errors, warnings and debug
-# messages go to stderr, info and success to stdout. The terminal shows debug
-# messages only with --verbose, and info and success not on the quiet screens.
-#   $1: the level: error, warn, info, success or debug
+# Sets JOURNAL_IS_AVAILABLE. macOS has the logger command but no journal, and
+# containers and Git Bash often have neither. The folder is there when systemd's
+# journal runs. This starts no process, so it costs nothing.
+find_journal() {
+  if [[ -d /run/systemd/journal ]] && command -v logger >/dev/null 2>&1; then
+    JOURNAL_IS_AVAILABLE=true
+  fi
+}
+
+# Adds one message to the system's journal, when there is one. Never stops the
+# run. Other people can read the journal, and it may be sent to another machine,
+# so no secret may ever go in: also not what a program such as op printed.
+#   $1: the priority: err, warning, notice or info
+#   $2: the message
+write_to_journal() {
+  if [[ $JOURNAL_IS_AVAILABLE != true ]]; then
+    return 0
+  fi
+  set_message_without_passwords "$2"
+  # Not with --id=$$: root without all its rights, as in a container, may not send
+  # another process's number, and the message is lost.
+  # </dev/null: many callers read a list in a loop, and logger must not read from
+  # that list.
+  logger --tag dotyard --priority "user.$1" -- "$MESSAGE_WITHOUT_PASSWORDS" </dev/null >/dev/null 2>&1 || true
+}
+
+# Sends a message of log to the journal, when its level belongs there.
+#   $1: the level: error, warn, info, success, unchanged or debug
+#   $2: the message
+write_log_message_to_journal() {
+  case "$1" in
+    error) write_to_journal err "$COMMAND_NAME: $2" ;;
+    warn) write_to_journal warning "$COMMAND_NAME: $2" ;;
+    success)
+      # Only what this run changed, and a dry run changes nothing. The level
+      # unchanged is never sent: "already linked" for every tool would be hundreds
+      # of messages that say nothing happened.
+      if [[ $DRY_RUN != true ]]; then
+        write_to_journal notice "$COMMAND_NAME: $2"
+      fi
+      ;;
+  esac
+}
+
+# Prints a message and writes it to the log file. Errors, warnings and changes
+# also go to the journal. Errors, warnings and debug messages are printed on
+# stderr, the others on stdout. The terminal shows debug messages only with
+# --verbose, and info, success and unchanged not on the quiet screens.
+#   $1: the level: error, warn, info, success, unchanged or debug. success is for
+#       what this run changed, unchanged for what was right already. They look the
+#       same, but only success goes to the journal.
 #   $2 and on: the message
 log() {
   local level="${1:-}"
@@ -43,7 +120,7 @@ log() {
     error)   label="ERROR" ;;
     warn)    label="WARN" ;;
     info)    label="INFO" ;;
-    success) label="SUCCESS" ;;
+    success | unchanged) label="SUCCESS" ;;
     debug)   label="DEBUG" ;;
     *)
       # A mistake in dotyard's own code. Show the message anyway.
@@ -54,6 +131,7 @@ log() {
   esac
 
   write_to_log_file "$label" "$message"
+  write_log_message_to_journal "$level" "$message"
 
   case "$level" in
     error | warn)
@@ -65,8 +143,8 @@ log() {
         printf '[%s] %s\n' "$label" "$message" >&2
       fi
       ;;
-    info | success)
-      if [[ $HOLDING_SUCCESS_MESSAGES == true && $level == success ]]; then
+    info | success | unchanged)
+      if [[ $HOLDING_SUCCESS_MESSAGES == true && $level != info ]]; then
         # Shown later, or not at all. See hold-success-messages.sh.
         HELD_SUCCESS_MESSAGES+="[$label] $message"$'\n'
       elif [[ $QUIET != true || $VERBOSE == true ]]; then

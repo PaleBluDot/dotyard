@@ -14,6 +14,7 @@ Adopt an existing tool config from ~/.config/<tool> into the dotfiles repo:
   3. Adds an entry into config/dotfiles/manifest.yml with the package
      and links mapping.
   4. Backs up ~/.config/<tool> to <tool>.bak (or deletes with --force).
+     An older <tool>.bak is never replaced: add stops before it starts.
   5. Links the tool into place and registers it in config.yml (tools:).
 
   -d  show what would happen, change nothing
@@ -38,11 +39,13 @@ Reverse dotyard add without removing the installed package:
   4. Removes config/<tool> from the repo.
 
 The live config must still be a link into this repo. Without --force, a
-missing backup stops the removal so the old config is not lost.
+missing backup stops the removal so the old config is not lost, and a
+required tool (required: in config.yml) is kept.
 
   -d  show what would happen, change nothing
   -v  show every step
-  --force  remove the link and repo copy even when no .bak exists
+  --force  remove the link and repo copy even when no .bak exists, and
+           also a required tool
 
 Example:
   dotyard remove foot
@@ -86,11 +89,14 @@ System files (a dest outside $HOME, e.g. omarchy, limine) get a
 root-owned copy instead of a symlink. When one is missing or differs from
 the repo, linking asks for your sudo password first; refused = nothing
 changes. All in place = no password. A copy that differs from the repo is
-replaced after you say y (the old one is kept in /var/lib/dotyard/backup).
+replaced after you say y. The file from before dotyard is kept in
+/var/lib/dotyard/backup.
 
 A file with op:// references (e.g. ~/.ssh/config) is filled in from
 1Password, only again when its source in the repo changed; --force fills
-it in again anyway (for values changed in 1Password).
+it in again anyway (for values changed in 1Password). A file of your own
+in its place is backed up first, after asking. With --force there is no
+question and no backup.
 
 With no tool named, shell: in config.yml (zsh, bash or fish) is linked
 and required, and made the login shell with chsh when it isn't yet.
@@ -228,7 +234,8 @@ dotyard status [tool] [-v]
                            version, its hook, and each link (source,
                            symlink, problem)
 
-Changes nothing.
+Changes nothing, not even config.yml: a tool installed or removed outside
+dotyard shows up there after the next link, unlink or doctor.
 
 Example:
   dotyard status nvim
@@ -244,7 +251,8 @@ Check that everything dotyard needs is in place, and fix what it can:
   OS and package manager, git, yq (installs either when missing; on
   Debian/Ubuntu yq comes from its GitHub release, checksum-verified),
   manifest.yml and config.yml, the dotyard command link, PATH, and every
-  tool in manifest.yml (platform names, link sources, hooks).
+  tool in manifest.yml (platform names, link sources, hooks). It also
+  makes config.yml match the tools that are installed.
 
   dotyard doctor          everything above
   dotyard doctor nvim     one tool: OS, yq and manifest.yml (git too when
