@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+#
+# A pretend gum, for the tests of the setup screen. It draws nothing. What the
+# user does on each screen is in the file gum-answers of the fake machine, one
+# line per screen:
+#
+#   keep          press Enter without changing what is checked
+#   leave         press Escape or Ctrl-C
+#   git fd        check only these rows. A row is found by its first word.
+#
+# Every call is written to gum-log. When there is a file gum-is-old, this is a gum
+# that can't start a filter list with checked rows, like the one in Debian.
+
+set -euo pipefail
+
+# This file runs through a link in <fake machine>/commands/.
+FAKE_MACHINE="$(cd "$(dirname "$0")/.." && pwd)"
+readonly FAKE_MACHINE
+
+if [[ "$*" == "filter --help" ]]; then
+  if [[ ! -f $FAKE_MACHINE/gum-is-old ]]; then
+    echo "  --selected=,...    Options that should start as selected"
+  fi
+  exit 0
+fi
+
+echo "gum $*" >>"$FAKE_MACHINE/gum-log"
+
+# Take the first answer, and leave the others for the next screens.
+answer="$(head -n 1 "$FAKE_MACHINE/gum-answers")"
+other_answers="$(tail -n +2 "$FAKE_MACHINE/gum-answers")"
+printf '%s\n' "$other_answers" >"$FAKE_MACHINE/gum-answers"
+
+if [[ $answer == leave ]]; then
+  exit 130
+fi
+
+# Find the checked rows. The rows themselves come after the --.
+checked_rows=""
+while [[ $1 != -- ]]; do
+  if [[ $1 == --selected ]]; then
+    checked_rows="$2"
+  fi
+  shift
+done
+shift
+
+if [[ $answer == keep ]]; then
+  # With nothing checked, the real gum gives the row under the cursor: the first.
+  printf '%s\n' "${checked_rows:-$1}" | tr ',' '\n'
+  exit 0
+fi
+for row in "$@"; do
+  for wanted_word in $answer; do
+    if [[ ${row%% *} == "$wanted_word" ]]; then
+      printf '%s\n' "$row"
+    fi
+  done
+done

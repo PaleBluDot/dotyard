@@ -26,7 +26,7 @@ pick_theme() {
     fi
     PICKED_THEME="$(pick_one_with_gum "Theme$now_text (keys below)" "$theme_now" "${themes[@]}")" || return 1
   else
-    pick_one_by_number "Theme$now_text:" "Theme number, Enter = keep ${theme_now:-as it is}: " "" "${themes[@]}"
+    pick_one_by_number "Theme$now_text:" "Theme number, Enter = keep ${theme_now:-as it is}, q = leave: " "" "${themes[@]}" || return 1
     PICKED_THEME="$PICKED_ITEM"
   fi
   # Nothing to do for no theme, or for the theme that is there already.
@@ -93,7 +93,7 @@ pick_login_shell() {
   if can_use_gum; then
     PICKED_SHELL="$(pick_one_with_gum "Login shell$now_text (keys below)" "$first_shell" "${shells[@]}")" || return 1
   else
-    pick_one_by_number "Login shell$now_text:" "Shell number, Enter = $first_shell: " "$first_shell" "${shells[@]}"
+    pick_one_by_number "Login shell$now_text:" "Shell number, Enter = $first_shell, q = leave: " "$first_shell" "${shells[@]}" || return 1
     PICKED_SHELL="$PICKED_ITEM"
   fi
   for ((index = 0; index < ${#SETUP_TOOLS[@]}; index++)); do

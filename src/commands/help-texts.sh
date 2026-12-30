@@ -163,11 +163,15 @@ Interactive setup, four steps:
      with chsh (asks for your password). --force asks again. Not on
      Windows.
 
+Then it shows what will be installed, linked and removed, and asks once
+whether to go on. Until you say yes nothing changes, and Esc or Ctrl-C
+leaves.
+
 With gum (installed first, priority: high): checkbox lists, with gum's
-keys shown under each list (x toggles, Enter = done); Esc = cancel
-(nothing changes).
+keys shown under each list. Type to filter, Tab switches a tool on or off,
+Enter = done. An old gum, before 0.15, can't filter: there x switches.
 Without gum: numbered lists, [x] = on, [R] = required; type numbers to
-switch (1 3 5, 2-4, a = all), Enter = continue.
+switch (1 3 5, 2-4, a = all), Enter = continue, q = leave.
 
   -d  show what would happen, change nothing
   -v  show every step (quiet otherwise; everything goes to the log)

@@ -1,12 +1,14 @@
 # The setup screen, where you choose the tools for this machine.
 #
 # show_setup_screen goes through the steps. The user first answers all
-# questions, and only then something is changed:
+# questions, and only after a yes something is changed. Leaving before that leaves
+# the machine and dotyard.conf as they were:
 #   1. which tools        ui/pick-setup-tools.sh
 #   2. which are required ui/pick-setup-tools.sh
 #   3. the theme          ui/pick-theme-and-shell.sh
 #   4. the login shell    ui/pick-theme-and-shell.sh
-#   5. do it              ui/apply-setup.sh
+#   5. go on?             ui/setup-plan.sh
+#   6. do it              ui/apply-setup.sh
 
 # The tools on the screen, and what is chosen for them. These four lists belong
 # together: number 3 in each of them is about the same tool.
@@ -66,8 +68,34 @@ show_setup_screen() {
     print_always "Cancelled; nothing changed."
     return 0
   fi
+  if ! show_setup_plan; then
+    return 0
+  fi
+  if ! confirm_setup_plan; then
+    print_always "Nothing changed."
+    return 0
+  fi
+  # This stops the run when sudo is refused, so it comes before any change.
+  ask_sudo_password_for_setup
+  write_settings_after_yes
   print_always ""
   apply_picked_tools
   apply_picked_theme
   apply_picked_shell
+  print_setup_result
+}
+
+# Asks for the sudo password when what was picked changes system files.
+ask_sudo_password_for_setup() {
+  local index
+  local -a tools_to_set_up=() tools_to_remove=()
+  for ((index = 0; index < ${#SETUP_TOOLS[@]}; index++)); do
+    if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
+      tools_to_set_up+=("${SETUP_TOOLS[index]}")
+    elif [[ ${SETUP_WAS_IN_CONFIG[index]} == true ]]; then
+      tools_to_remove+=("${SETUP_TOOLS[index]}")
+    fi
+  done
+  ask_sudo_password link ${tools_to_set_up[@]+"${tools_to_set_up[@]}"}
+  ask_sudo_password unlink ${tools_to_remove[@]+"${tools_to_remove[@]}"}
 }

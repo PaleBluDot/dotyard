@@ -89,6 +89,11 @@ prepare_command() {
     interactive | update) print_banner ;;
     status | doctor) print_version_title ;;
   esac
+  if [[ $command_name == interactive ]]; then
+    read_settings_without_writing
+    warn_unused_flags "$command_name"
+    return 0
+  fi
   # doctor first has to check that manifest.yml can be read. It does the next
   # steps itself.
   if [[ $command_name != doctor ]]; then

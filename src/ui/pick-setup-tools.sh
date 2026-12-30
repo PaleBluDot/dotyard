@@ -43,7 +43,7 @@ pick_setup_tools_with_gum() {
     fi
   done
 
-  picked_rows="$(pick_many_with_gum "Tools used here (keys below; required ones stay on)" "$checked_rows" "${rows[@]}")" || return 1
+  picked_rows="$(pick_many_with_gum "Tools for this machine (keys below; required ones stay on)" "$checked_rows" "${rows[@]}")" || return 1
   for ((index = 0; index < ${#SETUP_TOOLS[@]}; index++)); do
     if is_line_in_list "${rows[index]}" "$picked_rows"; then
       SETUP_IS_SELECTED[index]=true
@@ -87,11 +87,15 @@ switch_setup_tool() {
 
 # Step 1 without gum. Shows the list again after every answer, until the user
 # only presses Enter.
+# Exit code: 1 when the user wants to leave.
 pick_setup_tools_by_number() {
   local index number
   while true; do
     show_numbered_setup_tools
-    ask_for_answer "Enter = continue, or numbers to switch on/off (a = all on): "
+    ask_for_answer "Enter = continue, q = leave, or numbers to switch on/off (a = all on): "
+    if answer_means_leave; then
+      return 1
+    fi
     if [[ -z $TYPED_ANSWER ]]; then
       return 0
     fi
@@ -173,13 +177,17 @@ show_numbered_required_tools() {
 # Step 2 without gum. Shows the list again after every answer, until the user
 # only presses Enter.
 #   $@: the places in SETUP_TOOLS of the picked tools
+# Exit code: 1 when the user wants to leave.
 pick_required_tools_by_number() {
   local index number
   # How it was before this step.
   local -a was_required=("${SETUP_IS_REQUIRED[@]}")
   while true; do
     show_numbered_required_tools "$@"
-    ask_for_answer "Enter = continue, or numbers to switch required on/off: "
+    ask_for_answer "Enter = continue, q = leave, or numbers to switch required on/off: "
+    if answer_means_leave; then
+      return 1
+    fi
     if [[ -z $TYPED_ANSWER ]]; then
       return 0
     fi

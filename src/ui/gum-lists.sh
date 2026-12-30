@@ -1,8 +1,8 @@
 # Shows lists to pick from with gum, when it is installed.
 #
 # gum is a program that draws lists with checkboxes. Without it, the screens
-# show numbered lists. Only options that every version of gum has are used here.
-# Debian has an old one, 0.14.
+# show numbered lists. Debian has an old one, 0.14, so everything here has to work
+# with that version too.
 
 # How wide the column with names is in a list. Set by set_gum_name_width.
 GUM_NAME_WIDTH=4
@@ -10,6 +10,11 @@ GUM_NAME_WIDTH=4
 # The colour of the row under the cursor: 11 is the terminal's bright yellow,
 # which is easier to see than gum's own pink.
 GUM_CURSOR_COLOR=11
+
+# The first row of a list where any number of rows can be checked. When nothing is
+# checked, Enter picks the row under the cursor. The cursor starts on this row, so
+# Enter then picks nothing, instead of the first tool.
+GUM_NOTHING_ROW="(none of these)"
 
 # Says whether the lists can be shown with gum.
 can_use_gum() {
@@ -48,7 +53,15 @@ print_gum_height() {
   echo "$height"
 }
 
-# Shows a list where any number of rows can be checked. Prints the checked rows.
+# Says whether gum can filter a list while the user types, and start with some
+# rows checked. The old version in Debian can't do both.
+gum_can_filter_checked_list() {
+  [[ $(gum filter --help 2>&1 || true) == *--selected=* ]]
+}
+
+# Shows a list where any number of rows can be checked. Prints the checked rows,
+# and maybe GUM_NOTHING_ROW, which is no row of the caller. With a new enough gum,
+# typing filters the list.
 #   $1: the title
 #   $2: the rows that are checked at the start, with commas between
 #   $3 and on: the rows
@@ -56,6 +69,14 @@ print_gum_height() {
 pick_many_with_gum() {
   local title="$1" checked_rows="$2"
   shift 2
+  set -- "$GUM_NOTHING_ROW" "$@"
+  if gum_can_filter_checked_list; then
+    # Two more lines than choose needs, for the search field and an empty line.
+    gum filter --no-limit --height "$(print_gum_height $(($# + 2)))" --header "$title" \
+      --placeholder "Type to filter" --indicator "▶" --indicator.foreground "$GUM_CURSOR_COLOR" \
+      ${checked_rows:+--selected "$checked_rows"} -- "$@" </dev/tty
+    return
+  fi
   gum choose --no-limit --height "$(print_gum_height $#)" --header "$title" \
     --cursor "▶ " --cursor.foreground "$GUM_CURSOR_COLOR" \
     ${checked_rows:+--selected "$checked_rows"} -- "$@" </dev/tty

@@ -262,10 +262,10 @@ This is what Pavel wants most: **checkbox lists and a progress display for every
 step.** Today's version has four steps: pick tools, pick which are required,
 pick a theme, pick a login shell.
 
-- [ ] Checkboxes for every list, with the current choices already ticked
-- [ ] A progress bar for the whole run, and a clear state for each tool
-- [ ] Type to filter a long list, which `gum choose` couldn't do when checked
-- [ ] Plain numbered lists when the nicer screen isn't available
+- [x] Checkboxes for every list, with the current choices already ticked
+- [x] A progress bar for the whole run, and a clear state for each tool
+- [x] Type to filter a long list, which `gum choose` couldn't do when checked
+- [x] Plain numbered lists when the nicer screen isn't available
 - [ ] Turn the theme step into something a dotfiles repo can add, since it is
       personal
 

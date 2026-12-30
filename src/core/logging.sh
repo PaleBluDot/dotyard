@@ -135,6 +135,7 @@ log() {
 
   case "$level" in
     error | warn)
+      clear_progress_line
       show_held_messages
       printf '[%s] %s\n' "$label" "$message" >&2
       ;;

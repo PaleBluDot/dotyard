@@ -34,6 +34,7 @@ ask_yes_or_no() {
     log warn "no terminal to ask \"$question\"; treating it as no"
     return 1
   fi
+  clear_progress_line
   printf '%s [y/N] ' "$question" >/dev/tty
   read -r answer </dev/tty || true
   write_to_log_file "INFO" "asked: $question -> ${answer:-<no answer>}"
@@ -50,6 +51,12 @@ ask_for_answer() {
   TYPED_ANSWER=""
   read -r TYPED_ANSWER </dev/tty || true
   write_to_log_file "INFO" "asked: $1-> ${TYPED_ANSWER:-<Enter>}"
+}
+
+# Says whether the last typed answer means that the user wants to leave: q, or the
+# Escape key, which the terminal passes on as a character.
+answer_means_leave() {
+  [[ $TYPED_ANSWER == q || $TYPED_ANSWER == Q || $TYPED_ANSWER == $'\e'* ]]
 }
 
 # Says whether a text is a whole number from 1 to a highest number.
@@ -108,6 +115,7 @@ read_picked_numbers() {
 #   $2: the question
 #   $3: what PICKED_ITEM gets when the user only presses Enter
 #   $4 and on: the lines of the list
+# Exit code: 1 when the user wants to leave.
 pick_one_by_number() {
   local title="$1" question="$2" answer_for_enter="$3" item number=0
   shift 3
@@ -118,6 +126,9 @@ pick_one_by_number() {
   done
   while true; do
     ask_for_answer "$question"
+    if answer_means_leave; then
+      return 1
+    fi
     if [[ -z $TYPED_ANSWER ]]; then
       PICKED_ITEM="$answer_for_enter"
       return 0
@@ -132,7 +143,7 @@ pick_one_by_number() {
 }
 
 # Prints the state of a tool for the lists: "installed, linked" for example, or
-# a dash.
+# "not installed".
 #   $1: the tool
 describe_tool_state() {
   local tool="$1" description=""
@@ -140,10 +151,12 @@ describe_tool_state() {
     description="installed"
   elif [[ -z $(print_tool_package "$tool") ]] && ! tool_has_hook "$tool"; then
     description="install by hand"
+  else
+    description="not installed"
   fi
   # A tool without links counts as linked, but showing that says nothing.
   if [[ -n $(list_tool_links "$tool") ]] && tool_is_linked "$tool"; then
-    description="${description:+$description, }linked"
+    description="$description, linked"
   fi
-  echo "${description:--}"
+  echo "$description"
 }

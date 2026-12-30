@@ -1,7 +1,13 @@
-# Step 5 of the setup screen: does what was chosen.
+# Step 6 of the setup screen: does what was chosen.
 #
-# Every tool gets one line, such as "[3/12] nvim: unlinked and removed". The
-# details go to the log.
+# Every tool gets one line, such as "[3/12] nvim: unlinked and removed", and at the
+# end there is a list of what worked and what failed. The details go to the log.
+
+# How the tools went, for the end. The first three have commas between the names.
+SET_UP_TOOLS=""
+REMOVED_TOOLS=""
+FAILED_TOOLS=""
+UNCHANGED_TOOL_COUNT=0
 
 # Says whether there is something to do for a tool: it was picked, or it was in
 # dotyard.conf and isn't picked any more.
@@ -26,7 +32,7 @@ setup_tool_is_in_group() {
 
 # Installs and removes the tools as chosen in steps 1, 2 and 4.
 apply_picked_tools() {
-  local group index position=0 progress
+  local group index position=0
   # The places in SETUP_TOOLS, in the order to handle them.
   local -a run_order=()
   for group in high required rest; do
@@ -39,14 +45,22 @@ apply_picked_tools() {
 
   for index in ${run_order[@]+"${run_order[@]}"}; do
     position=$((position + 1))
-    progress="[$position/${#run_order[@]}]"
     SOMETHING_CHANGED=false
+    show_progress "$position" "${#run_order[@]}" "${SETUP_TOOLS[index]}"
     if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
-      set_up_picked_tool "$index" "$progress"
+      set_up_picked_tool "$index" "[$position/${#run_order[@]}]"
     else
-      take_down_unpicked_tool "$index" "$progress"
+      take_down_unpicked_tool "$index" "[$position/${#run_order[@]}]"
     fi
   done
+}
+
+# Prints the result of one tool, in the place of the line with the bar.
+#   $1: the text in front of the line, such as [3/12]
+#   $2: the tool and how it went
+print_tool_result() {
+  clear_progress_line
+  print_always "  $1 $2"
 }
 
 # Sets up one tool and shows how it went.
@@ -58,14 +72,20 @@ set_up_picked_tool() {
     config_list=required
   fi
   if ! set_up_tool "$tool" "$config_list"; then
-    print_always "  $progress $tool: failed (see the messages above)"
-    SETUP_FAILED=true
-  elif [[ $SOMETHING_CHANGED != true ]]; then
-    print_always "  $progress $tool: already installed and linked"
-  elif [[ $DRY_RUN == true ]]; then
-    print_always "  $progress Test: $(print_tool_with_version "$tool")"
+    print_tool_result "$progress" "$tool: failed (see the messages above)"
+    remember_failed_tool "$tool"
+    return 0
+  fi
+  if [[ $SOMETHING_CHANGED != true ]]; then
+    print_tool_result "$progress" "$tool: already installed and linked"
+    UNCHANGED_TOOL_COUNT=$((UNCHANGED_TOOL_COUNT + 1))
+    return 0
+  fi
+  SET_UP_TOOLS+="${SET_UP_TOOLS:+, }$tool"
+  if [[ $DRY_RUN == true ]]; then
+    print_tool_result "$progress" "Test: $(print_tool_with_version "$tool")"
   else
-    print_always "  $progress $tool: installed and linked ($(print_installed_version "$tool"))"
+    print_tool_result "$progress" "$tool: installed and linked ($(print_installed_version "$tool"))"
   fi
 }
 
@@ -75,12 +95,47 @@ set_up_picked_tool() {
 take_down_unpicked_tool() {
   local tool="${SETUP_TOOLS[$1]}" progress="$2"
   if ! take_down_tool "$tool"; then
-    print_always "  $progress $tool: unlinking failed (see the messages above)"
-    SETUP_FAILED=true
-  elif [[ $DRY_RUN == true ]]; then
-    print_always "  $progress Test: unlink $tool"
+    print_tool_result "$progress" "$tool: unlinking failed (see the messages above)"
+    remember_failed_tool "$tool"
+    return 0
+  fi
+  REMOVED_TOOLS+="${REMOVED_TOOLS:+, }$tool"
+  if [[ $DRY_RUN == true ]]; then
+    print_tool_result "$progress" "Test: unlink $tool"
   else
-    print_always "  $progress $tool: unlinked and removed"
+    print_tool_result "$progress" "$tool: unlinked and removed"
+  fi
+}
+
+# Adds a tool to the ones that failed.
+#   $1: the tool
+remember_failed_tool() {
+  FAILED_TOOLS+="${FAILED_TOOLS:+, }$1"
+  SETUP_FAILED=true
+}
+
+# Shows what worked and what failed, at the end.
+print_setup_result() {
+  local result_title="Result:"
+  if [[ $DRY_RUN == true ]]; then
+    result_title="Test, nothing changed:"
+  fi
+  print_always ""
+  print_always "$result_title"
+  if [[ -n $SET_UP_TOOLS ]]; then
+    print_always "  set up: $SET_UP_TOOLS"
+  fi
+  if [[ -n $REMOVED_TOOLS ]]; then
+    print_always "  removed: $REMOVED_TOOLS"
+  fi
+  if [[ $UNCHANGED_TOOL_COUNT -gt 0 ]]; then
+    print_always "  already right: $UNCHANGED_TOOL_COUNT"
+  fi
+  if [[ -n $FAILED_TOOLS ]]; then
+    print_always "  failed: $FAILED_TOOLS"
+  elif [[ $SETUP_FAILED == true ]]; then
+    # The theme or the shell, which have their own line above.
+    print_always "  not everything worked (see the messages above)"
   fi
 }
 
