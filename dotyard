@@ -11,6 +11,8 @@ set -o errtrace
 # DOTYARD_REPO_URL in the environment override them.
 readonly SUGGESTED_REPO_DIR="$HOME/Projects/github.com/PaleBluDot/dotfiles"
 readonly DEFAULT_REPO_URL="https://github.com/PaleBluDot/dotfiles.git"
+# dotyard's own repo, for curl | bash.
+readonly SELF_REPO_URL="https://github.com/PaleBluDot/dotyard.git"
 ORIG_PATH="$PATH"   # PATH as the user has it (the hint in _path_check checks this)
 RUNNING_FROM_FILE=false
 
@@ -5771,6 +5773,53 @@ _path_check() {
   ui "  export PATH=\"\$HOME/${shown#\~/}:\$PATH\""
 }
 
+# From curl | bash: put dotyard's repo in ~/.local/share/dotyard and link the
+# command to it. An earlier install is brought up to date instead. Nothing
+# else is set up: the user runs dotyard next.
+_self_install() {
+  local dir="${XDG_DATA_HOME:-$HOME/.local/share}/dotyard"
+  local link="$HOME/.local/bin/dotyard"
+  if ! command -v git >/dev/null 2>&1; then
+    _doctor_install git || true
+    if [[ $DRY_RUN != true ]] && ! command -v git >/dev/null 2>&1; then
+      log error "install: git is needed and couldn't be installed"
+      exit 1
+    fi
+  fi
+  # Checked before anything is downloaded: another dotyard is never replaced
+  # without --force.
+  if [[ -e $link || -L $link ]] && [[ $(readlink "$link" 2>/dev/null || true) != "$dir/dotyard" ]]; then
+    if [[ ! -L $link || $FORCE != true ]]; then
+      log error "install: $(_tilde "$link") already exists and isn't this install; remove it first"
+      exit 1
+    fi
+  fi
+  if [[ -d $dir/.git ]]; then
+    log info "install: updating $(_tilde "$dir")"
+    if ! run_cmd git -C "$dir" pull --ff-only; then
+      log error "install: updating $(_tilde "$dir") failed"
+      exit 1
+    fi
+  elif [[ -e $dir ]]; then
+    log error "install: $(_tilde "$dir") exists and isn't a git clone; move it first"
+    exit 1
+  else
+    run_cmd mkdir -p "$(dirname "$dir")"
+    if ! run_cmd git clone "$SELF_REPO_URL" "$dir"; then
+      log error "install: cloning $SELF_REPO_URL failed"
+      exit 1
+    fi
+  fi
+  run_cmd mkdir -p "$(dirname "$link")"
+  run_cmd ln -sfn "$dir/dotyard" "$link"
+  _path_check
+  if [[ $DRY_RUN == true ]]; then
+    log info "dry run: nothing was installed"
+  else
+    log success "dotyard is installed; run: dotyard doctor"
+  fi
+}
+
 # doctor: the command link and PATH.
 _doctor_self_links() {
   if [[ -z $DOTYARD_REPO ]]; then
@@ -6534,10 +6583,10 @@ main() {
       exit 2
       ;;
   esac
-  # From curl | bash there is no file on disk to link the command to.
+  # From curl | bash: install dotyard and stop.
   if [[ $RUNNING_FROM_FILE != true ]]; then
-    log error "dotyard can't run through a pipe yet; clone its repo and run the dotyard file in it"
-    exit 1
+    _self_install
+    exit 0
   fi
   case "$cmd" in
     interactive | update) _banner ;;
