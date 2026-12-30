@@ -121,7 +121,7 @@ show_what_remove_would_do() {
     log warn "$tool: dry run, would leave the real config $shown_config alone"
   fi
   remove_tool_sections "$tool"
-  log info "dry run, would remove $tool from config.yml"
+  log info "dry run, would take $tool off dotyard.conf"
   log info "dry run, would remove config/$tool from the repo"
 }
 

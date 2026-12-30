@@ -9,7 +9,7 @@ print (`info`, `list` and `gen-completions`).
 
 `~/.local/state/dotyard/dotyard.log` has everything: every message, every command
 that was run and its output, also what the terminal only shows with `--verbose`.
-`log_file` under `settings:` in config.yml puts it somewhere else.
+`log_file` under `[[settings]]` in dotyard.conf puts it somewhere else.
 
 ## The journal
 

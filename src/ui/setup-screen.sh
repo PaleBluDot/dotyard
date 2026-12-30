@@ -11,7 +11,7 @@
 # The tools on the screen, and what is chosen for them. These four lists belong
 # together: number 3 in each of them is about the same tool.
 SETUP_TOOLS=()        # the names
-SETUP_WAS_IN_CONFIG=() # true = in config.yml before this screen
+SETUP_WAS_IN_CONFIG=() # true = in dotyard.conf before this screen
 SETUP_IS_SELECTED=()  # true = the user wants it on this machine
 SETUP_IS_REQUIRED=()  # true = unlink and this screen keep it
 
@@ -24,7 +24,7 @@ PICKED_SHELL=""
 # true once something on the setup screen went wrong.
 SETUP_FAILED=false
 
-# Fills the four lists: every tool used on this platform, with what config.yml
+# Fills the four lists: every tool used on this platform, with what dotyard.conf
 # says about it.
 load_setup_tools() {
   local tool in_config required

@@ -27,15 +27,18 @@ create_bat_config() {
   assert_contains "$output" "bat"
 }
 
-@test "add and remove leave the old script's manifest.yml and dotyard.conf alone" {
+@test "add and remove leave the old script's manifest.yml alone, and write no section" {
   # bat's own manifest and the defaults fit, so there is nothing to write.
+  local config_before
+  dotyard link git
+  config_before="$(cat "$DOTYARD_CONFIG_FILE")"
   create_bat_config
   dotyard add bat
   assert_same_text "" "$(git -C "$DOTFILES_REPO" status --porcelain config/dotfiles)"
-  assert_same_text "$(cat "$TESTS_FOLDER/fixtures/dotyard.conf")" "$(cat "$DOTYARD_CONF_FILE")"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bat."
   dotyard remove bat
   assert_repo_unchanged
-  assert_same_text "$(cat "$TESTS_FOLDER/fixtures/dotyard.conf")" "$(cat "$DOTYARD_CONF_FILE")"
+  assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before"
 }
 
 @test "add writes the link that the manifest doesn't have, and remove takes it away" {
@@ -45,12 +48,12 @@ create_bat_config() {
   run --separate-stderr dotyard add mise
   assert_exit_code 0
   assert_linked_to_repo "$FAKE_HOME/.config/mise" mise
-  assert_contains "$(cat "$DOTYARD_CONF_FILE")" "[[mise.link]]
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[mise.link]]
 folder = ~/.config/mise"
   run --separate-stderr dotyard remove mise
   assert_exit_code 0
   assert_file_text "$FAKE_HOME/.config/mise/other-file" "my own"
-  assert_same_text "$(cat "$TESTS_FOLDER/fixtures/dotyard.conf")" "$(cat "$DOTYARD_CONF_FILE")"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[mise.link]]"
 }
 
 @test "add doesn't leave a guess for a package that link would install" {
@@ -58,18 +61,31 @@ folder = ~/.config/mise"
   echo "my own" >"$FAKE_HOME/.config/my-own-tool/settings"
   run --separate-stderr dotyard add my-own-tool
   assert_exit_code 0
-  assert_contains "$(cat "$DOTYARD_CONF_FILE")" "[[my-own-tool.package]]"
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[my-own-tool.package]]"
   dotyard link my-own-tool || true
   assert_not_contains "$(cat "$COMMAND_LOG")" "install -y my-own-tool"
   assert_not_contains "$(cat "$COMMAND_LOG")" "install my-own-tool"
   run --separate-stderr dotyard remove my-own-tool
   assert_exit_code 0
   assert_file_text "$FAKE_HOME/.config/my-own-tool/settings" "my own"
-  assert_same_text "$(cat "$TESTS_FOLDER/fixtures/dotyard.conf")" "$(cat "$DOTYARD_CONF_FILE")"
+}
+
+@test "remove leaves a package section and names it" {
+  create_bat_config
+  mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
+  printf '[[bat.package]]\napt = my-bat\nbrew = my-bat\n' >"$DOTYARD_CONFIG_FILE"
+  dotyard add bat
+  run --separate-stderr dotyard remove bat
+  assert_exit_code 0
+  assert_contains "$stderr" "left [[bat.package]] in dotyard.conf"
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bat.package]]
+apt = my-bat
+brew = my-bat"
 }
 
 @test "add refuses a tool that wouldn't be linked here, and changes nothing" {
-  printf '\n[[bat.link]]\nconfig = ~/.batrc\n' >>"$DOTYARD_CONF_FILE"
+  mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
+  printf '[[bat.link]]\nconfig = ~/.batrc\n' >"$DOTYARD_CONFIG_FILE"
   create_bat_config
   run --separate-stderr dotyard add bat
   assert_exit_code 1
@@ -112,7 +128,7 @@ create_older_bat_backup() {
 @test "add stops at an older .bak and changes nothing" {
   create_bat_config
   create_older_bat_backup
-  # The first run writes config.yml. This is about the run after it.
+  # The first run writes dotyard.conf. This is about the run after it.
   dotyard link git
   local files_before
   files_before="$(describe_home_and_repo)"
@@ -163,7 +179,7 @@ fi'
   assert_exit_code 0
   assert_contains "$output$stderr" "detected package on debian: bat (apt)"
   # bat's manifest has that package already.
-  assert_not_contains "$(cat "$DOTYARD_CONF_FILE")" "[[bat.package]]"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bat.package]]"
 }
 
 @test "add doesn't take winget's message for a package" {
@@ -174,7 +190,7 @@ exit 1'
   run --separate-stderr dotyard add bat
   assert_exit_code 0
   assert_not_contains "$output$stderr" "detected package"
-  assert_not_contains "$(cat "$DOTYARD_CONF_FILE")" "[[bat.package]]"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bat.package]]"
 }
 
 @test "add saves the Id that winget lists" {
@@ -183,7 +199,7 @@ exit 1'
   replace_command winget 'printf "%s\n" "Name Id          Version" "------------------------" "bat  someone.bat 1.0"'
   dotyard add bat
   # Another package than the one in bat's manifest, so it has to be saved.
-  assert_contains "$(cat "$DOTYARD_CONF_FILE")" "[[bat.package]]
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bat.package]]
 winget = someone.bat"
 }
 
@@ -217,7 +233,7 @@ winget = someone.bat"
   create_bat_config
   dotyard add bat
   dotyard link git
-  sed -e 's/^required: .*/required: [bat]/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
+  awk '{ print } $0 == "[[required]]" { print "bat" }' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
   cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard remove bat
   assert_exit_code 1

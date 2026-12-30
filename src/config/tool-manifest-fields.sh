@@ -8,11 +8,10 @@
 # every time, and that adds up.
 
 LISTED_PACKAGE=""           # set by set_listed_package
-TOOL_PACKAGE=""             # set by set_tool_package
-TOOL_PACKAGE_MANAGER=""     # set by set_tool_package too
+TOOL_PACKAGE=""             # set by set_tool_package and set_package_to_install
+TOOL_PACKAGE_MANAGER=""     # set by the same two
 TOOL_COMMAND=""             # set by set_tool_command
 LINK_SOURCE=""              # set by set_source_of_link
-NORMALIZED_DESTINATION=""   # set by set_normalized_destination
 
 # What kind of link it is, true or false. Set by set_link_kind.
 LINK_IS_COPY=false           # a copy owned by root, outside the home folder
@@ -64,43 +63,53 @@ print_tool_package() {
   echo "$TOOL_PACKAGE"
 }
 
-# Puts the same in TOOL_PACKAGE, and its package manager in TOOL_PACKAGE_MANAGER.
-# That is the one that installed the tool. For a tool that dotyard didn't install,
-# it is the first one that has the tool and works on this machine.
+# Puts the package of a tool on this machine in TOOL_PACKAGE, and its package
+# manager in TOOL_PACKAGE_MANAGER. A tool that dotyard installed keeps the package
+# manager that did it. For another tool, it is what link would install.
 #   $1: the tool
 set_tool_package() {
+  load_manifest
+  set_remembered_manager "$1"
+  # That package manager can be gone, or not have the tool in its manifest any more.
+  if [[ -n $REMEMBERED_MANAGER ]] && package_manager_works "$REMEMBERED_MANAGER" &&
+    set_listed_package "$1" "$REMEMBERED_MANAGER"; then
+    use_listed_package "$REMEMBERED_MANAGER"
+  else
+    set_package_to_install "$1"
+  fi
+}
+
+# Puts what link would install for a tool in TOOL_PACKAGE, and the package manager
+# in TOOL_PACKAGE_MANAGER. That is the first one that has the tool and works on
+# this machine. Both are empty when no package manager has it.
+#   $1: the tool
+set_package_to_install() {
   local tool="$1" manager
   load_manifest
   TOOL_PACKAGE=""
   TOOL_PACKAGE_MANAGER=""
-  set_remembered_package "$tool"
-  if [[ -n $REMEMBERED_MANAGER ]]; then
-    TOOL_PACKAGE_MANAGER="$REMEMBERED_MANAGER"
-    TOOL_PACKAGE="$REMEMBERED_PACKAGE"
-    # The packages can have changed since then. When this package manager doesn't
-    # have the tool any more, the remembered ones are still right.
-    if set_listed_package "$tool" "$REMEMBERED_MANAGER"; then
-      TOOL_PACKAGE="$LISTED_PACKAGE"
+  for manager in $PLATFORM_PACKAGE_MANAGERS; do
+    if ! set_listed_package "$tool" "$manager"; then
+      continue
     fi
-  else
-    for manager in $PLATFORM_PACKAGE_MANAGERS; do
-      if ! set_listed_package "$tool" "$manager"; then
-        continue
-      fi
-      # Keep the first one even when it doesn't work here. Installing then says
-      # which package manager is missing.
-      if [[ -z $TOOL_PACKAGE_MANAGER ]]; then
-        TOOL_PACKAGE_MANAGER="$manager"
-        TOOL_PACKAGE="$LISTED_PACKAGE"
-      fi
-      if [[ $LISTED_PACKAGE == - ]] || package_manager_works "$manager"; then
-        TOOL_PACKAGE_MANAGER="$manager"
-        TOOL_PACKAGE="$LISTED_PACKAGE"
-        break
-      fi
-    done
-  fi
-  # Part of the system: nothing to install.
+    if [[ $LISTED_PACKAGE == - ]] || package_manager_works "$manager"; then
+      use_listed_package "$manager"
+      return 0
+    fi
+    # Keep the first one even when it doesn't work here. Installing then says
+    # which package manager is missing.
+    if [[ -z $TOOL_PACKAGE_MANAGER ]]; then
+      use_listed_package "$manager"
+    fi
+  done
+}
+
+# Puts LISTED_PACKAGE in TOOL_PACKAGE. That is empty for a part of the system:
+# there is nothing to install.
+#   $1: its package manager
+use_listed_package() {
+  TOOL_PACKAGE_MANAGER="$1"
+  TOOL_PACKAGE="$LISTED_PACKAGE"
   if [[ $TOOL_PACKAGE == - ]]; then
     TOOL_PACKAGE=""
   fi
@@ -130,21 +139,6 @@ set_tool_command() {
 }
 
 # ─── Links and clones ───────────────────────────────────────────────────
-
-# Takes $HOME/ or ~/ off the start of a destination in a .conf file, and puts
-# the rest in NORMALIZED_DESTINATION. Another full path stays as it is: that is
-# a system file.
-#   $1: the destination
-set_normalized_destination() {
-  NORMALIZED_DESTINATION="$1"
-  case "$1" in
-    # In single quotes, because the file has these characters literally.
-    '$HOME/'*) NORMALIZED_DESTINATION="${1#\$HOME/}" ;;
-    '${HOME}/'*) NORMALIZED_DESTINATION="${1#\$\{HOME\}/}" ;;
-    '~/'*) NORMALIZED_DESTINATION="${1#\~/}" ;;
-    "$HOME/"*) NORMALIZED_DESTINATION="${1#"$HOME"/}" ;;
-  esac
-}
 
 # Prints the links of a tool, one per line: the source, a tab, and the
 # destination. The source is a path in config/. The destination is a path in the
@@ -179,12 +173,14 @@ list_wanted_links() {
   # The most specific platform goes first: arch, then linux, then all. A path
   # that was printed already is skipped after that.
   for wanted_platform in $PLATFORM_KEYS; do
-    while IFS="$FIELD_SEPARATOR" read -r path platform destination; do
+    while IFS="$CONF_SEPARATOR" read -r path platform destination; do
       if [[ $platform == "$wanted_platform" ]] && ! is_line_in_list "$path" "$listed_paths"; then
         listed_paths+="$path"$'\n'
         set_source_of_link "$tool" "$path"
-        set_normalized_destination "$destination"
-        printf '%s\t%s\n' "$LINK_SOURCE" "$NORMALIZED_DESTINATION"
+        expand_home_folder "$destination"
+        # Without the home folder. Another full path stays as it is: that is a
+        # system file.
+        printf '%s\t%s\n' "$LINK_SOURCE" "${FULL_PATH#"$HOME"/}"
       fi
     done <<<"${!links_variable:-}"
   done
@@ -211,7 +207,7 @@ list_tool_clones() {
   fi
   set_tool_variable_prefix "$1"
   local clones_variable="${TOOL_VARIABLE_PREFIX}_CLONES" repo destination
-  while IFS="$FIELD_SEPARATOR" read -r repo destination; do
+  while IFS="$CONF_SEPARATOR" read -r repo destination; do
     if [[ -z $repo && -z $destination ]]; then
       continue
     fi
@@ -221,8 +217,8 @@ list_tool_clones() {
       # owner/repo is short for a repo on GitHub.
       ?*/?*) repo="https://github.com/$repo.git" ;;
     esac
-    set_normalized_destination "$destination"
-    printf '%s\t%s\n' "$repo" "$NORMALIZED_DESTINATION"
+    expand_home_folder "$destination"
+    printf '%s\t%s\n' "$repo" "${FULL_PATH#"$HOME"/}"
   done <<<"${!clones_variable:-}"
 }
 

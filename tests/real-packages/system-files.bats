@@ -21,7 +21,7 @@ setup_file() {
 setup() {
   create_fake_machine
   rm "$FAKE_MACHINE/commands/sudo"
-  printf '[[git.link]]\nignore = %s\n' "$SYSTEM_FILE" >"$DOTYARD_CONF_FILE"
+  printf '[[git.link]]\nignore = %s\n' "$SYSTEM_FILE" >"$DOTYARD_CONFIG_FILE"
   sudo mkdir -p "$(dirname "$SYSTEM_FILE")"
   echo "from before" | sudo tee "$SYSTEM_FILE" >/dev/null
   sudo chown daemon "$SYSTEM_FILE"

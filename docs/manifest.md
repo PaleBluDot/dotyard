@@ -5,12 +5,6 @@ dotyard ships one per tool, in `manifests/<tool>.conf`, and only for tools where
 the defaults are wrong. Your own settings and changes go in
 [`dotyard.conf`](#your-own-settings-dotyardconf), in the same format.
 
-> The settings and the lists of tools still come from
-> `~/.config/dotyard/config.yml`. dotyard doesn't use `[[settings]]` and
-> `[[hooks]]` in `dotyard.conf` yet. A name in `[[required]]` or `[[tools]]` only
-> makes dotyard know the tool. The sections for one tool, such as
-> `[[espanso.link]]`, all work.
-
 ## The defaults
 
 A tool is a folder (or a single file) in your dotfiles repo's `config/`. Without
@@ -23,8 +17,8 @@ a manifest, dotyard:
 These names in `config/` are never tools: `dotfiles`, `dotyard`, `op`, `shell` and
 `theme`. They hold files that tools share, or that belong to dotyard or the old
 dotfiles script. The same goes for hidden files, and for names with anything else
-than letters, numbers, `.`, `_` and `-` in them. If you do want one of the five as a
-tool, give it a section in `dotyard.conf`.
+than letters, numbers, `.`, `_` and `-` in them, or a `-` at the end. A hook or a
+section in `dotyard.conf` doesn't change that.
 
 A tool doesn't need a folder in `config/` when it has a section or a name in
 `dotyard.conf`. Without the folder it has no default link.
@@ -119,9 +113,14 @@ brew = -
 
 - `glow` is one package. `1password 1password-cli` are two, installed together.
 - `-` means it is part of the OS: dotyard only checks the command.
+- A name can't start or end with `-`, or have `*`, `?` or `[` in it. For `pacman`,
+  `yay`, `paru`, `apt` and `dnf` it also can't be a group (`@name`), a path or a web
+  address. Only `mise` takes options after a name: `github:owner/repo[bin=name]`.
 - Entries are alternatives. Only the first one that works on the machine is used.
-- dotyard remembers which one installed a tool, in
-  `~/.local/state/dotyard/package-managers`. `unlink` removes it with the same one.
+- dotyard remembers each package it installs, and with which package manager, in
+  `~/.local/state/dotyard/package-managers`. `unlink` and `wipe` remove only those.
+  A package that you installed yourself stays. So does one from before dotyard
+  remembered them: remove it with the package manager.
 - `npm` packages go in `~/.local`, so they don't need root. `mise` adds the tool to
   its global config.
 - AUR packages go under `yay` or `paru`. Both also install normal pacman
@@ -163,7 +162,9 @@ called `folder` can't be linked on its own.
 
 `../` is allowed only once, at the start.
 
-The value is the destination. It starts with `~/` or `$HOME/`, or is a full path.
+The value is the destination. It starts with `~/` or `$HOME/`, or is a full path. It
+can't have `..`, `.` or `//` in it or a `/` at the end, and can't be your home folder
+or `~/.config` itself. The same goes for the destination of a `[[clone]]`.
 
 `[[link]]` is for every platform. `[[link.<platform>]]` is for one: `arch`,
 `debian`, `fedora`, `mac`, `windows`, or `linux` for all three Linux ones.
@@ -189,6 +190,9 @@ env = ~/Library/Application Support/go/env
 - A path your repo doesn't have is skipped, because a manifest can't know which
   files you keep.
 - A destination outside the home folder becomes a copy owned by root.
+- Run `dotyard unlink <tool>` before you change or remove a link in `dotyard.conf`, and
+  `dotyard link <tool>` after it. dotyard only knows the links as they are now, so it
+  would leave the old link and its backup behind.
 - A file with `op://` references is filled in from 1Password.
 
 ### clone
@@ -243,9 +247,6 @@ espanso
 fd
 my-own-tool
 
-[[hooks]]
-bash = off
-
 [[espanso.link]]
 folder = ~/somewhere/else
 
@@ -264,9 +265,9 @@ Every section can be left out.
 | | `shell`: the login shell, `zsh`, `bash` or `fish` |
 | | `log_file`: where the log goes |
 | | `backup_suffix`: the ending of backups, normally `.bak` |
+| | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
 | `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
 | `[[tools]]` | One tool name on each line: the other tools used here |
-| `[[hooks]]` | Tool = `off`: [turns off dotyard's hook](hooks.md#turn-off-a-general-hook) for it |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
 
 Only `[[required]]` and `[[tools]]` take names without ` = `, and they take
@@ -291,19 +292,36 @@ A tool's name can have dots in it. dotyard takes the section off the end, and
 the rest is the name: `[[chromium-flags.conf.link.mac]]` is the `link.mac` section
 of `chromium-flags.conf`.
 
+### The first one
+
+When there is no `dotyard.conf`, the first command that changes something writes
+one. The tools and settings come from the first of these that is there:
+
+1. `~/.config/dotyard/config.yml`, from an older dotyard
+2. `~/.config/dotfiles/config.yml`, from the old dotfiles script. Its `log_file`
+   is left out
+3. `config/dotfiles/config.yaml` in your dotfiles repo, or in its git history
+
+That file is only read, and stays where it is. dotyard names the lines, settings
+and tools it couldn't use.
+
+### When there is a mistake in it
+
+dotyard shows the line and changes nothing until you correct it. A mistake is, for
+example, an unknown section or a wrong destination. `dotyard status` and
+`dotyard doctor` still work, and `doctor` lists all mistakes.
+
 ### What dotyard writes in it
 
 `dotyard add` moves a config folder into your repo. It writes a
 `[[<tool>.package]]` or `[[<tool>.link]]` section only when the manifest and the
 defaults don't fit: another package is installed, the manifest doesn't link the
 whole folder, or dotyard can't find a package for the tool at all. In that last
-case it writes `-`, so that a later `link` doesn't try to install a guess. `dotyard remove` takes those out again. A package section with
-more than one line, or a link section with other links, is yours and stays.
+case it writes `-`, so that a later `link` doesn't try to install a guess.
 
-A mistake in the file, such as an unknown section, stops every command that uses
-the tools before it changes anything. `dotyard doctor` lists the mistakes.
-
-The rest of this part is for when the lists of tools are in this file too.
+`dotyard remove` takes that link section out again. Any other link section is yours
+and stays. A package section always stays, because it can be yours too: `remove` names
+it, so that you can delete it. As long as it is there, dotyard knows the tool.
 
 dotyard rewrites the names in `[[required]]` and `[[tools]]`, in alphabetical
 order. When you pick a login shell on the setup screen, it also changes
@@ -315,9 +333,8 @@ sections end up below them.
 
 `src/config/read-conf-file.sh` reads both kinds of file. In `dotyard.conf` it can
 also change one value or one list of names, or remove a section, without touching
-the other lines. It
-changes nothing in a file with a mistake in it. The comments in it explain how to
-use it.
+the other lines. It changes nothing in a file with a mistake in it. The comments in
+it explain how to use it.
 
 ## Check the files
 

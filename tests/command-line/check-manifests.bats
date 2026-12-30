@@ -30,17 +30,16 @@ check_created_manifests() {
 }
 
 @test "check-manifests finds unknown sections, keys and managers" {
-  # The wrong value on line 2 isn't reported: values are only checked in a
-  # manifest that reads without mistakes.
   create_manifest fd.conf '[[tool]]' 'platforms = linux beos' 'colour = red' \
     '[[package]]' 'zypper = fd' '[[link.beos]]' '[[bat.package]]'
   check_created_manifests
   assert_exit_code 1
-  assert_same_text 'manifests/fd.conf:3: unknown key colour in [[tool]]
+  assert_same_text 'manifests/fd.conf:2: unknown platform: beos
+manifests/fd.conf:3: unknown key colour in [[tool]]
 manifests/fd.conf:5: unknown key zypper in [[package]]
 manifests/fd.conf:6: unknown section [[link.beos]]
 manifests/fd.conf:7: unknown section [[bat.package]]' "$output"
-  assert_contains "$stderr" "4 problem(s)"
+  assert_contains "$stderr" "5 problem(s)"
 }
 
 @test "check-manifests finds unknown platforms" {
@@ -48,8 +47,7 @@ manifests/fd.conf:7: unknown section [[bat.package]]' "$output"
   create_manifest fd.conf '[[tool]]' 'platforms = linux beos *'
   check_created_manifests
   assert_exit_code 1
-  assert_same_text 'manifests/fd.conf:2: unknown platform beos
-manifests/fd.conf:2: unknown platform *' "$output"
+  assert_same_text 'manifests/fd.conf:2: unknown platform: beos *' "$output"
 }
 
 @test "check-manifests doesn't call a manifest with a mistake a default one" {
@@ -63,16 +61,20 @@ manifests/folder.conf: can't be read" "$output"
 }
 
 @test "check-manifests finds wrong values" {
-  create_manifest fd.conf '[[tool]]' 'gui = yes' 'priority = low' 'command = find fd' \
+  create_manifest fd.conf '[[tool]]' 'gui = true' 'priority = low' 'command = find fd' \
     '[[package]]' 'yay = aur/fd' 'brew = - fd' '[[link]]' '. = ~/fd' 'a/../b = ~/fd' 'c = fd' \
     '[[clone]]' 'fd = ~/fd'
   check_created_manifests
   assert_exit_code 1
   local line_number
-  for line_number in 2 3 4 6 7 9 10 11 13; do
+  for line_number in 3 4 6 7 9 10 11 13; do
     assert_contains "$output" "manifests/fd.conf:$line_number: "
   done
-  assert_contains "$stderr" "9 problem(s)"
+  assert_contains "$stderr" "8 problem(s)"
+  create_manifest fd.conf '[[tool]]' 'gui = yes'
+  check_created_manifests
+  assert_exit_code 1
+  assert_same_text "manifests/fd.conf:2: gui must be true, or left out" "$output"
 }
 
 @test "check-manifests finds manifests that only repeat the defaults" {

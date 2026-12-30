@@ -75,6 +75,21 @@ print_one_package_version() {
   esac
 }
 
+# Says whether a package manager has installed exactly this package. pacman also
+# answers for a package that provides another one, but can't remove it by that name.
+#   $1: the package manager
+#   $2: the package
+package_manager_has_package() {
+  local installed_name
+  case "$1" in
+    pacman | yay | paru)
+      installed_name="$(pacman -Qq "$2" 2>/dev/null)" || return 1
+      [[ $installed_name == "$2" ]]
+      ;;
+    *) print_one_package_version "$1" "$2" >/dev/null ;;
+  esac
+}
+
 # Prints the installed version of one package, for the package managers that a
 # machine can have next to the system's own.
 #   $1: the package manager
@@ -122,8 +137,10 @@ print_other_package_version() {
 # Exit code: 1 when one of them isn't installed.
 print_package_version() {
   local manager="$1" package version first_version=""
-  # Not quoted on purpose: one word for each package.
-  for package in $2; do
+  local -a packages
+  # Not "for package in $2": a * in a name could then match files.
+  read -r -a packages <<<"$2"
+  for package in "${packages[@]}"; do
     version="$(print_one_package_version "$manager" "$package")" || return 1
     first_version="${first_version:-$version}"
   done

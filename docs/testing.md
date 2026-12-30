@@ -35,7 +35,7 @@ exists in their own images, or for a GitHub-hosted runner.
 | `tests/fake-release.bash` | Makes pretend releases of dotyard, to install and update from |
 | `tests/fake-commands/` | The pretend package manager, sudo, curl, gh, logger and 1Password's op |
 | `tests/fixtures/dotfiles/` | A dotfiles repo with three tools: git, starship and fd |
-| `tests/fixtures/dotyard.conf` | The user's own links for those tools. `use-manifests.bats` tests without it |
+| `tests/fixtures/manifests/` | Manifests with a mix of links for those tools. `use-manifests.bats` uses the shipped ones |
 | `tests/Dockerfile` | The images |
 | `tests/install-test-tools` | Downloads bats and yq in fixed versions, and checks them |
 | `tests/require-container.bash` | Refuses to run anywhere else |

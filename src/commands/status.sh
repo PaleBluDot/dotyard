@@ -1,6 +1,6 @@
 # The status command: shows what is installed and linked.
 #
-# A table of all tools, or the details of one. It only reads: config.yml stays as
+# A table of all tools, or the details of one. It only reads: dotyard.conf stays as
 # it is, also when it doesn't match the tools that are installed.
 
 # Runs a check and prints true or false.
@@ -37,8 +37,9 @@ show_all_tools() {
     print_result ""
     print_result "Not used on ${PLATFORM:-this platform}: $unused_count tools (dotyard status <tool> shows one)"
   fi
-  if [[ ! -f $DOTYARD_CONFIG ]]; then
-    print_result "No config.yml yet: dotyard link <tool> (or dotyard) writes $(shorten_home_path "$DOTYARD_CONFIG")"
+  # A broken link (-L) isn't "not there yet". load_settings has warned about it.
+  if [[ ! -e $DOTYARD_CONFIG && ! -L $DOTYARD_CONFIG ]]; then
+    print_result "No dotyard.conf yet: dotyard link <tool> (or dotyard) writes $(shorten_home_path "$DOTYARD_CONFIG")"
   fi
 }
 
@@ -65,7 +66,7 @@ show_one_tool() {
   show_tool_links "$tool"
 }
 
-# Shows where a tool is in config.yml, its package, its command, and what is
+# Shows where a tool is in dotyard.conf, its package, its command, and what is
 # installed.
 #   $1: the tool
 show_tool_package() {
@@ -73,9 +74,9 @@ show_tool_package() {
   tool_command_name="$(print_tool_command "$tool")"
   set_tool_package "$tool"
   case "$(print_config_list_of_tool "$tool")" in
-    required) print_result "  config:     required (config.yml)" ;;
-    tools) print_result "  config:     tools (config.yml)" ;;
-    *) print_result "  config:     not in config.yml (dotyard link $tool adds it)" ;;
+    required) print_result "  config:     required (dotyard.conf)" ;;
+    tools) print_result "  config:     tools (dotyard.conf)" ;;
+    *) print_result "  config:     not in dotyard.conf (dotyard link $tool adds it)" ;;
   esac
   if [[ -n $TOOL_PACKAGE ]]; then
     print_result "  package:    $TOOL_PACKAGE ($TOOL_PACKAGE_MANAGER)"

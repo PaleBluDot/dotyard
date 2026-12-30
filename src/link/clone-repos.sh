@@ -69,6 +69,10 @@ remove_clone() {
     log warn "$tool: $shown_clone is inside the repo and not gitignored; left it alone"
     return 1
   fi
+  if is_home_or_config_folder "$clone_path"; then
+    log error "$tool: $shown_clone is your home folder or ~/.config itself; never deleted"
+    return 1
+  fi
   run_cmd rm -rf "$clone_path"
   if [[ $DRY_RUN != true ]]; then
     log success "$tool: removed the clone $shown_clone"

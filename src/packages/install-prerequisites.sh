@@ -54,7 +54,7 @@ install_yq_from_github() {
     return 1
   fi
   if ! command -v curl >/dev/null 2>&1; then
-    install_packages "$PKG_MANAGER" curl || return 1
+    run_package_manager install "$PKG_MANAGER" curl || return 1
     hash -r
   fi
   SOMETHING_CHANGED=true
@@ -122,7 +122,7 @@ install_prerequisite() {
       return 1
     fi
     log info "$program: not installed, installing package $package"
-    if ! install_packages "$PKG_MANAGER" "$package"; then
+    if ! run_package_manager install "$PKG_MANAGER" "$package"; then
       log error "$program: installing $package failed"
       return 1
     fi

@@ -4,7 +4,7 @@
 # details go to the log.
 
 # Says whether there is something to do for a tool: it was picked, or it was in
-# config.yml and isn't picked any more.
+# dotyard.conf and isn't picked any more.
 #   $1: its place in SETUP_TOOLS
 setup_tool_needs_work() {
   [[ ${SETUP_IS_SELECTED[$1]} == true || ${SETUP_WAS_IN_CONFIG[$1]} == true ]]
@@ -100,7 +100,7 @@ apply_picked_theme() {
   fi
 }
 
-# Saves the login shell from step 4 in config.yml, and changes it when needed.
+# Saves the login shell from step 4 in dotyard.conf, and changes it when needed.
 # When changing fails, change_login_shell adds a next step for the user.
 apply_picked_shell() {
   if [[ -z $PICKED_SHELL ]]; then

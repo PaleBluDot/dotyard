@@ -4,7 +4,7 @@
 # for each one.
 
 # Runs dotyard link.
-#   $@: the tools, or nothing for every tool in config.yml
+#   $@: the tools, or nothing for every tool in dotyard.conf
 # Exit code: 1 when a tool failed, 2 for wrong arguments.
 cmd_link() {
   local tool changed_tools="" failed_tools="" config_list=tools
@@ -53,9 +53,9 @@ cmd_link() {
   fi
 }
 
-# Makes the shell under settings: in config.yml a required tool, so that it is
+# Makes the shell setting in dotyard.conf a required tool, so that it is
 # installed. It isn't yet when the user wrote that setting by hand, or copied
-# config.yml from another machine.
+# dotyard.conf from another machine.
 require_shell_from_config() {
   local shell_name
   shell_name="$(print_setting shell)"

@@ -88,8 +88,8 @@ git
 [[tools]]
 # a comment in a list
 chromium-flags.conf
-[[hooks]]
-bash = off
+[[fd.package]]
+brew = fd
 [[espanso.link]]
 folder = ~/one
 [[chromium-flags.conf.link]]
@@ -108,8 +108,8 @@ EOF
 4||required||git|
 5||tools|||
 7||tools||chromium-flags.conf|
-8||hooks|||
-9||hooks||bash|off
+8|fd|package|||
+9|fd|package||brew|fd
 10|espanso|link|||
 11|espanso|link||folder|~/one
 12|chromium-flags.conf|link|||
@@ -180,8 +180,8 @@ EOF
   assert_mistakes manifest '1: early comes before the first [[section]]
 3: unknown key version in [[tool]]
 4: "just words" must be a [[section]], a "key = value" or a # comment
-5: "gui =" must be a [[section]], a "key = value" or a # comment
-6: "gui=true" must be a [[section]], a "key = value" or a # comment
+5: the = in "gui =" needs a space on both sides, and a value after it
+6: the = in "gui=true" needs a space on both sides, and a value after it
 8: gui is in [[tool]] twice
 9: a [[section]] needs two brackets on both sides
 11: unknown key zypper in [[package]]
@@ -204,6 +204,7 @@ bat
 bat = yes
 git zsh
 bat
+git # mine
 [[link]]
 [[.link]]
 EOF
@@ -212,8 +213,9 @@ EOF
 6: [[tools]] takes one tool name on each line, and nothing else
 7: [[tools]] takes one tool name on each line, and nothing else
 8: bat is in [[tools]] twice
-9: unknown section [[link]]
-10: unknown section [[.link]]'
+9: a comment needs its own line, not one after a tool name
+10: unknown section [[link]]
+11: unknown section [[.link]]'
 }
 
 @test "conf file: only ~ and \$HOME at the start become the home folder" {
@@ -244,7 +246,7 @@ EOF
 # ─── Changing a file ────────────────────────────────────────────────────
 
 @test "conf file: changing one value keeps every other line" {
-  printf '# mine\n[[settings]]\n  # theme = old\ntheme = starburst\n\n[[hooks]]\ntheme = off' >"$CONF_FILE"
+  printf '# mine\n[[settings]]\n  # theme = old\ntheme = starburst\n\n[[fd.link]]\ntheme = ~/fd' >"$CONF_FILE"
   run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme 'a & b \ c'
   assert_exit_code 0
   assert_file_text "$CONF_FILE" '# mine
@@ -252,20 +254,20 @@ EOF
   # theme = old
 theme = a & b \ c
 
-[[hooks]]
-theme = off'
+[[fd.link]]
+theme = ~/fd'
 }
 
 @test "conf file: a new value goes under its section, or in a new one" {
   printf '[[settings]]\ntheme = starburst\n' >"$CONF_FILE"
   run_reader set_conf_value "$CONF_FILE" settings shell zsh
-  run_reader set_conf_value "$CONF_FILE" hooks bash off
+  run_reader set_conf_value "$CONF_FILE" fd.package brew fd
   assert_file_text "$CONF_FILE" '[[settings]]
 shell = zsh
 theme = starburst
 
-[[hooks]]
-bash = off'
+[[fd.package]]
+brew = fd'
 }
 
 @test "conf file: a value that doesn't fit on a line changes nothing" {
@@ -290,8 +292,8 @@ zsh
 # in the middle
 bat
 
-[[hooks]]
-bash = off
+[[fd.package]]
+brew = fd
 EOF
   run_reader set_conf_names "$CONF_FILE" tools $'nvim\nbat\nespanso\nbat\n'
   # The second time changes nothing more.
@@ -307,8 +309,8 @@ espanso
 nvim
 # in the middle
 
-[[hooks]]
-bash = off'
+[[fd.package]]
+brew = fd'
 }
 
 @test "conf file: names in an empty, last or missing section" {
@@ -395,4 +397,109 @@ test.conf.new' "$(ls "$FAKE_MACHINE")"
 
 [[tools]]
 bat'
+}
+
+@test "conf file: wrong values in dotyard.conf are mistakes" {
+  cat >"$CONF_FILE" <<'EOF'
+[[settings]]
+check_for_updates = no
+[[hooks]]
+bash = off
+[[fd.tool]]
+gui = false
+EOF
+  assert_mistakes settings '2: check_for_updates must be true or false
+3: unknown section [[hooks]]
+6: gui must be true, or left out'
+}
+
+@test "conf file: wrong values in a manifest are mistakes" {
+  cat >"$CONF_FILE" <<'EOF'
+[[tool]]
+platforms = linux beos *
+priority = low
+command = two words
+[[package]]
+apt = -y
+brew = - fd
+dnf = fd*
+yay = aur/fd
+winget = -
+[[link]]
+folder = ~/.config
+one = ~/a/../b
+two = ~/a/
+three = $HOME/good
+../../four = ~/four
+../five/six = /etc/good
+[[clone]]
+no-owner = ~/a
+owner/repo = $HOME
+git@example.com:a/b.git = ~/good
+EOF
+  assert_mistakes manifest '2: unknown platform: beos *
+3: priority: only high exists
+4: "two words" isn'"'"'t one command name
+6: a package name can'"'"'t start or end with a dash: -y
+7: - can'"'"'t be used together with package names
+8: a package name can'"'"'t have *, ? or [ in it: fd*
+9: put AUR packages under yay or paru, without aur/
+12: "~/.config" is your home folder or ~/.config itself
+13: "~/a/../b" can'"'"'t have //, . or .. in it, or a / at the end
+14: "~/a/" can'"'"'t have //, . or .. in it, or a / at the end
+16: "../../four" must be folder, a path in the tool'"'"'s folder, or ../<folder>/<path>
+19: "no-owner" must be owner/repo or a full URL
+20: "$HOME" must start with ~/, $HOME/ or /'
+}
+
+@test "conf file: which package names a package manager can have" {
+  # Checks one name. Arguments: the package manager, the name, and refused or fine.
+  assert_package_is() {
+    printf '%s\n' '[[package]]' "$1 = $2" >"$CONF_FILE"
+    read_test_file manifest
+    if [[ $3 == refused ]]; then
+      assert_exit_code 1
+    else
+      assert_exit_code 0
+      assert_contains "$output" "2||package||$1|$2"
+    fi
+  }
+  # apt would remove htop.
+  assert_package_is apt 'htop-' refused
+  assert_package_is apt 'fd htop-' refused
+  assert_package_is apt 'g++' fine
+  assert_package_is apt './fd.deb' refused
+  assert_package_is dnf 'https://example.com/fd.rpm' refused
+  assert_package_is dnf '@development' refused
+  assert_package_is brew 'my-tap/tools/fd' fine
+  assert_package_is npm '@owner/fd' fine
+  assert_package_is mise 'github:owner/repo[asset_pattern=*.AppImage,bin=masscode]' fine
+  assert_package_is mise 'github:owner/*' refused
+  assert_package_is mise 'github:owner/repo[bin=$x]' refused
+  assert_package_is brew 'fd[bin=fd]' refused
+}
+
+@test "conf file: writing what the reader would refuse changes nothing" {
+  local file_text='[[settings]]
+theme = starburst'
+  printf '%s\n' "$file_text" >"$CONF_FILE"
+  # Checks one refused value. Arguments: the section, the key and the value.
+  assert_value_refused() {
+    run --separate-stderr run_reader set_conf_value "$CONF_FILE" "$@"
+    assert_exit_code 1
+    assert_contains "$stderr" "can't write"
+    assert_file_text "$CONF_FILE" "$file_text"
+  }
+  assert_value_refused settings colour red
+  assert_value_refused settings check_for_updates maybe
+  assert_value_refused setting theme red
+  assert_value_refused fd.links folder "~/fd"
+  assert_value_refused hooks bash off
+  assert_value_refused fd.tool gui false
+  assert_value_refused tools bat yes
+  run --separate-stderr run_reader set_conf_names "$CONF_FILE" settings bat
+  assert_exit_code 1
+  assert_file_text "$CONF_FILE" "$file_text"
+  run_reader set_conf_value "$CONF_FILE" settings check_for_updates false
+  assert_contains "$(cat "$CONF_FILE")" "check_for_updates = false"
 }

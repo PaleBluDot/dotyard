@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
-# dotyard's config.yml: where the first one comes from, and how it follows
-# what is installed.
+# dotyard.conf: where the first one comes from, how it follows what is installed,
+# and that the user's own lines in it are safe.
 
 load ../fake-machine
 
@@ -32,7 +32,7 @@ EOF
   assert_exit_code 0
   assert_same_text "git" "$(tools_in_config required)"
   assert_same_text "fd" "$(tools_in_config tools)"
-  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "backup_suffix: .old"
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "backup_suffix = .old"
   # The two scripts must not write to the same log.
   assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "old-script.log"
   assert_nothing_at "$FAKE_HOME/old-script.log"
@@ -56,13 +56,13 @@ EOF
   assert_same_text "" "$(tools_in_config tools)"
 }
 
-@test "status and list write nothing, also when config.yml is out of date" {
+@test "status and list write nothing, also when dotyard.conf is out of date" {
   local files_before
-  files_before="$(find "$FAKE_HOME" -name config.yml -o -name installed)"
+  files_before="$(find "$FAKE_HOME" -name dotyard.conf -o -name installed)"
   dotyard status
   dotyard status git
   dotyard list tools
-  assert_same_text "$files_before" "$(find "$FAKE_HOME" -name config.yml -o -name installed)"
+  assert_same_text "$files_before" "$(find "$FAKE_HOME" -name dotyard.conf -o -name installed)"
   dotyard link git
   "$FAKE_MACHINE/commands/apt" -o none install -y starship
   files_before="$(describe_home_and_repo)"
@@ -80,4 +80,245 @@ EOF
   "$FAKE_MACHINE/commands/apt" -o none remove -y starship
   dotyard doctor git
   assert_same_text "git" "$(tools_in_config tools)"
+}
+
+# ─── An older dotyard's config.yml ──────────────────────────────────────
+
+# Writes a config.yml of an older dotyard, with a mix of the ways to write it.
+# Sets OLD_DOTYARD_CONFIG.
+create_old_dotyard_config() {
+  OLD_DOTYARD_CONFIG="$FAKE_HOME/.config/dotyard/config.yml"
+  mkdir -p "$FAKE_HOME/.config/dotyard"
+  cat >"$OLD_DOTYARD_CONFIG" <<'EOF'
+# This machine's setup.
+settings:
+  # theme: my-theme
+  backup_suffix: ".old"   # a comment
+  log_file: ~/my-log   # my own
+required:
+  - git   # always
+tools: ['fd', no-such-tool]
+EOF
+  "$FAKE_MACHINE/commands/apt" -o none install -y fd-find
+  "$FAKE_MACHINE/commands/brew" install fd
+}
+
+@test "the first run copies an older dotyard's config.yml, and says so once" {
+  create_old_config
+  create_old_dotyard_config
+  local old_config_text
+  old_config_text="$(cat "$OLD_DOTYARD_CONFIG")"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_contains "$output" "from ~/.config/dotyard/config.yml"
+  assert_contains "$output" "left out, not a tool on this machine: no-such-tool"
+  assert_same_text "" "$stderr"
+  assert_same_text "git" "$(tools_in_config required)"
+  assert_same_text "fd" "$(tools_in_config tools)"
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "backup_suffix = .old"
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "log_file = ~/my-log"
+  assert_file_text "$OLD_DOTYARD_CONFIG" "$old_config_text"
+  # The setting is used, too.
+  assert_contains "$(cat "$FAKE_HOME/my-log")" "run finished"
+
+  run --separate-stderr dotyard link git
+  assert_not_contains "$output" "config.yml"
+}
+
+@test "lines of an old config.yml that dotyard doesn't understand are named" {
+  create_old_dotyard_config
+  cat >"$OLD_DOTYARD_CONFIG" <<'EOF'
+settings:
+  backup_suffix: .old
+  colour: red
+  theme: {dark: a, light: b}
+required: [git]
+hooks:
+  bash: off
+tools:
+  - fd
+  - name: starship
+EOF
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  local line_number
+  for line_number in 4 6 7 10; do
+    assert_contains "$stderr" "config.yml: don't understand line $line_number,"
+  done
+  # The text is shown, so that the user can add it by hand.
+  assert_contains "$stderr" "theme: {dark: a, light: b} (add what it says to dotyard.conf yourself)"
+  assert_contains "$stderr" "skipped the setting colour"
+  assert_same_text "git" "$(tools_in_config required)"
+  assert_same_text "fd" "$(tools_in_config tools)"
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "backup_suffix = .old"
+}
+
+@test "a comma in a comment of an old config.yml doesn't matter" {
+  create_old_dotyard_config
+  cat >"$OLD_DOTYARD_CONFIG" <<'EOF'
+required:
+  - git   # use gh, not hub
+tools:
+  - starship # prompt, fd
+EOF
+  "$FAKE_MACHINE/commands/apt" -o none install -y starship
+  # A dry run shows what is read, before the installed tools are added.
+  run --separate-stderr dotyard unlink git --dry-run
+  assert_exit_code 1
+  assert_contains "$output" "(1 required, 1 other tools)"
+  assert_contains "$stderr" "git: required on this machine"
+  assert_not_contains "$stderr" "don't understand"
+}
+
+@test "a dry run writes no dotyard.conf, but shows what it would do" {
+  create_old_dotyard_config
+  sed -e '/log_file/d' "$OLD_DOTYARD_CONFIG" >"$FAKE_MACHINE/new-config"
+  cp "$FAKE_MACHINE/new-config" "$OLD_DOTYARD_CONFIG"
+  local files_before
+  files_before="$(describe_home_and_repo)"
+  run --separate-stderr dotyard unlink git --dry-run
+  # git is required in the old file, and that counts already.
+  assert_exit_code 1
+  assert_contains "$stderr" "git: required on this machine"
+  assert_contains "$output" "dry run, would write ~/.config/dotyard/dotyard.conf from ~/.config/dotyard/config.yml"
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+}
+
+# ─── The user's own lines ───────────────────────────────────────────────
+
+@test "the user's comments, settings and other sections stay" {
+  mkdir -p "$FAKE_HOME/.config/dotyard"
+  cat >"$DOTYARD_CONFIG_FILE" <<'EOF'
+# my machine
+[[settings]]
+backup_suffix = .mine
+# a note
+[[tools]]
+# used daily
+
+[[fd.package]]
+brew = my-tap/fd
+# the end
+EOF
+  dotyard link --required git
+  dotyard link starship
+  assert_file_text "$DOTYARD_CONFIG_FILE" '# my machine
+[[settings]]
+backup_suffix = .mine
+# a note
+[[tools]]
+# used daily
+starship
+
+[[fd.package]]
+brew = my-tap/fd
+# the end
+
+[[required]]
+git'
+}
+
+@test "with a mistake in dotyard.conf, nothing changes" {
+  dotyard link --required git
+  # git isn't in a list that can be read any more.
+  sed -e 's/^\[\[required\]\]/[[required]/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
+  cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
+  local files_before arguments
+  files_before="$(describe_home_and_repo)"
+  for arguments in "unlink git" "link starship" "update" "link starship --dry-run"; do
+    # Not quoted on purpose: every word is an argument.
+    # shellcheck disable=SC2086
+    run --separate-stderr dotyard $arguments
+    assert_exit_code 1
+    assert_contains "$stderr" "a [[section]] needs two brackets"
+    assert_contains "$stderr" "correct ~/.config/dotyard/dotyard.conf first"
+    assert_same_text "$files_before" "$(describe_home_and_repo)"
+  done
+  run --separate-stderr dotyard status
+  assert_exit_code 0
+  assert_contains "$stderr" "has mistakes in it"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  assert_contains "$stderr" "a [[section]] needs two brackets"
+  # doctor may link the dotyard command, but the file stays as it is.
+  assert_file_text "$DOTYARD_CONFIG_FILE" "$(cat "$FAKE_MACHINE/new-config")"
+}
+
+# Checks that no command changes anything while something else is in the place of
+# dotyard.conf, and that status and doctor say what it is.
+# Argument 1: what they have to say.
+assert_unusable_config_is_reported() {
+  local expected_message="$1" files_before arguments
+  files_before="$(describe_home_and_repo)"
+  for arguments in "unlink git" "unlink git --dry-run" "link starship"; do
+    # Not quoted on purpose: every word is an argument.
+    # shellcheck disable=SC2086
+    run --separate-stderr dotyard $arguments
+    assert_exit_code 1
+    assert_contains "$stderr" "$expected_message"
+    assert_same_text "$files_before" "$(describe_home_and_repo)"
+  done
+  run --separate-stderr dotyard status
+  assert_exit_code 0
+  assert_contains "$stderr" "$expected_message"
+  assert_not_contains "$output" "No dotyard.conf yet"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  assert_contains "$stderr" "$expected_message"
+}
+
+@test "with a broken link as dotyard.conf, nothing changes" {
+  dotyard link --required git
+  rm "$DOTYARD_CONFIG_FILE"
+  ln -s "$FAKE_HOME/gone.conf" "$DOTYARD_CONFIG_FILE"
+  assert_unusable_config_is_reported "dotyard.conf is a broken link"
+  assert_nothing_at "$FAKE_HOME/gone.conf"
+}
+
+@test "with a folder as dotyard.conf, nothing changes" {
+  dotyard link --required git
+  rm "$DOTYARD_CONFIG_FILE"
+  mkdir "$DOTYARD_CONFIG_FILE"
+  assert_unusable_config_is_reported "dotyard.conf isn't a file"
+}
+
+@test "without a dotyard.conf that can be written, nothing is removed" {
+  dotyard link --required git
+  # A link to nothing in place of the folder, so the first file can't be made.
+  rm -r "$FAKE_HOME/.config/dotyard"
+  ln -s "$FAKE_HOME/gone" "$FAKE_HOME/.config/dotyard"
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't write ~/.config/dotyard/dotyard.conf"
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
+}
+
+# Makes a hook for starship that adds a line at the end of dotyard.conf, as a user
+# can do while dotyard runs. The hook runs before dotyard adds starship.
+# Argument 1: the line.
+create_hook_that_edits_config() {
+  mkdir "$DOTFILES_REPO/config/dotfiles/hooks"
+  echo "echo '$1' >>'$DOTYARD_CONFIG_FILE'" >"$DOTFILES_REPO/config/dotfiles/hooks/starship.sh"
+}
+
+@test "a tool the user adds during a run stays in dotyard.conf" {
+  dotyard link --required git
+  # The last section of the file is [[tools]].
+  create_hook_that_edits_config fd
+  run --separate-stderr dotyard link starship
+  assert_exit_code 0
+  assert_same_text "git" "$(tools_in_config required)"
+  assert_same_text "fd starship" "$(tools_in_config tools)"
+}
+
+@test "a mistake the user makes during a run is shown, and nothing is lost" {
+  dotyard link --required git
+  local config_before
+  config_before="$(cat "$DOTYARD_CONFIG_FILE")"
+  create_hook_that_edits_config "[[tools]"
+  run --separate-stderr dotyard link starship
+  assert_exit_code 1
+  assert_contains "$stderr" "a [[section]] needs two brackets"
+  assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before
+[[tools]"
 }

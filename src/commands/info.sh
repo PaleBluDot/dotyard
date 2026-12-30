@@ -65,11 +65,9 @@ print_shipped_manifests_path() {
 
 # Prints the path of the log: the log_file setting, or the default.
 print_log_path() {
-  local log_path
-  log_path="$(print_setting log_file)"
-  # A ~ in the settings file is just a character. Make it the home folder.
-  log_path="${log_path/#\~/$HOME}"
-  echo "${log_path:-$LOG_DIR/dotyard.log}"
+  # In the same way as use_log_file_setting reads it. Sets FULL_PATH.
+  expand_home_folder "$(print_setting log_file)"
+  echo "${FULL_PATH:-$LOG_DIR/dotyard.log}"
 }
 
 # Prints what is added to the name of a backed-up file: the backup_suffix
@@ -126,7 +124,6 @@ show_file_locations() {
 
   printf '\nThis machine\n'
   print_info_path "settings" "$DOTYARD_CONFIG"
-  print_info_path "dotyard.conf" "$DOTYARD_CONF_FILE"
   print_info_path "log" "$(print_log_path)"
   print_info_line "journal" "journalctl -t dotyard  (on Linux with systemd)"
   print_info_path "state" "$INSTALLED_TOOLS_FILE"
@@ -142,8 +139,9 @@ cmd_info() {
     exit 2
   fi
   # Read here once. Below, print_setting runs inside $(...), a separate process:
-  # each one would read the file again, and warn again when it can't be read.
+  # each one would read the file again.
   load_machine_config
+  warn_about_config_mistakes
   show_program_and_platform
   show_file_locations
   printf '\nEnvironment\n'

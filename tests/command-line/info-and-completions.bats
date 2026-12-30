@@ -55,9 +55,7 @@ skip_without_shell() {
 "
   assert_contains "$output" "  tools:           $DOTFILES_REPO/config
 "
-  assert_contains "$output" "  dotyard.conf:    ~/.config/dotyard/dotyard.conf
-"
-  assert_contains "$output" "~/.config/dotyard/config.yml  (not there)"
+  assert_contains "$output" "~/.config/dotyard/dotyard.conf  (not there)"
   assert_contains "$output" "~/.local/state/dotyard/dotyard.log  (not there)"
   assert_contains "$output" "DOTYARD_REPO=$DOTFILES_REPO"
   assert_contains "$output" "DOTYARD_THEME_NO_RELOAD  (not set)"
@@ -75,7 +73,6 @@ skip_without_shell() {
 @test "info works without config/, the manifests and dotyard.conf" {
   local files_before
   rm -r "$DOTFILES_REPO/config" "$FAKE_MACHINE/program/manifests"
-  rm "$DOTYARD_CONF_FILE"
   files_before="$(find "$FAKE_HOME" "$DOTFILES_REPO")"
   run --separate-stderr dotyard info
   assert_exit_code 0
@@ -83,14 +80,14 @@ skip_without_shell() {
   assert_contains "$output" "  manifests:       not found"
   assert_contains "$output" "  tools:           $DOTFILES_REPO/config  (not there)
 "
-  assert_contains "$output" "  dotyard.conf:    ~/.config/dotyard/dotyard.conf  (not there)"
+  assert_contains "$output" "  settings:        ~/.config/dotyard/dotyard.conf  (not there)"
   assert_same_text "$files_before" "$(find "$FAKE_HOME" "$DOTFILES_REPO")"
   assert_file_text "$JOURNAL" ""
 }
 
 @test "info uses the settings, and doesn't make the log file they name" {
   mkdir -p "$FAKE_HOME/.config/dotyard"
-  printf 'settings:\n  log_file: ~/my-logs/dotyard.log\n  backup_suffix: .old\n' >"$DOTYARD_CONFIG_FILE"
+  printf '[[settings]]\nlog_file = ~/my-logs/dotyard.log\nbackup_suffix = .old\n' >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard info
   assert_exit_code 0
   assert_contains "$output" "~/my-logs/dotyard.log  (not there)"
@@ -98,12 +95,12 @@ skip_without_shell() {
   assert_nothing_at "$FAKE_HOME/my-logs"
 }
 
-@test "info warns once about a settings file that can't be read" {
+@test "info warns once about a settings file with a mistake in it" {
   mkdir -p "$FAKE_HOME/.config/dotyard"
-  echo "settings: [" >"$DOTYARD_CONFIG_FILE"
+  echo "[[settings]" >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard info
   assert_exit_code 0
-  assert_same_text "[WARN] ~/.config/dotyard/config.yml can't be read; run: dotyard doctor" "$stderr"
+  assert_same_text "[WARN] dotyard.conf has mistakes in it, so this can be incomplete; run: dotyard doctor" "$stderr"
 }
 
 @test "gen-completions refuses other shells" {

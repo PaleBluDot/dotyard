@@ -1,8 +1,8 @@
 # Writes and removes the sections for one tool in the user's dotyard.conf.
 #
 # add writes a section only when the manifests and the defaults don't fit the
-# tool. remove takes that section away again. Everything else in the file is the
-# user's, and stays as it is.
+# tool. remove takes away only the link that add writes. Everything else in the
+# file is the user's, and stays as it is.
 
 # The package that add has to write for a new tool. Both are empty when there is
 # nothing to write. Set by set_package_to_write.
@@ -63,16 +63,13 @@ tool_links_whole_folder() {
 # Exit code: 1 when the file couldn't be written.
 write_tool_section() {
   local tool="$1" section="$1.$2" key="$3" value="$4" shown_conf_file
-  shown_conf_file="$(shorten_home_path "$DOTYARD_CONF_FILE")"
+  shown_conf_file="$(shorten_home_path "$DOTYARD_CONFIG")"
   if [[ $DRY_RUN == true ]]; then
     log info "dry run, would write in $shown_conf_file: [[$section]] $key = $value"
     return 0
   fi
-  if [[ ! -f $DOTYARD_CONF_FILE ]]; then
-    mkdir -p "$CONFIG_DIR" || return 1
-    echo "# This machine's own changes to dotyard's manifests." >"$DOTYARD_CONF_FILE" || return 1
-  fi
-  if ! set_conf_value "$DOTYARD_CONF_FILE" "$section" "$key" "$value"; then
+  create_config_file || return 1
+  if ! set_conf_value "$DOTYARD_CONFIG" "$section" "$key" "$value"; then
     log error "$tool: couldn't write [[$section]] in $shown_conf_file"
     return 1
   fi
@@ -88,33 +85,29 @@ list_values_in_section() {
     if [[ $tool == "$1" && $section == "$2" && -z $platform && -n $key ]]; then
       echo "$key = $value"
     fi
-  done < <(read_conf_file "$DOTYARD_CONF_FILE" settings 2>/dev/null || true)
+  done <<<"$MACHINE_CONFIG_LINES"
 }
 
-# Removes the sections that add writes for a tool: a package section with one
-# line, and a link section with only the link that add makes. Others are the
-# user's own work, so those stay and the user is told. In a dry run it only says
-# what would happen.
+# Removes the link section that add writes for a tool. Any other link section is
+# the user's own work, and a package section can be, so those stay and the user is
+# told. In a dry run it only says what would happen.
 #   $1: the tool
 # Exit code: 1 when the file couldn't be written.
 remove_tool_sections() {
-  local tool="$1" section values shown_conf_file
-  if [[ ! -f $DOTYARD_CONF_FILE ]]; then
+  local tool="$1" link_values
+  if [[ -n $(list_values_in_section "$tool" package) ]]; then
+    log warn "$tool: left [[$tool.package]] in dotyard.conf, because it can be your own; delete it if you don't need it"
+  fi
+  link_values="$(list_values_in_section "$tool" link)"
+  if [[ -z $link_values ]]; then
     return 0
   fi
-  shown_conf_file="$(shorten_home_path "$DOTYARD_CONF_FILE")"
-  for section in package link; do
-    values="$(list_values_in_section "$tool" "$section")"
-    if [[ -z $values ]]; then
-      continue
-    fi
-    if [[ $values == *$'\n'* || ($section == link && $values != "folder = ~/.config/$tool") ]]; then
-      log warn "$tool: left your own [[$tool.$section]] in $shown_conf_file"
-    elif [[ $DRY_RUN == true ]]; then
-      log info "dry run, would remove from $shown_conf_file: [[$tool.$section]] $values"
-    else
-      remove_conf_section "$DOTYARD_CONF_FILE" "$tool.$section" || return 1
-      log success "$tool: removed [[$tool.$section]] $values from $shown_conf_file"
-    fi
-  done
+  if [[ $link_values != "folder = ~/.config/$tool" ]]; then
+    log warn "$tool: left your own [[$tool.link]] in dotyard.conf"
+  elif [[ $DRY_RUN == true ]]; then
+    log info "dry run, would remove from dotyard.conf: [[$tool.link]] $link_values"
+  else
+    remove_conf_section "$DOTYARD_CONFIG" "$tool.link" || return 1
+    log success "$tool: removed [[$tool.link]] $link_values from dotyard.conf"
+  fi
 }

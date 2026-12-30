@@ -18,31 +18,32 @@ asks for sudo.
 
 ## What is backed up
 
-You keep the list in your dotfiles repo, in `config/dotyard/backup.yml`:
+You keep the list in your dotfiles repo, in `config/dotyard/backup.conf`:
 
-```yaml
-tools:
-  ssh:
-    paths:
-      - ~/.ssh
-  network:
-    machines: [laptop]
-    paths:
-      - /etc/NetworkManager/system-connections
-  postgres:
-    machines: [server]
-    commands:
-      all-databases.sql: sudo -u postgres pg_dumpall
+```ini
+[[ssh]]
+path = ~/.ssh
+path = ~/.gnupg
+
+[[network]]
+machines = laptop
+path = /etc/NetworkManager/system-connections
+
+[[postgres]]
+machines = server old-server
+command.all-databases.sql = sudo -u postgres pg_dumpall
 ```
 
-| Field | What it does |
+| Line | What it does |
 |---|---|
-| `paths` | Files and folders to copy. Each starts with `~/` or `/`. Wildcards don't work. |
-| `commands` | Commands to run, with Bash. Their output is saved under the name in front. |
-| `machines` | Only back this up on these machines, by the name `uname -n` prints, up to the first dot. Without it: on every machine. |
+| `path` | A file or folder to copy, with one line for each. It starts with `~/` or `/`. Wildcards don't work. |
+| `command.<name>` | A command to run, with Bash. Its output is saved in a file with this name. Put a long one in a script. |
+| `machines` | Only back this up on these machines, with spaces between them, by the name `uname -n` prints, up to the first dot. Without it: on every machine. |
 
-The name of an entry can be anything made of letters, digits, dots, `-` and
-`_`. It doesn't have to be a tool in your manifest.
+The name in the brackets can be anything made of letters, digits, dots, `-` and
+`_`. It doesn't have to be a tool in your manifest. Comments, spaces and quotes work
+as in [the other `.conf` files](manifest.md#the-format). With a mistake in the list,
+nothing is backed up and dotyard shows the lines.
 
 - dotyard's own settings folder, `~/.config/dotyard`, is always included. It
   doesn't have to be on the list.

@@ -21,7 +21,7 @@ setup() {
   assert_repo_unchanged
 }
 
-@test "unlink removes the package and takes the tool off config.yml" {
+@test "unlink removes the package and takes the tool off dotyard.conf" {
   dotyard link fd starship
   run --separate-stderr dotyard unlink fd
   assert_exit_code 0
@@ -29,6 +29,37 @@ setup() {
   assert_nothing_at "$FAKE_MACHINE/installed-programs/fdfind"
   # git is on the list because it is installed on this machine.
   assert_same_text "git starship" "$(tools_in_config tools)"
+}
+
+# Installs fd as the user would, without dotyard. The package has another name on
+# Debian than with the pretend brew of macOS.
+install_fd_without_dotyard() {
+  "$FAKE_MACHINE/commands/apt" -o none install -y fd-find
+  "$FAKE_MACHINE/commands/brew" install fd
+}
+
+@test "unlink leaves a package that dotyard didn't install" {
+  install_fd_without_dotyard
+  dotyard link fd
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_contains "$output" "fd: dotyard didn't install a package for it"
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+  assert_file_text "$FAKE_MACHINE/installed-packages/fd-find" ""
+  assert_file_text "$FAKE_MACHINE/installed-packages/fd" ""
+}
+
+@test "unlink leaves a package that the user removed and installed again" {
+  dotyard link fd
+  "$FAKE_MACHINE/commands/apt" -o none remove -y fd-find
+  "$FAKE_MACHINE/commands/brew" uninstall fd
+  # This run sees that it is gone.
+  dotyard link git
+  install_fd_without_dotyard
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_file_text "$FAKE_MACHINE/installed-packages/fd-find" ""
+  assert_file_text "$FAKE_MACHINE/installed-packages/fd" ""
 }
 
 @test "unlink leaves a link to somewhere else alone" {

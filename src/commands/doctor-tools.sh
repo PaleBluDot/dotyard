@@ -4,58 +4,27 @@
 # "doctor" checks all tools and shows only problems. "doctor <tool>" shows every
 # check for one tool.
 
-# Prints every value in the user's dotyard.conf that is wrong, one problem per
-# line: the tool, a tab, and the problem.
+# Prints what is wrong with the sections for a tool in dotyard.conf, apart from
+# mistakes in the file: check_machine_config shows those. One problem per line: the
+# tool, a tab, and the problem.
 list_manifest_problems() {
   local line_number tool section platform key value
-  if [[ ! -f $DOTYARD_CONF_FILE ]]; then
-    return 0
-  fi
   while IFS="$CONF_SEPARATOR" read -r line_number tool section platform key value; do
-    if [[ -n $tool ]] && ! tool_name_is_valid "$tool"; then
-      printf '%s\t%s\n' "$tool" "invalid tool name (use letters, numbers, ., _ or -)"
-    elif [[ -n $tool && -n $key ]]; then
-      explain_wrong_value "$tool" "$section" "$key" "$value"
+    if [[ -z $tool ]]; then
+      continue
     fi
-  done < <(read_conf_file "$DOTYARD_CONF_FILE" settings 2>/dev/null || true)
-}
-
-# Prints what is wrong with one value in dotyard.conf, for list_manifest_problems.
-# Nothing when it is fine.
-#   $1: the tool
-#   $2: the section
-#   $3: the key
-#   $4: the value
-explain_wrong_value() {
-  local tool="$1" section="$2" key="$3" value="$4" platform_name
-  case "$section:$key" in
-    tool:platforms)
-      for platform_name in $value; do
-        if ! list_has_word "$CONF_PLATFORMS" "$platform_name"; then
-          printf '%s\t%s\n' "$tool" "platforms: unknown platform $platform_name"
-        fi
-      done
-      ;;
-    tool:priority)
-      if [[ $value != high ]]; then
-        printf '%s\t%s\n' "$tool" "priority: $value (only high exists)"
+    if ! tool_name_is_valid "$tool"; then
+      printf '%s\t%s\n' "$tool" "invalid tool name (use letters, numbers, ., _ or -)"
+    elif folder_is_not_a_tool "$tool"; then
+      printf '%s\t%s\n' "$tool" "config/$tool is never a tool, so [[$tool.$section]] does nothing"
+    elif [[ $section == link && -n $key ]]; then
+      # A manifest can't know which files the user has, but the user does.
+      set_source_of_link "$tool" "$key"
+      if [[ ! -e $(config_source_path "$LINK_SOURCE") ]]; then
+        printf '%s\t%s\n' "$tool" "link $key: config/$LINK_SOURCE doesn't exist"
       fi
-      ;;
-    link:* | clone:*)
-      case "$value" in
-        # In single quotes, because the file has these characters literally.
-        '$HOME/'?* | '~/'?* | /?*) ;;
-        *) printf '%s\t%s\n' "$tool" "$section $key: $value must start with ~/, \$HOME/ or /" ;;
-      esac
-      if [[ $section == link ]]; then
-        # A manifest can't know which files the user has, but the user does.
-        set_source_of_link "$tool" "$key"
-        if [[ ! -e $(config_source_path "$LINK_SOURCE") ]]; then
-          printf '%s\t%s\n' "$tool" "link $key: config/$LINK_SOURCE doesn't exist"
-        fi
-      fi
-      ;;
-  esac
+    fi
+  done <<<"$MACHINE_CONFIG_LINES"
 }
 
 # Checks one tool and shows only what is wrong. --verbose also shows what was
@@ -178,7 +147,7 @@ check_links_of_tool() {
     elif tool_is_in_config "$tool"; then
       log warn "$link_text: $state_text (dotyard link $tool fixes it)"
     else
-      log info "$link_text: $state_text (not in config.yml)"
+      log info "$link_text: $state_text (not in dotyard.conf)"
     fi
   done < <(list_tool_links "$tool")
   if [[ $link_count -eq 0 ]]; then

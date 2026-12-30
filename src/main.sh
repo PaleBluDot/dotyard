@@ -4,7 +4,7 @@
 # call main on their last line.
 
 # When dotyard was started with sudo, starts it again as the user who did that.
-# Otherwise the clone, the links, config.yml and the log would belong to root.
+# Otherwise the clone, the links, dotyard.conf and the log would belong to root.
 # dotyard asks for sudo itself when it needs it.
 #   $@: the command line
 restart_without_sudo() {
@@ -67,12 +67,12 @@ command_only_prints() {
 }
 
 # Does what has to happen before a command: shows its title, reads the settings,
-# and makes config.yml match the tools that are installed.
+# and makes dotyard.conf match the tools that are installed.
 #   $1: the command
 prepare_command() {
   local command_name="$1"
-  # Of the commands that only print, only list uses the list of tools.
-  if command_only_prints "$command_name" && [[ $command_name != list ]]; then
+  # These don't use the settings. dotyard list tools finds the names itself.
+  if command_only_prints "$command_name"; then
     warn_unused_flags "$command_name"
     return 0
   fi
@@ -95,12 +95,12 @@ prepare_command() {
     load_settings
   fi
   case "$command_name" in
-    list | update) ;;
+    update) ;;
     *) load_pacman_packages ;;
   esac
   case "$command_name" in
-    # status only reads: it shows config.yml as it is.
-    list | status | update | doctor | add | remove) ;;
+    # status only reads: it shows dotyard.conf as it is.
+    status | update | doctor | add | remove) ;;
     *) match_config_to_installed_tools ;;
   esac
   warn_unused_flags "$command_name"

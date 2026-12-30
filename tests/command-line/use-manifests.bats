@@ -8,13 +8,13 @@ load ../fake-machine
 
 setup() {
   create_fake_machine
-  # Start without the user's own changes.
-  rm "$DOTYARD_CONF_FILE"
+  # Use the shipped manifests, not the ones with other links for the tests.
+  cp "$PROJECT_FOLDER"/manifests/{git,starship,fd}.conf "$FAKE_MACHINE/program/manifests/"
 }
 
 # Writes the user's dotyard.conf. Arguments: its lines.
 create_dotyard_conf() {
-  printf '%s\n' "$@" >"$DOTYARD_CONF_FILE"
+  printf '%s\n' "$@" >"$DOTYARD_CONFIG_FILE"
 }
 
 # Makes a folder with one file in the dotfiles repo.
@@ -32,12 +32,18 @@ create_fake_cargo() {
 fake_machine="$(dirname "$0")/.."
 echo "cargo $*" >>"$fake_machine/command-log"
 case "$1 $2" in
-  "install --list") ;;
+  "install --list")
+    for package_path in "$fake_machine"/cargo-packages/*; do
+      echo "$(basename "$package_path") v1.0:"
+    done
+    ;;
   install*)
+    mkdir -p "$fake_machine/cargo-packages"
+    touch "$fake_machine/cargo-packages/$2"
     printf '#!/bin/sh\necho 1.0\n' >"$fake_machine/installed-programs/$2"
     chmod 755 "$fake_machine/installed-programs/$2"
     ;;
-  uninstall*) rm "$fake_machine/installed-programs/$2" ;;
+  uninstall*) rm "$fake_machine/installed-programs/$2" "$fake_machine/cargo-packages/$2" ;;
 esac
 EOF
   chmod 755 "$FAKE_MACHINE/commands/cargo"
@@ -105,6 +111,15 @@ git
 starship" "$output"
   run --separate-stderr dotyard link shell
   assert_exit_code 2
+  # A hook or a section doesn't change that, and neither does a hook with a name
+  # that no tool can have.
+  mkdir "$DOTFILES_REPO/config/dotfiles/hooks"
+  touch "$DOTFILES_REPO/config/dotfiles/hooks/shell.sh" "$DOTFILES_REPO/config/dotfiles/hooks/my tool.sh"
+  create_dotyard_conf '[[theme.link]]' 'colors = ~/colors'
+  run --separate-stderr dotyard list tools
+  assert_same_text "fd
+git
+starship" "$output"
 }
 
 @test "a tool's name can have dots in it" {
@@ -145,6 +160,21 @@ starship" "$output"
   assert_exit_code 1
   assert_contains "$stderr" "unknown section [[git.lnk]]"
   assert_same_text "$files_before" "$(describe_home_and_repo)"
+}
+
+@test "a mistake in a shipped manifest stops the run and is shown" {
+  # A wrong value on line 2, and an unknown section on line 1 of another one.
+  printf '%s\n' '[[link]]' 'ignore = fd/ignore' >"$FAKE_MACHINE/program/manifests/fd.conf"
+  echo '[[lnk]]' >"$FAKE_MACHINE/program/manifests/git.conf"
+  run --separate-stderr dotyard link starship
+  assert_exit_code 1
+  assert_contains "$stderr" "manifests/fd.conf:2: \"fd/ignore\" must start with"
+  assert_contains "$stderr" "manifests/git.conf:1: unknown section [[lnk]]"
+  assert_nothing_at "$DOTYARD_CONFIG_FILE"
+  assert_nothing_at "$FAKE_HOME/.config/starship"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  assert_contains "$stderr" "manifests/git.conf:1: unknown section [[lnk]]"
 }
 
 @test "without dotyard's manifests the run stops" {
@@ -200,6 +230,68 @@ starship" "$output"
   assert_not_contains "$(cat "$COMMAND_LOG")" "remove -y my-own-tool"
 }
 
+@test "unlink removes what dotyard installed, also when the manifest has changed" {
+  create_dotyard_conf '[[my-own-tool.package]]' 'apt = old-package' 'brew = old-package' \
+    '[[my-own-tool.tool]]' 'command = old-package'
+  dotyard link my-own-tool
+  # The user has the new package already.
+  "$FAKE_MACHINE/commands/apt" -o none install -y new-package
+  create_dotyard_conf '[[my-own-tool.package]]' 'apt = new-package' 'brew = new-package' \
+    '[[my-own-tool.tool]]' 'command = new-package'
+  run --separate-stderr dotyard unlink my-own-tool
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/old-package"
+  assert_file_text "$FAKE_MACHINE/installed-packages/new-package" ""
+}
+
+@test "of a list of packages, unlink leaves the ones the user already had" {
+  "$FAKE_MACHINE/commands/apt" -o none install -y first
+  create_dotyard_conf '[[my-own-tool.package]]' 'apt = first second' 'brew = first second'
+  dotyard link my-own-tool
+  assert_file_text "$FAKE_MACHINE/installed-packages/second" ""
+  run --separate-stderr dotyard unlink my-own-tool
+  assert_exit_code 0
+  assert_file_text "$FAKE_MACHINE/installed-packages/first" ""
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/second"
+}
+
+@test "a package is remembered when the one after it can't be installed" {
+  skip_unless_debian
+  # An apt that can't install "broken". It leaves the rest to the pretend one.
+  mkdir "$FAKE_MACHINE/real-commands"
+  mv "$FAKE_MACHINE/commands/apt" "$FAKE_MACHINE/real-commands/apt"
+  cat >"$FAKE_MACHINE/commands/apt" <<'EOF'
+#!/bin/sh
+case "$*" in *broken*) exit 1 ;; esac
+exec "$(dirname "$0")/../real-commands/apt" "$@"
+EOF
+  chmod 755 "$FAKE_MACHINE/commands/apt"
+  create_dotyard_conf '[[my-own-tool.package]]' 'apt = first broken'
+  run --separate-stderr dotyard link my-own-tool
+  assert_exit_code 1
+  assert_file_text "$FAKE_MACHINE/installed-packages/first" ""
+  run --separate-stderr dotyard unlink my-own-tool
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/first"
+}
+
+@test "unlink goes on when the package manager that installed the tool is gone" {
+  create_fake_cargo
+  create_tool_in_repo my-own-tool settings
+  create_dotyard_conf '[[my-own-tool.package]]' 'cargo = my-own-tool' '[[my-own-tool.link]]' 'folder = ~/my-own-tool'
+  dotyard link my-own-tool
+  assert_linked_to_repo "$FAKE_HOME/my-own-tool" my-own-tool
+  rm "$FAKE_MACHINE/commands/cargo"
+  run --separate-stderr dotyard unlink my-own-tool
+  assert_exit_code 0
+  assert_contains "$output" "cargo doesn't have the package my-own-tool any more, or isn't here"
+  assert_nothing_at "$FAKE_HOME/my-own-tool"
+  # It is forgotten: a second unlink doesn't name cargo again.
+  run --separate-stderr dotyard unlink my-own-tool
+  assert_exit_code 0
+  assert_not_contains "$output" "cargo"
+}
+
 @test "a tool that no package manager here has is skipped" {
   create_tool_in_repo my-own-tool settings
   create_dotyard_conf '[[my-own-tool.package]]' 'pacman = my-own-tool' 'winget = my-own-tool'
@@ -222,4 +314,39 @@ starship" "$output"
   assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own"
   assert_file_text "$FAKE_HOME/.config/fd/other" "other"
   assert_repo_unchanged
+}
+
+@test "a wrong path in dotyard.conf stops the run before anything changes" {
+  local wrong_line files_before
+  for wrong_line in 'ignore = ~/' 'ignore = ~/.config' 'ignore = ~/.config/' "ignore = $FAKE_HOME" \
+    'ignore = ~/../other' 'ignore = ~/a//b' 'ignore = $HOME/.config/../x' 'ignore = ignore' \
+    '../../ignore = ~/x' 'a/../ignore = ~/x' '/etc/passwd = ~/x'; do
+    create_dotyard_conf '[[git.link]]' "$wrong_line"
+    files_before="$(describe_home_and_repo)"
+    run --separate-stderr dotyard link --force git
+    assert_exit_code 1
+    assert_contains "$stderr" "dotyard.conf:2: "
+    assert_same_text "$files_before" "$(describe_home_and_repo)"
+  done
+}
+
+@test "a wrong package in dotyard.conf stops the run before anything runs" {
+  local wrong_package
+  for wrong_package in 'htop-' '-o=x' 'fd -o=x' '- fd' '*' 'fd?' 'f[d]'; do
+    create_dotyard_conf '[[fd.package]]' "apt = $wrong_package"
+    run --separate-stderr dotyard link fd
+    assert_exit_code 1
+    assert_contains "$stderr" "dotyard.conf:2: "
+    assert_same_text "" "$(cat "$COMMAND_LOG")"
+  done
+}
+
+@test "--force never deletes ~/.config, also through a link to the home folder" {
+  ln -s "$FAKE_HOME" "$FAKE_HOME/same-home"
+  echo "my own" >"$FAKE_HOME/.config/my-file"
+  create_dotyard_conf '[[git.link]]' 'ignore = ~/same-home/.config'
+  run --separate-stderr dotyard link --force git
+  assert_exit_code 1
+  assert_contains "$stderr" "never deleted"
+  assert_file_text "$FAKE_HOME/.config/my-file" "my own"
 }

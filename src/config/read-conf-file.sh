@@ -1,6 +1,9 @@
 # Reads dotyard's .conf files: the manifests (manifests/<tool>.conf) and the
 # user's settings (dotyard.conf). docs/manifest.md explains the format.
 #
+# Every rule for a value is here too, so that a wrong one is a mistake in the
+# file for everything that reads it.
+#
 # scripts/check-manifests loads this file too, on its own. So it must not use
 # anything from another file in src/.
 #
@@ -16,8 +19,8 @@
 # The functions here give their answers in the variables named in their
 # comments, because a $(...) for every line of every file would be slow.
 
-# Goes between the parts of a line that read_conf_file prints. Not a tab:
-# "read" would merge the tabs around an empty part.
+# Goes between the parts of a line that read_conf_file prints, and in other lists
+# of lines with parts. Not a tab: "read" would merge the tabs around an empty part.
 CONF_SEPARATOR=$'\x1f'
 
 # Every package manager and platform that a file can name.
@@ -89,7 +92,7 @@ split_section_name() {
   local file_kind="$1" remaining_name="$2" last_word
   SECTION_TOOL="" SECTION_NAME="" SECTION_PLATFORM=""
 
-  if [[ $file_kind == settings ]] && list_has_word "settings required tools hooks" "$remaining_name"; then
+  if [[ $file_kind == settings ]] && list_has_word "settings required tools" "$remaining_name"; then
     SECTION_NAME="$remaining_name"
     return 0
   fi
@@ -129,8 +132,8 @@ is_known_conf_key() {
   case "$section" in
     tool) list_has_word "platforms priority gui command" "$key" ;;
     package | command) list_has_word "$CONF_PACKAGE_MANAGERS" "$key" ;;
-    settings) list_has_word "theme shell log_file backup_suffix" "$key" ;;
-    link | clone | hooks) ;; # the keys are paths, repos and tools: anything
+    settings) list_has_word "theme shell log_file backup_suffix check_for_updates" "$key" ;;
+    link | clone) ;; # the keys are paths and repos: anything
   esac
 }
 
@@ -145,14 +148,203 @@ find_line_mistake() {
   if [[ -z $section_label ]]; then
     LINE_MISTAKE="$LINE_KEY comes before the first [[section]]"
   elif is_name_list "$SECTION_NAME"; then
-    if [[ $LINE_KIND != name || $LINE_KEY == *[[:space:]]* ]]; then
+    if [[ $LINE_KEY == *[[:space:]]"#"* ]]; then
+      LINE_MISTAKE="a comment needs its own line, not one after a tool name"
+    elif [[ $LINE_KIND != name || $LINE_KEY == *[[:space:]]* ]]; then
       LINE_MISTAKE="$section_label takes one tool name on each line, and nothing else"
     fi
+  elif [[ $LINE_KIND != value && $LINE_KEY == *=* ]]; then
+    LINE_MISTAKE="the = in \"$LINE_KEY\" needs a space on both sides, and a value after it"
   elif [[ $LINE_KIND != value ]]; then
     LINE_MISTAKE="\"$LINE_KEY\" must be a [[section]], a \"key = value\" or a # comment"
   elif ! is_known_conf_key "$SECTION_NAME" "$LINE_KEY"; then
     LINE_MISTAKE="unknown key $LINE_KEY in $section_label"
+  else
+    find_value_mistake
   fi
+}
+
+# Looks for a wrong value, or a wrong path or repo in front of it. Uses the same
+# variables as find_line_mistake, and also sets LINE_MISTAKE.
+find_value_mistake() {
+  case "$SECTION_NAME:$LINE_KEY" in
+    tool:gui)
+      if [[ $LINE_VALUE != true ]]; then
+        LINE_MISTAKE="gui must be true, or left out"
+      fi
+      ;;
+    tool:platforms) find_platform_mistake ;;
+    tool:priority)
+      if [[ $LINE_VALUE != high ]]; then
+        LINE_MISTAKE="priority: only high exists"
+      fi
+      ;;
+    tool:command | command:*)
+      if [[ $LINE_VALUE == *[[:space:]]* ]]; then
+        LINE_MISTAKE="\"$LINE_VALUE\" isn't one command name"
+      fi
+      ;;
+    package:*) find_package_mistake ;;
+    link:*)
+      find_link_path_mistake
+      if [[ -z $LINE_MISTAKE ]]; then
+        find_destination_mistake
+      fi
+      ;;
+    clone:*)
+      find_clone_repo_mistake
+      if [[ -z $LINE_MISTAKE ]]; then
+        find_destination_mistake
+      fi
+      ;;
+    settings:check_for_updates)
+      if [[ $LINE_VALUE != true && $LINE_VALUE != false ]]; then
+        LINE_MISTAKE="check_for_updates must be true or false"
+      fi
+      ;;
+  esac
+}
+
+# Looks for platforms that don't exist in LINE_VALUE. Sets LINE_MISTAKE when there
+# are any.
+find_platform_mistake() {
+  local platform_name unknown_platforms=""
+  local -a platform_names
+  # One array item per word. "read" leaves a * as it is; without it, Bash would
+  # turn that into file names.
+  read -r -a platform_names <<<"$LINE_VALUE"
+  for platform_name in "${platform_names[@]}"; do
+    if ! list_has_word "$CONF_PLATFORMS" "$platform_name"; then
+      unknown_platforms+=" $platform_name"
+    fi
+  done
+  if [[ -n $unknown_platforms ]]; then
+    LINE_MISTAKE="unknown platform:$unknown_platforms"
+  fi
+}
+
+# Looks for a wrong package in LINE_VALUE: one or more names, or only a - for a
+# part of the system. LINE_KEY is the package manager. Sets LINE_MISTAKE when there
+# is one.
+find_package_mistake() {
+  local package_name
+  local -a package_names
+  if [[ $LINE_VALUE == - ]]; then
+    return 0
+  fi
+  # One array item per word, as in find_platform_mistake.
+  read -r -a package_names <<<"$LINE_VALUE"
+  for package_name in "${package_names[@]}"; do
+    find_package_name_mistake "$LINE_KEY" "$package_name"
+    if [[ -n $LINE_MISTAKE ]]; then
+      return 0
+    fi
+  done
+}
+
+# Looks for a mistake in the name of one package. It ends up on the command line of
+# a package manager, often with sudo. So it may not look like an option, a file or a
+# pattern, or mean anything else than "this package".
+# Argument 1: the package manager. Argument 2: the name, one word.
+# Sets: LINE_MISTAKE, empty when the name is fine.
+find_package_name_mistake() {
+  local manager="$1" package_name="$2" name_without_options="$2"
+  # In a variable, because Bash versions disagree on quotes after =~.
+  local options_pattern='^([^][]+)\[[A-Za-z0-9._*=,/-]+\]$'
+  LINE_MISTAKE=""
+  # Only mise has options after a name: github:owner/repo[bin=name].
+  if [[ $manager == mise && $package_name =~ $options_pattern ]]; then
+    name_without_options="${BASH_REMATCH[1]}"
+  fi
+
+  case "$name_without_options" in
+    -) LINE_MISTAKE="- can't be used together with package names" ;;
+    # apt reads name- as: remove this package.
+    -* | *-) LINE_MISTAKE="a package name can't start or end with a dash: $package_name" ;;
+    *[*?[]*) LINE_MISTAKE="a package name can't have *, ? or [ in it: $package_name" ;;
+    aur/*) LINE_MISTAKE="put AUR packages under yay or paru, without aur/" ;;
+  esac
+  if [[ -n $LINE_MISTAKE ]] || ! list_has_word "pacman yay paru apt dnf" "$manager"; then
+    return 0
+  fi
+  # These also install a file, a web address or a whole group. For the others, a
+  # slash is a normal part of a name.
+  case "$package_name" in
+    @* | */* | *.deb | *.rpm)
+      LINE_MISTAKE="$manager needs the name of a package, not a group, a path or a web address: $package_name"
+      ;;
+  esac
+}
+
+# Looks for a wrong path in LINE_KEY, on a line of a link section. It can have one
+# ../ at the start, for another folder in config/, and no other "." or "..". So it
+# never leads out of config/. Sets LINE_MISTAKE when it is wrong.
+find_link_path_mistake() {
+  case "/${LINE_KEY#../}/" in
+    *//* | */./* | */../*)
+      LINE_MISTAKE="\"$LINE_KEY\" must be folder, a path in the tool's folder, or ../<folder>/<path>"
+      ;;
+  esac
+}
+
+# Looks for a wrong repo in LINE_KEY, on a line of a clone section. Sets
+# LINE_MISTAKE when it is wrong.
+find_clone_repo_mistake() {
+  # In a variable, because Bash versions disagree on quotes after =~.
+  local owner_and_repo_pattern='^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'
+  if [[ ! $LINE_KEY =~ $owner_and_repo_pattern && $LINE_KEY != *://?* && $LINE_KEY != git@?* ]]; then
+    LINE_MISTAKE="\"$LINE_KEY\" must be owner/repo or a full URL"
+  fi
+}
+
+# Looks for a wrong destination of a link or a clone in LINE_VALUE. dotyard can
+# replace or remove what is there, so it has to be clear which path that is, and it
+# can never be a folder that holds everything of the user. Sets LINE_MISTAKE when
+# it is wrong.
+find_destination_mistake() {
+  # shellcheck disable=SC2016  # the plain text $HOME, not its value
+  case "$LINE_VALUE" in
+    "~/"* | '$HOME/'* | /*) ;;
+    *)
+      LINE_MISTAKE="\"$LINE_VALUE\" must start with ~/, \$HOME/ or /"
+      return 0
+      ;;
+  esac
+  expand_home_folder "$LINE_VALUE"
+  # Without a / at the end, because ~/.config/ is the same folder.
+  case "${FULL_PATH%/}" in
+    "$HOME" | "$HOME/.config")
+      LINE_MISTAKE="\"$LINE_VALUE\" is your home folder or ~/.config itself"
+      return 0
+      ;;
+  esac
+  case "$FULL_PATH/" in
+    *//* | */./* | */../*) LINE_MISTAKE="\"$LINE_VALUE\" can't have //, . or .. in it, or a / at the end" ;;
+  esac
+}
+
+# Checks that a line "key = value" can be in a section of dotyard.conf, so that
+# the file can still be read after writing it.
+# Argument 1: the section, without brackets. Argument 2: the key. Argument 3:
+# the value.
+# Sets: LINE_MISTAKE, empty when the line is fine.
+# Exit code: 1 when there is a mistake.
+check_conf_value() {
+  local section="$1" key="$2" value="$3"
+  LINE_MISTAKE=""
+  # Read the section's line and the new line back: they must give the same text.
+  split_conf_line "[[$section]]"
+  if [[ $LINE_SECTION != "$section" || $section == *$'\n'* ]] || ! split_section_name settings "$section"; then
+    LINE_MISTAKE="unknown section [[$section]]"
+    return 1
+  fi
+  split_conf_line "$key = $value"
+  if [[ $LINE_KEY != "$key" || $LINE_VALUE != "$value" || $key$value == *$'\n'* ]]; then
+    LINE_MISTAKE="it can't be read back as one \"key = value\" line"
+    return 1
+  fi
+  find_line_mistake "[[$section]]"
+  [[ -z $LINE_MISTAKE ]]
 }
 
 # Reads a whole file.
@@ -160,7 +352,7 @@ find_line_mistake() {
 # Prints one line for each section and each value, with CONF_SEPARATOR between
 # these six parts:
 #   line number, tool, section, platform, key, value
-# The tool is empty in a manifest and in settings, required, tools and hooks.
+# The tool is empty in a manifest and in settings, required and tools.
 # The platform is empty for every platform. In required and tools, the key is
 # the tool's name and the value is empty. Key and value are both empty on the
 # line of the section itself, so an empty section can be seen too.
@@ -171,6 +363,8 @@ read_conf_file() {
   local path="$1" file_kind="$2"
   local line line_number=0 section_label="" section_is_known=true
   local seen_keys=$'\n' mistake exit_code=0
+  # Printed all at once at the end: that is much faster inside $(...).
+  local lines_to_print=""
   if [[ ! -f $path || ! -r $path ]]; then
     echo "$path: can't be read" >&2
     return 1
@@ -186,7 +380,7 @@ read_conf_file() {
         section_label="[[$LINE_SECTION]]"
         if split_section_name "$file_kind" "$LINE_SECTION"; then
           section_is_known=true
-          print_conf_line "$line_number" "" ""
+          add_conf_line "$line_number" "" ""
         else
           section_is_known=false
           mistake="unknown section $section_label"
@@ -203,7 +397,7 @@ read_conf_file() {
         mistake="$LINE_MISTAKE"
         if [[ -z $mistake ]]; then
           seen_keys+="$section_label $LINE_KEY"$'\n'
-          print_conf_line "$line_number" "$LINE_KEY" "$LINE_VALUE"
+          add_conf_line "$line_number" "$LINE_KEY" "$LINE_VALUE"
         fi
         ;;
       wrong)
@@ -218,14 +412,16 @@ read_conf_file() {
       exit_code=1
     fi
   done <"$path"
+  printf '%s' "$lines_to_print"
   return "$exit_code"
 }
 
-# Prints one line of read_conf_file, for the section in the SECTION_ variables.
+# Adds a line to lines_to_print of read_conf_file, for the section in the SECTION_
+# variables.
 # Argument 1: the line number. Argument 2: the key. Argument 3: the value.
-print_conf_line() {
+add_conf_line() {
   local separator="$CONF_SEPARATOR"
-  printf '%s\n' "$1$separator$SECTION_TOOL$separator$SECTION_NAME$separator$SECTION_PLATFORM$separator$2$separator$3"
+  lines_to_print+="$1$separator$SECTION_TOOL$separator$SECTION_NAME$separator$SECTION_PLATFORM$separator$2$separator$3"$'\n'
 }
 
 # Fills in the home folder in path $1. Only a ~ or $HOME at the start, as text,
@@ -289,8 +485,8 @@ replace_conf_file() {
 # Argument 1: the file, which must exist. Argument 2: the section, as in the
 # file but without brackets. Argument 3: the key. Argument 4: the new value.
 # Exit code: 1, with the file unchanged, when the file has a mistake in it
-# (every mistake is printed on standard error), the value doesn't fit on a
-# line or the file can't be written.
+# (every mistake is printed on standard error), the new line would be a mistake
+# itself or the file can't be written.
 set_conf_value() {
   local path="$1" section="$2" key="$3" value="$4"
   local line line_number=0 current_section="" section_line=0 key_line=0
@@ -299,10 +495,8 @@ set_conf_value() {
   # section a line belongs to. The user has to correct it first.
   read_conf_file "$path" settings >/dev/null || return 1
 
-  # Read the new line back first: it must give the same key and value.
-  split_conf_line "$key = $value"
-  if [[ $LINE_KEY != "$key" || $LINE_VALUE != "$value" || $key$value == *$'\n'* ]]; then
-    echo "$path: can't write $key = $value" >&2
+  if ! check_conf_value "$section" "$key" "$value"; then
+    echo "$path: can't write $key = $value: $LINE_MISTAKE" >&2
     return 1
   fi
 
@@ -328,7 +522,8 @@ set_conf_value() {
 # Argument 1: the file. Argument 2: the number of the line to replace, or 0.
 # Argument 3: the number of the section's line, or 0. Argument 4: the section.
 # Argument 5: the new line.
-# Exit code: 1 when printing fails, for example on a full disk.
+# Exit code: 1 when the file can't be read or printing fails, for example on a
+# full disk.
 print_file_with_value() {
   local path="$1" key_line="$2" section_line="$3" section="$4" new_line="$5"
   local line line_number=0
@@ -340,7 +535,7 @@ print_file_with_value() {
       line+=$'\n'"$new_line"
     fi
     printf '%s\n' "$line" || return 1
-  done <"$path"
+  done <"$path" || return 1
   if [[ $key_line -eq 0 && $section_line -eq 0 ]]; then
     printf '\n[[%s]]\n%s\n' "$section" "$new_line" || return 1
   fi
@@ -355,10 +550,15 @@ print_file_with_value() {
 # Argument 1: the file, which must exist. Argument 2: required or tools.
 # Argument 3: the names, one on each line, in any order. Empty for no names.
 # Exit code: 1, with the file unchanged, when the file has a mistake in it
-# (every mistake is printed on standard error), a name can't be in the file or
-# the file can't be written.
+# (every mistake is printed on standard error), the section isn't a list, a name
+# can't be in the file or the file can't be written.
 set_conf_names() {
   local path="$1" section="$2" names="$3" name sorted_names=""
+
+  if ! is_name_list "$section"; then
+    echo "$path: [[$section]] isn't a list of names" >&2
+    return 1
+  fi
 
   # With a mistake in the file, such as a missing bracket, lines of another
   # section would look like old names and be deleted.

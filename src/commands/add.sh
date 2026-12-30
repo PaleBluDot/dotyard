@@ -62,7 +62,7 @@ add_one_tool() {
   else
     log debug "$tool: no package detected on ${PLATFORM:-this platform}"
   fi
-  prepare_new_tool "$tool"
+  prepare_new_tool "$tool" || return 0
   set_package_to_write "$tool" "$manager" "$package"
   check_new_tool_can_be_linked "$tool" || return 0
   if [[ -L $config_path && $(resolve_symlinks "$config_path") == "$(resolve_symlinks "$repo_path")" ]]; then
@@ -170,9 +170,12 @@ move_config_aside() {
 # Makes a tool known that isn't in the repo yet, so that its manifest and the
 # defaults can be used.
 #   $1: the tool
+# Exit code: 1 when its manifest has mistakes in it, after showing them.
 prepare_new_tool() {
-  if ! tool_exists "$1"; then
-    load_shipped_manifest "$1"
+  if ! tool_exists "$1" && ! load_shipped_manifest "$1"; then
+    show_shipped_manifest_mistakes
+    log error "$1: dotyard's own manifest has mistakes in it. Install dotyard again (see the README)"
+    return 1
   fi
   add_tool_of_user "$1"
 }
@@ -183,7 +186,7 @@ prepare_new_tool() {
 # Exit code: 1 when it wouldn't, after saying why.
 check_new_tool_can_be_linked() {
   local tool="$1" shown_conf_file
-  shown_conf_file="$(shorten_home_path "$DOTYARD_CONF_FILE")"
+  shown_conf_file="$(shorten_home_path "$DOTYARD_CONFIG")"
   if tool_field_equals "$tool" SOURCE_link user && ! tool_links_whole_folder "$tool"; then
     log error "$tool: your [[$tool.link]] in $shown_conf_file doesn't link the whole folder, and add does; remove that section first"
     return 1
@@ -196,7 +199,7 @@ check_new_tool_can_be_linked() {
   fi
 }
 
-# Links the new tool, runs its hook and puts it in config.yml, and sets
+# Links the new tool, runs its hook and puts it in dotyard.conf, and sets
 # ADD_RESULT. It doesn't install anything: a tool with a config is there already,
 # and a failed install would leave the config without its link.
 #   $1: the tool

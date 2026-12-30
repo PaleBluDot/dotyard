@@ -1,7 +1,7 @@
 # Installs and removes packages with a package manager.
 #
-# install_packages and remove_packages do that. Which package manager a tool uses
-# is decided by set_tool_package in config/tool-manifest-fields.sh.
+# run_package_manager does that, for one package. Which packages a tool has is
+# decided in tool-package.sh and config/tool-manifest-fields.sh.
 
 # true once this run has refreshed apt's package lists.
 APT_UPDATED=false
@@ -191,34 +191,4 @@ run_package_manager() {
     load_pacman_packages
   fi
   return "$exit_code"
-}
-
-# Installs a tool's package. With several packages, only the missing ones.
-#   $1: the package manager
-#   $2: the package, or several with spaces between
-# Exit code: 1 at the first one that failed.
-install_packages() {
-  local manager="$1" packages="$2" package
-  # Not quoted on purpose: one word for each package.
-  for package in $packages; do
-    if [[ $packages == *" "* ]] && print_one_package_version "$manager" "$package" >/dev/null; then
-      log debug "package $package: already installed"
-      continue
-    fi
-    run_package_manager install "$manager" "$package" || return 1
-  done
-}
-
-# Removes a tool's package. With several packages, only the installed ones.
-#   $1: the package manager
-#   $2: the package, or several with spaces between
-# Exit code: 1 at the first one that failed.
-remove_packages() {
-  local manager="$1" packages="$2" package
-  for package in $packages; do
-    if [[ $packages == *" "* ]] && ! print_one_package_version "$manager" "$package" >/dev/null; then
-      continue
-    fi
-    run_package_manager remove "$manager" "$package" || return 1
-  done
 }

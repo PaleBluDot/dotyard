@@ -2,14 +2,14 @@
 #
 # The link and unlink commands and the setup screen all use these two functions.
 
-# true = removing a tool leaves config.yml as it is. Only wipe sets it.
+# true = removing a tool leaves dotyard.conf as it is. Only wipe sets it.
 KEEP_CONFIG=false
 
 # Installs a tool's package, puts its configs in place, clones its repos, runs
-# its hook, and adds it to config.yml. Stops at the first step that fails, and
-# config.yml then stays as it was.
+# its hook, and adds it to dotyard.conf. Stops at the first step that fails, and
+# dotyard.conf then stays as it was.
 #   $1: the tool
-#   $2: the list of config.yml to put it in: tools or required
+#   $2: the list of dotyard.conf to put it in: tools or required
 # Exit code: 1 when a step failed.
 set_up_tool() {
   local tool="$1" config_list="$2"
@@ -30,13 +30,13 @@ set_up_tool() {
 # Exit code: 1 when it may not, after saying why.
 check_tool_is_not_required() {
   if tool_is_required "$1" && [[ $FORCE != true ]]; then
-    log error "$1: required on this machine (config.yml); kept it. dotyard $2 --force $1 removes it"
+    log error "$1: required on this machine (dotyard.conf); kept it. dotyard $2 --force $1 removes it"
     return 1
   fi
 }
 
-# Removes a tool's package, clones and links, and takes it off config.yml. Stops
-# at the first step that fails, and config.yml then stays as it was. What its
+# Removes a tool's package, clones and links, and takes it off dotyard.conf. Stops
+# at the first step that fails, and dotyard.conf then stays as it was. What its
 # hook did is not undone.
 #   $1: the tool
 # Exit code: 1 when a step failed, or when the tool is required and --force

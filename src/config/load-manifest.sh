@@ -26,17 +26,19 @@
 # true once the manifests have been read.
 MANIFEST_LOADED=false
 
-# Every tool, one per line, in alphabetical order.
+# Every tool, one per line, in alphabetical order. Set by load_tool_names.
 MANIFEST_TOOL_NAMES=""
 
-# Folders in config/ that aren't tools: they hold files that tools share or that
-# belong to dotyard and the old dotfiles script. A section for one of them in
-# dotyard.conf still makes it a tool.
-readonly FOLDERS_THAT_ARE_NOT_TOOLS="dotfiles dotyard op shell theme"
+# The folder with the manifests that ship with dotyard. Set by load_manifest.
+SHIPPED_MANIFESTS_FOLDER=""
 
-# Goes between the fields of a line. Not a tab: read sees several tabs as one,
-# so an empty field would be lost.
-readonly FIELD_SEPARATOR=$'\x1f'
+# What is wrong in the shipped manifests, one mistake per line. Empty when nothing
+# is. Set by load_shipped_manifest.
+SHIPPED_MANIFEST_MISTAKES=""
+
+# Folders in config/ that are never tools: they hold files that tools share or
+# that belong to dotyard and the old dotfiles script.
+readonly FOLDERS_THAT_ARE_NOT_TOOLS="dotfiles dotyard op shell theme"
 
 # Set by set_variable_name_part.
 VARIABLE_NAME_PART=""
@@ -82,10 +84,23 @@ set_tool_variable_prefix() {
 
 # Says whether a text can be the name of a tool. The name becomes a part of
 # paths, so other characters aren't safe. It can't start with a dot or a dash:
-# "add .." must never reach another folder.
+# "add .." must never reach another folder. It can't end with a dash either: the
+# name is also the default package, and apt removes a package when a dash follows.
 #   $1: the text
 tool_name_is_valid() {
-  [[ $1 =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]
+  [[ $1 =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ && $1 != *- ]]
+}
+
+# Says whether a folder in config/ isn't a tool.
+#   $1: its name
+folder_is_not_a_tool() {
+  list_has_word "$FOLDERS_THAT_ARE_NOT_TOOLS" "$1"
+}
+
+# Says whether there can be a tool with this name.
+#   $1: the name
+name_can_be_a_tool() {
+  tool_name_is_valid "$1" && ! folder_is_not_a_tool "$1"
 }
 
 # Keeps one line of a .conf file in the tool's variables, unless a source that
@@ -126,36 +141,33 @@ keep_manifest_line() {
     command:*) printf -v "${TOOL_VARIABLE_PREFIX}_COMMAND_$key" '=%s' "$value" ;;
     link:*)
       lines_variable="${TOOL_VARIABLE_PREFIX}_LINKS"
-      printf -v "$lines_variable" '%s%s\n' "${!lines_variable:-}" "$key$FIELD_SEPARATOR${platform:-all}$FIELD_SEPARATOR$value"
+      printf -v "$lines_variable" '%s%s\n' "${!lines_variable:-}" "$key$CONF_SEPARATOR${platform:-all}$CONF_SEPARATOR$value"
       ;;
     clone:*)
       lines_variable="${TOOL_VARIABLE_PREFIX}_CLONES"
-      printf -v "$lines_variable" '%s%s\n' "${!lines_variable:-}" "$key$FIELD_SEPARATOR$value"
+      printf -v "$lines_variable" '%s%s\n' "${!lines_variable:-}" "$key$CONF_SEPARATOR$value"
       ;;
   esac
 }
 
 # Adds a tool that the user has, because of its folder or its section in
-# dotyard.conf. A name that isn't valid is skipped, and dotyard doctor reports
+# dotyard.conf. A name that can't be a tool is skipped, and dotyard doctor reports
 # the ones in dotyard.conf.
 #   $1: the tool
 add_tool_of_user() {
-  if tool_name_is_valid "$1"; then
+  if name_can_be_a_tool "$1"; then
     set_tool_variable_prefix "$1"
     printf -v "${TOOL_VARIABLE_PREFIX}_IS_SET_UP" '1'
     MANIFEST_TOOL_NAMES+="$1"$'\n'
   fi
 }
 
-# Reads the tools in the user's dotyard.conf: the names in [[required]] and
-# [[tools]], and the sections for one tool. Does nothing without that file.
-# Exit code: 1 when the file has a mistake in it. Nothing is kept then.
+# Keeps the tools in the user's dotyard.conf: the names in [[required]] and
+# [[tools]], and the sections for one tool. Lines with a mistake aren't there: the
+# commands that change something stop at those, see stop_at_config_mistakes.
 load_tools_from_dotyard_conf() {
-  local conf_lines line_number tool section platform key value
-  if [[ ! -f $DOTYARD_CONF_FILE ]]; then
-    return 0
-  fi
-  conf_lines="$(read_conf_file "$DOTYARD_CONF_FILE" settings 2>/dev/null)" || return 1
+  local line_number tool section platform key value
+  load_machine_config
   while IFS="$CONF_SEPARATOR" read -r line_number tool section platform key value; do
     if [[ -n $tool ]]; then
       add_tool_of_user "$tool"
@@ -163,32 +175,26 @@ load_tools_from_dotyard_conf() {
     elif is_name_list "$section" && [[ -n $key ]]; then
       add_tool_of_user "$key"
     fi
-  done <<<"$conf_lines"
-}
-
-# Says whether a folder in config/ isn't a tool.
-#   $1: its name
-folder_is_not_a_tool() {
-  list_has_word "$FOLDERS_THAT_ARE_NOT_TOOLS" "$1"
+  done <<<"$MACHINE_CONFIG_LINES"
 }
 
 # Finds the tools in the config/ folder of the dotfiles repo. Hidden files, such
 # as .gitkeep, aren't tools.
 load_tools_from_repo() {
-  local config_path tool
+  local config_path
   if [[ -z $DOTYARD_TOOLS ]]; then
     return 0
   fi
   for config_path in "$DOTYARD_TOOLS"/*; do
-    tool="${config_path##*/}"
     # An empty folder leaves the pattern itself, which doesn't exist.
-    if [[ -e $config_path ]] && ! folder_is_not_a_tool "$tool"; then
-      add_tool_of_user "$tool"
+    if [[ -e $config_path ]]; then
+      add_tool_of_user "${config_path##*/}"
     fi
   done
 }
 
-# Finds the hooks and keeps which tools have one. A tool can be only a hook.
+# Finds the hooks and keeps which tools have one. A tool can be only a hook. A hook
+# with a name that can't be a tool is skipped.
 load_hook_names() {
   local hook_path tool high_priority_hooks
   if [[ -z $HOOKS_DIR || ! -d $HOOKS_DIR ]]; then
@@ -202,6 +208,9 @@ load_hook_names() {
     # Only the file name, without .sh.
     tool="${hook_path##*/}"
     tool="${tool%.sh}"
+    if ! name_can_be_a_tool "$tool"; then
+      continue
+    fi
     set_tool_variable_prefix "$tool"
     printf -v "${TOOL_VARIABLE_PREFIX}_HAS_HOOK" '1'
     if is_line_in_list "$hook_path" "$high_priority_hooks"; then
@@ -211,17 +220,35 @@ load_hook_names() {
   done
 }
 
+# Finds every tool, and what the user's own files say about them. This is all that
+# dotyard list tools needs. It is quick, because it leaves out the shipped
+# manifests: Tab runs it to complete a name.
+load_tool_names() {
+  load_tools_from_dotyard_conf
+  load_tools_from_repo
+  load_hook_names
+  if [[ -n $MANIFEST_TOOL_NAMES ]]; then
+    # A tool can be in more than one place. LC_ALL=C: the same order everywhere.
+    MANIFEST_TOOL_NAMES="$(printf '%s' "$MANIFEST_TOOL_NAMES" | LC_ALL=C sort -u)"$'\n'
+  fi
+}
+
 # Reads the manifest that ships with dotyard for one tool, when there is one.
 #   $1: the tool
+# Exit code: 1 when it has a mistake in it. Those are added to
+# SHIPPED_MANIFEST_MISTAKES, and nothing of the manifest is kept.
 load_shipped_manifest() {
   local tool="$1" manifest_path="$SHIPPED_MANIFESTS_FOLDER/$1.conf"
-  local conf_lines line_number no_tool section platform key value
+  local conf_lines mistakes line_number no_tool section platform key value
   if [[ ! -f $manifest_path ]]; then
     return 0
   fi
-  # scripts/check-manifests finds mistakes before a release. A line that this
-  # dotyard doesn't know is skipped.
-  conf_lines="$(read_conf_file "$manifest_path" manifest 2>/dev/null)" || true
+  if ! conf_lines="$(read_conf_file "$manifest_path" manifest 2>/dev/null)"; then
+    # Once more, for only the mistakes: those are on standard error.
+    mistakes="$(read_conf_file "$manifest_path" manifest 2>&1 >/dev/null)" || true
+    SHIPPED_MANIFEST_MISTAKES+="${mistakes//"$SHIPPED_MANIFESTS_FOLDER"/manifests}"$'\n'
+    return 1
+  fi
   while IFS="$CONF_SEPARATOR" read -r line_number no_tool section platform key value; do
     if [[ -n $section ]]; then
       keep_manifest_line shipped "$tool" "$section" "$platform" "$key" "$value"
@@ -229,38 +256,45 @@ load_shipped_manifest() {
   done <<<"$conf_lines"
 }
 
-# The folder with the manifests that ship with dotyard. Set by load_manifest.
-SHIPPED_MANIFESTS_FOLDER=""
-
 # Reads everything about the tools, if that wasn't done yet. MANIFEST_LOADED
-# stays false when the shipped manifests aren't there or dotyard.conf has a
-# mistake in it. Going on without them would link configs to the wrong place.
+# stays false when the shipped manifests aren't there or have a mistake in them.
+# Going on without them would link configs to the wrong place.
 load_manifest() {
   local shipped_files_folder tool
   if [[ $MANIFEST_LOADED == true ]]; then
     return 0
   fi
-  # require_manifest shows the error message, for the commands that need this.
+  # require_manifest shows the error messages, for the commands that need this.
   shipped_files_folder="$(print_shipped_files_folder 2>/dev/null)" || return 0
   SHIPPED_MANIFESTS_FOLDER="$shipped_files_folder/manifests"
-  load_tools_from_dotyard_conf || return 0
-  load_tools_from_repo
-  load_hook_names
-  if [[ -n $MANIFEST_TOOL_NAMES ]]; then
-    # A tool can be in more than one place. LC_ALL=C: the same order everywhere.
-    MANIFEST_TOOL_NAMES="$(printf '%s' "$MANIFEST_TOOL_NAMES" | LC_ALL=C sort -u)"$'\n'
-  fi
+  SHIPPED_MANIFEST_MISTAKES=""
+  load_tool_names
   while IFS= read -r tool; do
     if [[ -n $tool ]]; then
-      load_shipped_manifest "$tool"
+      # Go on after a mistake, to find them all.
+      load_shipped_manifest "$tool" || true
     fi
   done <<<"$MANIFEST_TOOL_NAMES"
+  if [[ -n $SHIPPED_MANIFEST_MISTAKES ]]; then
+    return 0
+  fi
   load_remembered_packages
   MANIFEST_LOADED=true
 }
 
+# Shows every mistake in the shipped manifests as an error. Nothing without one.
+show_shipped_manifest_mistakes() {
+  local mistake
+  while IFS= read -r mistake; do
+    if [[ -n $mistake ]]; then
+      log error "$mistake"
+    fi
+  done <<<"$SHIPPED_MANIFEST_MISTAKES"
+}
+
 # Forgets everything about the tools and reads it again. For when the files may
-# have changed: after a pull in update, and after add has written something.
+# have changed: after a pull in update, and after add has written something. Not
+# for a dry run, which only remembers its changes.
 reload_manifest() {
   local variable_name
   # compgen -v prints the names of all variables that start with this.
@@ -270,5 +304,7 @@ reload_manifest() {
   MANIFEST_LOADED=false
   MANIFEST_TOOL_NAMES=""
   TOOL_VARIABLE_PREFIX_FOR=""
+  # When the user has made a mistake in it by now, what was read before counts.
+  read_machine_config_again || true
   load_manifest
 }

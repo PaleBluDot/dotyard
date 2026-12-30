@@ -131,6 +131,10 @@ clear_away_folder() {
     log warn "$tool: $shown_destination is a real folder; left it alone (--force replaces it, with no backup)"
     return 1
   fi
+  if is_home_or_config_folder "$destination_path"; then
+    log error "$tool: $shown_destination is your home folder or ~/.config itself; never deleted"
+    return 1
+  fi
   log warn "$tool: --force: deleting the real folder $shown_destination, no backup"
   run_cmd rm -rf "$destination_path"
 }
