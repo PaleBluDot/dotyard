@@ -33,7 +33,7 @@ exists in their own images, or for a GitHub-hosted runner.
 | `tests/real-packages/` | One machine from new to wiped, with the real ones |
 | `tests/fake-machine.bash` | Makes the fake home, runs dotyard on it, and has the `assert_` checks |
 | `tests/fake-release.bash` | Makes pretend releases of dotyard, to install and update from |
-| `tests/fake-commands/` | The pretend package manager, sudo, curl and gh |
+| `tests/fake-commands/` | The pretend package manager, sudo, curl, gh, logger and 1Password's op |
 | `tests/fixtures/dotfiles/` | A dotfiles repo with three tools: git, starship and fd |
 | `tests/Dockerfile` | The images |
 | `tests/install-test-tools` | Downloads bats and yq in fixed versions, and checks them |

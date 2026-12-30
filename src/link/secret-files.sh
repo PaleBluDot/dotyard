@@ -10,13 +10,22 @@ readonly GENERATED_FILE_LINE="# GENERATED FILE: do not edit. Changes here are ov
 # How many lines dotyard puts above the content. See write_filled_file.
 readonly GENERATED_HEADER_LINES=5
 
+# Says whether a file is one that dotyard filled in, and not the user's own.
+#   $1: the full path of the file
+file_is_filled_in_by_dotyard() {
+  local file_path="$1" first_line=""
+  [[ -f $file_path && ! -L $file_path && -r $file_path ]] || return 1
+  # read fails on a last line without a newline, but still reads it.
+  IFS= read -r first_line <"$file_path" || true
+  [[ $first_line == "$GENERATED_FILE_LINE" ]]
+}
+
 # Says whether a file was filled in from this version of its source.
 #   $1: the full path of the filled-in file
 #   $2: the SHA-256 of the source
 filled_file_has_source() {
   local filled_file="$1" source_checksum="$2"
-  [[ -f $filled_file && ! -L $filled_file ]] || return 1
-  [[ $(head -n 1 "$filled_file") == "$GENERATED_FILE_LINE" ]] || return 1
+  file_is_filled_in_by_dotyard "$filled_file" || return 1
   head -n "$GENERATED_HEADER_LINES" "$filled_file" | grep -qxF "# Source-SHA256: $source_checksum"
 }
 
@@ -37,6 +46,24 @@ check_secret_file_can_be_written() {
   if [[ -d $destination_path && ! -L $destination_path ]]; then
     log warn "$tool: $shown_destination is a real folder; left it alone"
     return 1
+  fi
+}
+
+# Backs up a real file of the user that is in the way, or removes the user's own
+# link, after asking, as link does for every other config. A file that dotyard
+# filled in, or an old link to the source in the repo, is replaced without asking.
+#   $1: the tool
+#   $2: the full path of the source
+#   $3: the destination, a path in the home folder
+# Exit code: 1 when the user's file or link was left alone.
+clear_the_way_for_secret_file() {
+  local tool="$1" source_path="$2" destination_path="$HOME/$3"
+  if [[ -L $destination_path ]]; then
+    if ! link_points_to "$destination_path" "$source_path"; then
+      clear_away_other_link "$tool" "$3" || return 1
+    fi
+  elif [[ -f $destination_path ]] && ! file_is_filled_in_by_dotyard "$destination_path"; then
+    clear_away_file "$tool" "$3" || return 1
   fi
 }
 
@@ -82,12 +109,13 @@ create_file_with_secrets() {
   fi
   source_checksum="$(calculate_sha256 <"$source_path")"
   if [[ $FORCE != true ]] && filled_file_has_source "$destination_path" "$source_checksum"; then
-    log success "$tool: already up to date: $shown_destination (source unchanged; --force fills it in from 1Password again)"
+    log unchanged "$tool: already up to date: $shown_destination (source unchanged; --force fills it in from 1Password again)"
     return 0
   fi
   check_secret_file_can_be_written "$tool" "$3" || return 1
   SOMETHING_CHANGED=true
   if [[ $DRY_RUN == true ]]; then
+    clear_the_way_for_secret_file "$tool" "$source_path" "$3" || return 1
     log info "dry run, would fill $shown_destination from $shown_source with op inject (owner-only)"
     return 0
   fi
@@ -101,18 +129,28 @@ create_file_with_secrets() {
   # Keeps only the errors: stderr goes to the variable, stdout nowhere.
   if ! error_text="$(op inject -f -i "$source_path" -o "$content_file" 2>&1 >/dev/null)"; then
     rm -f "$content_file"
-    log error "$tool: op inject failed for $shown_destination (is 1Password unlocked?): $error_text"
+    log error "$tool: op inject failed for $shown_destination (is 1Password unlocked?)"
+    # Not in the message above: that also goes to the system's journal, and op's
+    # own words can have the names of vaults and items.
+    printf '%s\n' "$error_text" >&2
+    write_to_log_file "DEBUG" "  > $error_text"
     return 1
   fi
   chmod 600 "$content_file"
 
-  # --force, but the values in 1Password are still the same.
+  # --force, but the values in 1Password are still the same. Compared as text,
+  # because small systems don't have cmp.
   if filled_file_has_source "$destination_path" "$source_checksum" &&
-    tail -n "+$((GENERATED_HEADER_LINES + 1))" "$destination_path" | cmp -s - "$content_file"; then
+    [[ $(tail -n "+$((GENERATED_HEADER_LINES + 1))" "$destination_path") == "$(<"$content_file")" ]]; then
     rm -f "$content_file"
     SOMETHING_CHANGED=false
-    log success "$tool: already up to date: $shown_destination (filled in from 1Password)"
+    log unchanged "$tool: already up to date: $shown_destination (filled in from 1Password)"
     return 0
+  fi
+  # Only now, so that the user's file stays when op can't fill in the new one.
+  if ! clear_the_way_for_secret_file "$tool" "$source_path" "$3"; then
+    rm -f "$content_file"
+    return 1
   fi
   if [[ -L $destination_path ]]; then
     log info "$tool: replacing the symlink $shown_destination with the filled-in file"

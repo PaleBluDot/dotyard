@@ -1,6 +1,7 @@
 # The status command: shows what is installed and linked.
 #
-# A table of all tools, or the details of one.
+# A table of all tools, or the details of one. It only reads: config.yml stays as
+# it is, also when it doesn't match the tools that are installed.
 
 # Runs a check and prints true or false.
 #   $@: the function to run, and its arguments

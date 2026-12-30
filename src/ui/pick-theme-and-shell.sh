@@ -4,7 +4,7 @@
 # one.
 # Exit code: 1 when the user cancelled.
 pick_theme() {
-  local theme theme_now="" now_text
+  local theme theme_now="" now_text no_theme_row="no theme"
   local -a themes=()
   PICKED_THEME=""
   while IFS= read -r theme; do
@@ -19,13 +19,18 @@ pick_theme() {
   now_text="${theme_now:+ (now: $theme_now)}"
   print_always ""
   if can_use_gum; then
+    # gum always picks a row, so without a current theme there has to be one for
+    # no theme.
+    if [[ -z $theme_now ]]; then
+      themes=("$no_theme_row" "${themes[@]}")
+    fi
     PICKED_THEME="$(pick_one_with_gum "Theme$now_text (keys below)" "$theme_now" "${themes[@]}")" || return 1
   else
     pick_one_by_number "Theme$now_text:" "Theme number, Enter = keep ${theme_now:-as it is}: " "" "${themes[@]}"
     PICKED_THEME="$PICKED_ITEM"
   fi
-  # Nothing to do for the theme that is there already.
-  if [[ $PICKED_THEME == "$theme_now" ]]; then
+  # Nothing to do for no theme, or for the theme that is there already.
+  if [[ $PICKED_THEME == "$no_theme_row" || $PICKED_THEME == "$theme_now" ]]; then
     PICKED_THEME=""
   fi
 }

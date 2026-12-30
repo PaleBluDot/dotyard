@@ -98,7 +98,8 @@ prepare_command() {
     *) load_pacman_packages ;;
   esac
   case "$command_name" in
-    help | list | update | doctor | add | remove) ;;
+    # status only reads: it shows config.yml as it is.
+    help | list | status | update | doctor | add | remove) ;;
     *) match_config_to_installed_tools ;;
   esac
   warn_unused_flags "$command_name"
@@ -110,8 +111,10 @@ main() {
   restart_without_sudo "$@"
   add_command_folder_to_path
   show_version_if_asked "$@"
+  find_journal
   create_log_file
   write_to_log_file "DEBUG" "──── run start: dotyard, args: $*"
+  write_to_journal info "run started: dotyard $*"
 
   read_command_line "$@"
   # From here on, $1 is the command and the rest are its tools. The + form is

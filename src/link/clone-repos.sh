@@ -19,7 +19,7 @@ clone_repo() {
     return 1
   fi
   if [[ -d $clone_path/.git ]]; then
-    log success "$tool: already cloned: $shown_clone"
+    log unchanged "$tool: already cloned: $shown_clone"
     return 0
   fi
   if [[ -e $clone_path && -n $(ls -A "$clone_path" 2>/dev/null) ]]; then

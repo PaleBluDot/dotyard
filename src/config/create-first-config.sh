@@ -15,7 +15,7 @@ OLD_CONFIG_ORIGIN=""
 # Set by sort_old_config_records.
 IMPORTED_REQUIRED_TOOLS=""   # one per line
 IMPORTED_OTHER_TOOLS=""      # one per line
-IMPORTED_SETTINGS=""         # lines for settings:, such as "  theme: starburst"
+IMPORTED_SETTINGS=""         # lines for settings:, such as "  theme: my-theme"
 
 # Prints the records of the old dotfiles script's config.yml. Nothing when the
 # file can't be read.
@@ -150,7 +150,7 @@ create_first_config() {
     write_config_tool_lists "$IMPORTED_REQUIRED_TOOLS" "$IMPORTED_OTHER_TOOLS" || return 0
     log success "wrote $shown_config_file from $OLD_CONFIG_ORIGIN ($(describe_imported_tools))"
   else
-    log info "new machine: wrote $shown_config_file (the tools installed here go in it); pick more with: dotyard (or dotyard link <tool>)"
+    log success "new machine: wrote $shown_config_file (the tools installed here go in it); pick more with: dotyard (or dotyard link <tool>)"
   fi
   use_imported_config
 }

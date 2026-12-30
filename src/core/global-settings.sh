@@ -56,5 +56,8 @@ LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotyard"
 # Empty until create_log_file has made it, or when that failed.
 LOG_FILE=""
 
+# true when this system has a journal to write to. Set by find_journal.
+JOURNAL_IS_AVAILABLE=false
+
 # The command that is running, such as link. Every log line has it.
 COMMAND_NAME="main"

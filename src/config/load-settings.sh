@@ -11,8 +11,9 @@
 # Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"
 
-# The theme for machines without Omarchy.
-THEME="starburst"
+# The theme for machines without Omarchy. Empty: no theme is applied until the
+# user picks one, on the setup screen or in config.yml.
+THEME=""
 
 # Prints the answer to a question about a YAML file. Uses mikefarah's yq.
 #   $1: the question, in yq's language
@@ -38,9 +39,9 @@ load_settings() {
   load_manifest
   # Asked once here, so that every $(...) after this has the answer already.
   has_graphical_interface || true
-  # help and list only read, so they don't make a config.yml.
+  # help, list and status only read, so they don't make a config.yml.
   case "$COMMAND_NAME" in
-    help | list) ;;
+    help | list | status) ;;
     *) create_first_config ;;
   esac
   load_machine_config

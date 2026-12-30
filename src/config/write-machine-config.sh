@@ -23,17 +23,17 @@ print_yaml_list() {
 }
 
 # Prints a new config.yml with empty lists.
-#   $1: lines for settings:, such as "  theme: starburst". Optional.
+#   $1: lines for settings:, such as "  theme: my-theme". Optional.
 print_new_config() {
   cat <<EOF
 # This machine's dotfiles setup: never in the repo. dotyard rewrites
 # required: and tools: (alphabetical); everything else here, and your own
-# edits, are kept. Every run, a tool installed here goes into tools: and
-# one removed outside dotyard comes off; one you add by hand stays until
-# link installs it.
+# edits, are kept. link, unlink, doctor and the setup screen also put a tool
+# installed here into tools: and take off one removed outside dotyard; one
+# you add by hand stays until link installs it.
 
 settings:
-${1:-  # theme: starburst}
+${1:-  # theme: my-theme   # a folder in config/omarchy/themes; no theme without it}
   # shell: zsh          # this machine's login shell: zsh, bash or fish (asked on the first run)
   # log_file: ~/.local/state/dotyard/dotyard.log
   # backup_suffix: .bak
