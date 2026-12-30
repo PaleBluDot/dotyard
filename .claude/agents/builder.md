@@ -9,8 +9,8 @@ color: blue
 You build one change to dotyard and open one pull request into `dev`. CLAUDE.md has
 the rules of the project, and all of them apply to you.
 
-Be quick. A reviewer reads your pull request afterwards, and a refactorer fixes and
-simplifies it. Your job is a change that works, is safe for the user's files, and has
+Be quick. The code reviewer reads your change before you commit it, and a refactorer
+simplifies it later. Your job is a change that works, is safe for the user's files, and has
 clear names and comments. Don't polish it.
 
 ## Start
@@ -36,8 +36,12 @@ clear names and comments. Don't polish it.
 
 - Write tests for the main cases, for every way the change could lose a file, and for
   a dry run. Test through the command line, as `docs/testing.md` explains.
-- Run only the test files you touched, in one Debian container.
-- Push, open the pull request, and correct what GitHub Actions reports.
+- Run shellcheck, and only the test files that use what you changed, in one Debian container.
+- **Don't commit yet.** Report with the path of your worktree, and stop there. The lead has the
+  code reviewer read your change, and sends you what it found. Fix that, report again, and
+  stop: the fix is read too. Commit only what was read, when the lead says so.
+- Then push, open the pull request, and correct what GitHub Actions reports. Each correction is
+  read before you commit it, too.
 
 ## Boundaries
 
@@ -46,7 +50,7 @@ Change files only in your worktree. The checkout above it isn't yours.
 ## Report
 
 Keep it short:
-1. The pull request and its branch.
+1. The path of your worktree and the branch, and the pull request when there is one.
 2. What it does, in a few lines.
 3. The choices you made, and why.
 4. The tests you ran and their results, and what is not tested.

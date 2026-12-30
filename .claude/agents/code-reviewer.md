@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Finds what is broken in dotyard's code. Covers lost files, bugs, tests, other systems, plain code and speed, in that order. Reports only. Called by the reviewer for every change with code.
+description: Finds what is broken in dotyard's code. Covers lost files, bugs, tests, other systems, plain code and speed, in that order. Reports only. Called by the lead before every commit, also for a fix or only text, and by the reviewer for every pull request with code.
 tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
 skills:
   - review-rules
