@@ -1,28 +1,50 @@
 # Asks the package manager which version of a package is installed or available.
 #
-# With pacman, all installed packages are listed once and remembered, because
-# asking about each one is slow.
+# With pacman, apt and dnf, all installed packages are listed once and remembered,
+# because asking about each one is slow.
 
-# true while PACMAN_PACKAGE_VERSIONS holds the installed packages.
-PACMAN_PACKAGES_LOADED=false
+# true while INSTALLED_PACKAGE_VERSIONS holds the installed packages.
+INSTALLED_PACKAGES_LOADED=false
 
-# Lists every installed pacman package once, into PACMAN_PACKAGE_VERSIONS. Does
-# nothing with another package manager. Call it directly, not inside $(...),
-# which would lose the list.
-load_pacman_packages() {
-  local package_list package version
-  PACMAN_PACKAGES_LOADED=false
-  # The list with names below needs Bash 4. Every system with pacman has it.
-  if [[ $PKG_MANAGER != pacman ]] || ((BASH_VERSINFO[0] < 4)) || ! command -v pacman >/dev/null 2>&1; then
+# Lists every installed package of the system's package manager once, into
+# INSTALLED_PACKAGE_VERSIONS. Does nothing when that is another one than pacman, apt
+# or dnf. Call it directly, not inside $(...), which would lose the list.
+load_installed_packages() {
+  local package_list package version package_status
+  INSTALLED_PACKAGES_LOADED=false
+  # The list with names below needs Bash 4. Every system with one of these has it.
+  if ((BASH_VERSINFO[0] < 4)); then
     return 0
   fi
-  package_list="$(pacman -Q 2>/dev/null)" || return 0
-  unset PACMAN_PACKAGE_VERSIONS
-  declare -gA PACMAN_PACKAGE_VERSIONS=()
-  while read -r package version; do
-    PACMAN_PACKAGE_VERSIONS[$package]="$version"
+  case "$PKG_MANAGER" in
+    pacman) package_list="$(pacman -Q 2>/dev/null)" || return 0 ;;
+    apt) package_list="$(dpkg-query -W -f='${Package} ${Version} ${Status}\n' 2>/dev/null)" || return 0 ;;
+    dnf) package_list="$(rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' 2>/dev/null)" || return 0 ;;
+    *) return 0 ;;
+  esac
+  unset INSTALLED_PACKAGE_VERSIONS
+  declare -gA INSTALLED_PACKAGE_VERSIONS=()
+  while read -r package version package_status; do
+    # Only apt gives a status. It also lists packages that were removed.
+    case "$package_status" in
+      "" | "install ok installed" | "hold ok installed") ;;
+      *) continue ;;
+    esac
+    if [[ -n $package ]]; then
+      INSTALLED_PACKAGE_VERSIONS[$package]="$version"
+    fi
   done <<<"$package_list"
-  PACMAN_PACKAGES_LOADED=true
+  INSTALLED_PACKAGES_LOADED=true
+}
+
+# Says whether the list of load_installed_packages is about a package manager.
+#   $1: the package manager
+installed_packages_are_loaded_for() {
+  if [[ $INSTALLED_PACKAGES_LOADED != true ]]; then
+    return 1
+  fi
+  # Packages from the AUR are in pacman's list too.
+  [[ $1 == "$PKG_MANAGER" ]] || { [[ $PKG_MANAGER == pacman ]] && list_has_word "yay paru" "$1"; }
 }
 
 # Prints the installed version of one package.
@@ -31,15 +53,14 @@ load_pacman_packages() {
 # Exit code: 1 when it isn't installed.
 print_one_package_version() {
   local manager="$1" package="$2" answer
+  if installed_packages_are_loaded_for "$manager" && [[ -n ${INSTALLED_PACKAGE_VERSIONS[$package]:-} ]]; then
+    echo "${INSTALLED_PACKAGE_VERSIONS[$package]}"
+    return 0
+  fi
+  # Not in the list: ask anyway. A hook can have installed it since, and pacman also
+  # finds a package by a name that it provides, such as bash for sh.
   case "$manager" in
-    # Packages from the AUR are in pacman's list too.
     pacman | yay | paru)
-      if [[ $PACMAN_PACKAGES_LOADED == true && -n ${PACMAN_PACKAGE_VERSIONS[$package]:-} ]]; then
-        echo "${PACMAN_PACKAGE_VERSIONS[$package]}"
-        return 0
-      fi
-      # Not in the list: ask anyway. pacman also finds a package by a name that
-      # it provides, such as bash for sh.
       answer="$(pacman -Q "$package" 2>/dev/null)" || return 1
       # "name version": keep what comes after the space.
       echo "${answer#* }"

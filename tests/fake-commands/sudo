@@ -4,7 +4,8 @@
 # command-log and runs the command as the same user, because the pretend
 # package manager needs no root. When the file sudo-is-forbidden exists it
 # refuses instead: a dry run must never get this far. It needs a password, which
-# only shows in "sudo -n", unless the file sudo-needs-no-password exists.
+# only shows in "sudo -n", unless the file sudo-needs-no-password exists. With the file
+# sudo-allows-only-apt, apt needs no password, and asking for one fails.
 
 set -euo pipefail
 
@@ -21,7 +22,18 @@ fi
 
 # "sudo -v" only asks for the password. There is nothing to run.
 if [[ ${1:-} == -v ]]; then
+  if [[ -f $FAKE_MACHINE/sudo-allows-only-apt ]]; then
+    exit 1
+  fi
+  touch "$FAKE_MACHINE/sudo-knows-password"
   exit 0
+fi
+
+# "sudo -n -l <command>" asks whether that command works without a password now.
+if [[ $* == "-n -l "* ]]; then
+  [[ -f $FAKE_MACHINE/sudo-needs-no-password || -f $FAKE_MACHINE/sudo-knows-password ||
+    ( -f $FAKE_MACHINE/sudo-allows-only-apt && $3 == apt ) ]]
+  exit
 fi
 
 # "sudo -n true" asks whether sudo works without a password.

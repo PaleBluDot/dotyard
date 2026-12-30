@@ -51,6 +51,7 @@ packages/remember-package-manager.sh
 packages/package-versions.sh
 packages/package-manager.sh
 packages/tool-package.sh
+packages/install-packages-together.sh
 packages/install-extra-packages.sh
 packages/install-fonts.sh
 packages/install-prerequisites.sh

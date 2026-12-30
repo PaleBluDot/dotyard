@@ -134,7 +134,8 @@ brew = -
   `~/.local/state/dotyard/package-managers`. `unlink` and `wipe` remove only those.
   A package that you installed yourself stays. So does one from before dotyard
   remembered them: remove it with the package manager. A package that another installed
-  package needs stays too, until nothing needs it.
+  package needs stays too, until nothing needs it. When dotyard is killed or the power
+  goes out during an install, it doesn't remember those packages, so they stay as well.
 - `npm` packages go in `~/.local`, so they don't need root. `mise` adds the tool to
   its global config.
 - `npm` and `cargo` packages can run their own code while they install, as you. Only

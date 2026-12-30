@@ -294,10 +294,11 @@ assert_nothing_changed() {
   use_pretend_gum "git fd starship" "keep" "keep"
   run dotyard_with_answer y
   assert_exit_code 130
-  assert_contains "$output" "stopped by Ctrl-C; set up in this run: fd, git; not finished: starship"
+  assert_contains "$output" "stopped by Ctrl-C; set up in this run: nothing; not finished: fd (installed, but not linked yet), the packages of starship"
   assert_same_text 1 "$(grep -c "stopped by Ctrl-C" <<<"$output")"
-  assert_contains "$output" "To go on, run dotyard setup and pick the rest again: starship"
-  assert_same_text "fd git" "$(tools_in_config tools)"
+  # Not git: it is in dotyard.conf already.
+  assert_contains "$output" "To go on, run dotyard setup and pick the rest again: fd, starship"
+  assert_same_text "git" "$(tools_in_config tools)"
 }
 
 @test "Ctrl-C during the work names only the choices that are forgotten" {

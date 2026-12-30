@@ -3,15 +3,42 @@
 # This decides whether there is anything to do and reports how it went.
 # package-manager.sh does the installing and removing.
 
-# The tool, the package manager and the package that install_packages is installing
-# now, with a space between. Empty when it isn't installing.
-PACKAGE_BEING_INSTALLED=""
+# The packages that dotyard is about to install for tools, so that it can remember them: a
+# line for each one, with the tool, the package manager and the package, and a space
+# between. Empty for a package that isn't remembered, such as an extra one.
+PACKAGES_TO_REMEMBER=""
+
+# The lines of PACKAGES_TO_REMEMBER whose package was still missing just before the install
+# command started. Set by set_packages_being_installed. Empty when no such command runs.
+# Only these count as installed by dotyard. They are nowhere else, so after a kill or a
+# power cut dotyard doesn't know about the packages, and unlink and wipe leave them.
+PACKAGES_BEING_INSTALLED=""
+
+# The packages that remove_tool_package kept because other packages need them, with commas
+# between.
+PACKAGES_KEPT_FOR_OTHERS=""
+
+# The tools that got a package from install-packages-together.sh in this run, with a
+# space before each. In a dry run: the ones that would.
+TOOLS_WITH_NEW_PACKAGES=""
 
 # Installs a tool's package when the tool isn't installed yet.
 #   $1: the tool
 # Exit code: 1 when it failed.
 install_tool_package() {
   local tool="$1" location absent_packages
+  if list_has_word "$TOOLS_WITH_NEW_PACKAGES" "$tool"; then
+    SOMETHING_CHANGED=true
+    if [[ $DRY_RUN == true ]]; then
+      return 0
+    fi
+    # When one of its packages is still missing, the steps below install that one.
+    if location="$(print_tool_location "$tool")"; then
+      set_tool_package "$tool"
+      report_tool_installed "$tool" "$TOOL_PACKAGE" "$location"
+      return 0
+    fi
+  fi
   if location="$(print_tool_location "$tool")"; then
     report_tool_already_installed "$tool" "$location"
     return 0
@@ -41,16 +68,21 @@ install_tool_package() {
 # Exit code: 1 when a name is wrong, after saying so.
 check_package_names() {
   local tool="$1"
-  LINE_MISTAKE=""
-  # find_package_mistake reads these three.
-  SECTION_NAME=package
-  LINE_KEY="$TOOL_PACKAGE_MANAGER"
-  LINE_VALUE="$TOOL_PACKAGE"
-  find_package_mistake
+  set_package_name_mistake
   if [[ -n $LINE_MISTAKE ]]; then
     log error "$tool: left out, because its name can't be used as a package: $LINE_MISTAKE"
     return 1
   fi
+}
+
+# Puts what is wrong with the names in TOOL_PACKAGE in LINE_MISTAKE. Empty when they
+# are right.
+set_package_name_mistake() {
+  LINE_MISTAKE=""
+  # find_package_mistake reads these two.
+  LINE_KEY="$TOOL_PACKAGE_MANAGER"
+  LINE_VALUE="$TOOL_PACKAGE"
+  find_package_mistake
 }
 
 # Prints which packages of a tool pacman can't install here, with commas between.
@@ -97,6 +129,14 @@ use_listed_aur_package() {
     log error "$tool: can't install it: $absent_packages isn't in the system's packages. If you know an AUR package that you trust, name it in $(shorten_home_path "$DOTYARD_CONFIG"), in a section [[$tool.package]] with the line: yay = <package>"
   fi
   return 1
+}
+
+# Says that dotyard has installed a tool, where, and which version.
+#   $1: the tool
+#   $2: its package, or several with spaces between
+#   $3: where it is, from print_tool_location
+report_tool_installed() {
+  log success "$1: installed $2: $3 ($(print_installed_version "$1"))"
 }
 
 # Says that a tool is installed, where, and which version.
@@ -178,7 +218,7 @@ install_missing_package() {
     log error "$tool: $package installed, but $(print_tool_command "$tool") still isn't on PATH"
     return 1
   fi
-  log success "$tool: installed $package: $location ($(print_installed_version "$tool"))"
+  report_tool_installed "$tool" "$package" "$location"
 }
 
 # Installs the packages of a tool that aren't there yet, and remembers those. One
@@ -197,26 +237,72 @@ install_packages() {
       log debug "package $package: already installed"
       continue
     fi
-    PACKAGE_BEING_INSTALLED="$tool $manager $package"
+    PACKAGES_TO_REMEMBER="$tool $manager $package"
     if ! run_package_manager install "$manager" "$package"; then
-      PACKAGE_BEING_INSTALLED=""
+      forget_packages_being_installed
       return 1
     fi
-    PACKAGE_BEING_INSTALLED=""
     # Right away: the next one can fail, and this one is there already.
     if [[ $DRY_RUN != true ]]; then
-      remember_package "$tool" "$manager" "$package"
+      remember_new_packages
     fi
+    forget_packages_being_installed
   done
 }
 
-# After Ctrl-C: remembers the package of a tool that was being installed, when it is
-# there now. apt, for one, first completes a package that it is setting up.
-remember_interrupted_package() {
+# Fills PACKAGES_BEING_INSTALLED, right before the install command starts. Looks again
+# which packages are missing: the user can have installed one during the question for the
+# password or while apt refreshed its lists, and that one is the user's own.
+set_packages_being_installed() {
   local tool manager package
-  read -r tool manager package <<<"$PACKAGE_BEING_INSTALLED"
-  if [[ -n $package ]] && package_manager_has_package "$manager" "$package"; then
-    remember_package "$tool" "$manager" "$package"
+  PACKAGES_BEING_INSTALLED=""
+  while read -r tool manager package; do
+    if [[ -n $package ]] && ! package_manager_has_package "$manager" "$package"; then
+      PACKAGES_BEING_INSTALLED+="$tool $manager $package"$'\n'
+    fi
+  done <<<"$PACKAGES_TO_REMEMBER"
+}
+
+# Empties both lists, when the install command is done and what it installed is remembered.
+forget_packages_being_installed() {
+  PACKAGES_TO_REMEMBER=""
+  PACKAGES_BEING_INSTALLED=""
+}
+
+# Remembers the packages in PACKAGES_BEING_INSTALLED that are there now. They were
+# missing just before the command, so dotyard installed them.
+# Adds their tools to TOOLS_WITH_NEW_PACKAGES.
+remember_new_packages() {
+  local tool manager package
+  while read -r tool manager package; do
+    if [[ -n $package ]] && package_manager_has_package "$manager" "$package"; then
+      remember_package "$tool" "$manager" "$package"
+      TOOLS_WITH_NEW_PACKAGES+=" $tool"
+    fi
+  done <<<"$PACKAGES_BEING_INSTALLED"
+}
+
+# When the run is stopped during an install: remembers what was installed in spite of it,
+# and names those tools in WORK_IN_PROGRESS. apt, for one, first completes the packages that
+# it is setting up. Changes nothing when no package is being installed.
+remember_interrupted_package() {
+  local tool rest installed_tools="" other_tools=""
+  remember_new_packages
+  # Bash remembers where commands are. Forget that, to find the new ones.
+  hash -r
+  while read -r tool rest; do
+    # A tool with several packages has several lines.
+    if [[ -z $tool ]] || list_has_word "${installed_tools//,/} ${other_tools//,/}" "$tool"; then
+      continue
+    fi
+    if tool_is_installed "$tool"; then
+      installed_tools+="${installed_tools:+, }$tool"
+    else
+      other_tools+="${other_tools:+, }$tool"
+    fi
+  done <<<"$PACKAGES_BEING_INSTALLED"
+  if [[ -n $installed_tools ]]; then
+    WORK_IN_PROGRESS="$installed_tools (installed, but not linked yet)${other_tools:+, the packages of $other_tools}"
   fi
 }
 
@@ -237,12 +323,15 @@ join_packages_to_remove() {
 
 # Removes the packages that dotyard installed for a tool, without asking, each with
 # the package manager that installed it. Any other package is the user's own, and
-# stays. So does one that is in [[packages]] too.
+# stays. So does one that is in [[packages]] too, and one that other packages need: the
+# package manager would remove those with it.
 #   $1: the tool
+# Sets: PACKAGES_KEPT_FOR_OTHERS.
 # Exit code: 1 when it failed.
 remove_tool_package() {
   local tool="$1" tool_command_name command_path remembered_line manager package a_package_was_removed=false
   local -a remembered_lines=()
+  PACKAGES_KEPT_FOR_OTHERS=""
   tool_command_name="$(print_tool_command "$tool")"
   # All lines first: a package manager in the loop could read the rest of them.
   while IFS= read -r remembered_line; do
@@ -263,6 +352,13 @@ remove_tool_package() {
       log info "$tool: kept the package $package, because it is in [[packages]] in dotyard.conf"
       # From now on it is only the user's own.
       forget_package "$tool" "$manager" "$package"
+    elif ! set_packages_that_need "$manager" "$package"; then
+      log error "$tool: can't find out what $manager would remove together with $package; left it alone"
+      return 1
+    elif [[ -n $PACKAGES_THAT_NEED_IT ]]; then
+      # It stays remembered: once nothing needs it, unlink and wipe can remove it.
+      log info "$tool: kept the package $package, because other packages need it: $PACKAGES_THAT_NEED_IT"
+      PACKAGES_KEPT_FOR_OTHERS+="${PACKAGES_KEPT_FOR_OTHERS:+, }$package"
     else
       remove_remembered_package "$tool" "$manager" "$package" || return 1
       a_package_was_removed=true
