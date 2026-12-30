@@ -26,7 +26,7 @@ print_dotfiles_version() {
   echo "${newest_tag:-unknown}"
 }
 
-# Prints the line with the version that help, status and doctor start with, and
+# Prints the line with the version that status and doctor start with, and
 # an empty line.
 print_version_title() {
   printf 'dotyard %s\n\n' "$(print_dotfiles_version)"

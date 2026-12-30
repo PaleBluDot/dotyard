@@ -19,9 +19,10 @@ read_command_line() {
       --verbose) VERBOSE=true ;;
       --no-color) NO_COLOR_FLAG=true ;;
       --required) REQUIRED_FLAG=true ;;
+      --help) HELP_FLAG=true ;;
       -[!-]*) read_short_flags "$argument" ;;
       -*)
-        log error "unknown flag: $argument (see: dotyard help)"
+        log error "unknown flag: $argument (see: dotyard --help)"
         exit 2
         ;;
       *) COMMAND_ARGUMENTS+=("$argument") ;;
@@ -40,36 +41,27 @@ read_short_flags() {
     case "$letter" in
       d) DRY_RUN=true ;;
       v) VERBOSE=true ;;
+      h) HELP_FLAG=true ;;
       *)
-        log error "unknown flag: -$letter in $short_flags (see: dotyard help)"
+        log error "unknown flag: -$letter in $short_flags (see: dotyard --help)"
         exit 2
         ;;
     esac
   done
 }
 
-# Warns about flags that do nothing for a command. The lists here have to match
-# the help texts.
+# Warns about flags that do nothing for a command, by the flags it has in
+# command-table.sh.
 #   $1: the command
 warn_unused_flags() {
   local command_name="$1"
-  case "$command_name" in
-    link | unlink | update | wipe | doctor | interactive | add | remove | backup | restore) ;;
-    *)
-      if [[ $DRY_RUN == true ]]; then
-        log warn "--dry-run has no effect on '$command_name'"
-      fi
-      ;;
-  esac
-  case "$command_name" in
-    link | unlink | update | interactive | add | remove) ;;
-    *)
-      if [[ $FORCE == true ]]; then
-        log warn "--force has no effect on '$command_name'"
-      fi
-      ;;
-  esac
-  if [[ $REQUIRED_FLAG == true && $command_name != link ]]; then
+  if [[ $DRY_RUN == true ]] && ! command_has_flag "$command_name" --dry-run; then
+    log warn "--dry-run has no effect on '$command_name'"
+  fi
+  if [[ $FORCE == true ]] && ! command_has_flag "$command_name" --force; then
+    log warn "--force has no effect on '$command_name'"
+  fi
+  if [[ $REQUIRED_FLAG == true ]] && ! command_has_flag "$command_name" --required; then
     log warn "--required has no effect on '$command_name' (only link)"
   fi
 }

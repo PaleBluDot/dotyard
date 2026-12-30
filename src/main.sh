@@ -29,13 +29,13 @@ add_command_folder_to_path() {
   esac
 }
 
-# Shows the version and stops the run when --version is on the command line.
+# Shows the version and stops the run when --version or -V is on the command line.
 # Nothing is read or written for it, not even the log.
 #   $@: the command line
 show_version_if_asked() {
   local argument
   for argument in "$@"; do
-    if [[ $argument == --version ]]; then
+    if [[ $argument == --version || $argument == -V ]]; then
       find_dotfiles_repo
       echo "dotyard $(print_dotfiles_version)"
       exit 0
@@ -47,8 +47,14 @@ show_version_if_asked() {
 # is written.
 #   $1: the command
 check_command_exists() {
+  if command_exists "$1"; then
+    return 0
+  fi
   case "$1" in
-    interactive | link | unlink | update | wipe | status | doctor | help | add | remove | list | backup | restore) ;;
+    help)
+      log error "there is no help command: use 'dotyard --help' or 'dotyard <command> --help'"
+      exit 2
+      ;;
     install | uninstall)
       log error "'$1' is gone: use 'dotyard link' (installs and links) or 'dotyard unlink' (removes and unlinks)"
       exit 2
@@ -58,9 +64,7 @@ check_command_exists() {
       exit 2
       ;;
     *)
-      log error "unknown command: $1"
-      print_version_title
-      cmd_help
+      log error "unknown command: $1 (see: dotyard --help)"
       exit 2
       ;;
   esac
@@ -71,18 +75,18 @@ check_command_exists() {
 #   $1: the command
 prepare_command() {
   local command_name="$1"
-  # These two don't use the list of tools. They must not make a settings file
-  # either: it would be newer than the one in the backup, so restore would skip
-  # that one.
+  # These don't use the list of tools. backup and restore must not make a
+  # settings file either: it would be newer than the one in the backup, so
+  # restore would skip that one.
   case "$command_name" in
-    backup | restore)
+    backup | restore | info | gen-completions)
       warn_unused_flags "$command_name"
       return 0
       ;;
   esac
   case "$command_name" in
     interactive | update) print_banner ;;
-    help | status | doctor) print_version_title ;;
+    status | doctor) print_version_title ;;
   esac
   # doctor first has to check that manifest.yml can be read. It does the next
   # steps itself.
@@ -90,11 +94,11 @@ prepare_command() {
     load_settings
   fi
   case "$command_name" in
-    help | list | update) ;;
+    list | update) ;;
     *) load_pacman_packages ;;
   esac
   case "$command_name" in
-    help | list | update | doctor | add | remove) ;;
+    list | update | doctor | add | remove) ;;
     *) match_config_to_installed_tools ;;
   esac
   warn_unused_flags "$command_name"
@@ -106,32 +110,40 @@ main() {
   restart_without_sudo "$@"
   add_command_folder_to_path
   show_version_if_asked "$@"
-  create_log_file
-  write_to_log_file "DEBUG" "──── run start: dotyard, args: $*"
-
   read_command_line "$@"
-  # From here on, $1 is the command and the rest are its tools. The + form is
-  # for Bash 3.2, where an empty list counts as a variable that isn't set.
+  local original_command_line="$*"
+  # From here on, $1 is the command and the rest are its arguments. The + form
+  # is for Bash 3.2, where an empty list counts as a variable that isn't set.
   set -- ${COMMAND_ARGUMENTS[@]+"${COMMAND_ARGUMENTS[@]}"}
-  log debug "flags: dry-run=$DRY_RUN force=$FORCE verbose=$VERBOSE"
-  log debug "log file: ${LOG_FILE:-<none>}"
-
+  # Help comes before anything else, so it writes nothing and runs nothing.
+  if [[ $HELP_FLAG == true ]]; then
+    show_help "${1:-}"
+    exit 0
+  fi
   COMMAND_NAME="${1:-interactive}"
   if [[ $# -gt 0 ]]; then
     shift
   fi
+
+  if ! command_only_prints "$COMMAND_NAME"; then
+    create_log_file
+  fi
+  write_to_log_file "DEBUG" "──── run start: dotyard, args: $original_command_line"
+  log debug "flags: dry-run=$DRY_RUN force=$FORCE verbose=$VERBOSE"
+  log debug "log file: ${LOG_FILE:-<none>}"
   log debug "command: $COMMAND_NAME, arguments: ${*:-<none>}"
 
   find_dotfiles_repo
   detect_platform
   check_command_exists "$COMMAND_NAME"
-  # From "curl ... | bash": install dotyard and stop.
-  if [[ $RUNNING_FROM_FILE != true ]]; then
+  # From "curl ... | bash": install dotyard and stop. Not when the user only
+  # asked for something to read, such as dotyard info.
+  if [[ $RUNNING_FROM_FILE != true ]] && ! command_only_prints "$COMMAND_NAME"; then
     install_dotyard
     exit 0
   fi
   prepare_command "$COMMAND_NAME"
-  # Every command has a function: cmd_link, cmd_status, ... check_command_exists
-  # has made sure that this is one of them.
-  "cmd_$COMMAND_NAME" "$@"
+  # Every command has a function: cmd_link, cmd_gen_completions, ...
+  # check_command_exists has made sure that this is one of them.
+  "cmd_${COMMAND_NAME//-/_}" "$@"
 }

@@ -38,11 +38,10 @@ load_settings() {
   load_manifest
   # Asked once here, so that every $(...) after this has the answer already.
   has_graphical_interface || true
-  # help and list only read, so they don't make a config.yml.
-  case "$COMMAND_NAME" in
-    help | list) ;;
-    *) create_first_config ;;
-  esac
+  # A command that only prints doesn't make a config.yml.
+  if ! command_only_prints "$COMMAND_NAME"; then
+    create_first_config
+  fi
   load_machine_config
 
   # A setting that isn't in config.yml keeps its default.
@@ -51,7 +50,10 @@ load_settings() {
   THEME="${value:-$THEME}"
   value="$(print_setting backup_suffix)"
   BACKUP_SUFFIX="${value:-$BACKUP_SUFFIX}"
-  use_log_file_setting
+  # That makes the log file, so not for a command that only prints either.
+  if ! command_only_prints "$COMMAND_NAME"; then
+    use_log_file_setting
+  fi
   log debug "settings: backup_suffix=$BACKUP_SUFFIX log_file=${LOG_FILE:-<none>}"
 }
 

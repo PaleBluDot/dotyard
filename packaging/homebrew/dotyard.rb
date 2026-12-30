@@ -25,6 +25,10 @@ class Dotyard < Formula
   def install
     bin.install "dotyard"
     pkgshare.install "manifests", "hooks"
+    man1.install "man/dotyard.1"
+    bash_completion.install "completions/dotyard.bash" => "dotyard"
+    zsh_completion.install "completions/_dotyard"
+    fish_completion.install "completions/dotyard.fish"
   end
 
   # "brew test dotyard" runs this. --version writes no files. It doesn't show

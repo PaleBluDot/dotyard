@@ -19,6 +19,10 @@ DOTYARD_VERSION="0.0.0-dev"
 readonly SUGGESTED_REPO_DIR="$HOME/Projects/github.com/PaleBluDot/dotfiles"
 readonly DEFAULT_REPO_URL="https://github.com/PaleBluDot/dotfiles.git"
 
+# DOTYARD_REPO as it was in the environment, for dotyard info. Later in the run
+# it is the folder that was found.
+REPO_FROM_ENVIRONMENT="${DOTYARD_REPO:-}"
+
 # dotyard's own repo, which the piped install clones.
 readonly SELF_REPO_URL="https://github.com/PaleBluDot/dotyard.git"
 
@@ -36,6 +40,7 @@ FORCE=false           # --force: no questions, no backups
 VERBOSE=false         # -v, --verbose: show every step
 NO_COLOR_FLAG=false   # --no-color: the banner without colour
 REQUIRED_FLAG=false   # --required: link adds the tools to required: in config.yml
+HELP_FLAG=false       # -h, --help: explain the command instead of running it
 
 # true on the interactive screens: info and success messages and the output of
 # commands then go to the log only.

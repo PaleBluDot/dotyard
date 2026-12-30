@@ -30,7 +30,8 @@ release, so for a real release use the archive from that release:
 gh release download vX.Y.Z --repo PaleBluDot/dotyard --pattern 'dotyard-X.Y.Z.tar.gz' --dir dist
 ```
 
-The archive must have `manifests/` and `hooks/`, or the script stops.
+The archive must have `manifests/`, `hooks/`, `completions/` and `man/`, or the
+script stops.
 
 ## Try one
 
@@ -76,8 +77,12 @@ the repo is private.
 | Homebrew | `bin/dotyard` in Homebrew's folder | `share/dotyard/` in Homebrew's folder |
 | Scoop | Scoop's folder for dotyard | The same folder |
 
-`completions/` and `man/` aren't packaged yet, because they don't exist yet.
-Add them to every recipe when they do.
+The man page and the completions go where each system looks for them. Scoop has
+no such place: they stay in dotyard's folder, and Git Bash users can add the
+line from `dotyard gen-completions --help` to `~/.bashrc`.
+
+`scripts/build-man-and-completions` writes them from the texts in `src/`, and
+`scripts/package` puts them in the archive.
 
 ## What dotyard needs
 
@@ -107,7 +112,7 @@ Add them to every recipe when they do.
 | **The repo is private,** so the download links give a 404 | Homebrew, AUR, Scoop |
 | No release with `manifests/` and `hooks/` yet | Everything |
 | No tap, AUR or bucket repo | Homebrew, AUR, Scoop |
-| No man page or Debian and RPM changelog | The official Debian and Fedora repos |
+| No Debian and RPM changelog | The official Debian and Fedora repos |
 
 Once Pavel has chosen a license, add it to the archive and to every recipe:
 

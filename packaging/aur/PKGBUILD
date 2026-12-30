@@ -35,4 +35,10 @@ package() {
 
   install -d "$pkgdir/usr/share/dotyard"
   cp -r manifests hooks "$pkgdir/usr/share/dotyard/"
+
+  # Each shell looks for completions in its own folder.
+  install -Dm644 man/dotyard.1 "$pkgdir/usr/share/man/man1/dotyard.1"
+  install -Dm644 completions/dotyard.bash "$pkgdir/usr/share/bash-completion/completions/dotyard"
+  install -Dm644 completions/_dotyard "$pkgdir/usr/share/zsh/site-functions/_dotyard"
+  install -Dm644 completions/dotyard.fish "$pkgdir/usr/share/fish/vendor_completions.d/dotyard.fish"
 }

@@ -1,7 +1,7 @@
-# The help text of every command, for dotyard help <command>.
+# The help text of every command, for dotyard <command> --help.
 #
-# One function for each command. The lists in warn_unused_flags, in
-# core/command-line.sh, have to match the flags here.
+# One function for each command: show_help_for_<name>, with _ for every - in the
+# name. The flags here have to match the ones in core/command-table.sh.
 
 # Shows the help for dotyard add.
 show_help_for_add() {
@@ -142,7 +142,7 @@ EOF
 # Shows the help for dotyard without a command.
 show_help_for_interactive() {
   cat <<'EOF'
-dotyard [-d] [-v] [--force]
+dotyard [-d] [-v] [--force] [--no-color]
 
 Interactive setup, four steps:
   1. every tool used on this platform, the ones in config.yml switched on.
@@ -165,6 +165,7 @@ switch (1 3 5, 2-4, a = all), Enter = continue.
   -d  show what would happen, change nothing
   -v  show every step (quiet otherwise; everything goes to the log)
   --force  no questions, no backups: replace whatever is in the way
+  --no-color  show the banner without colour
 EOF
 }
 
@@ -201,7 +202,7 @@ EOF
 # Shows the help for dotyard update.
 show_help_for_update() {
   cat <<'EOF'
-dotyard update [-d] [-v] [--force]
+dotyard update [-d] [-v] [--force] [--no-color]
 
 Brings this machine up to date with the latest changes in the dotfiles
 repo. When the update brings a new release, it ends with the
@@ -210,6 +211,7 @@ version change and what's new in it.
   -d       show what's coming in and change nothing
   -v       show every step, including each hook as it runs
   --force  run the hooks with --force
+  --no-color  show the banner without colour
 
 Examples:
   dotyard update
@@ -333,13 +335,38 @@ Examples:
 EOF
 }
 
-# Shows the help for dotyard help.
-show_help_for_help() {
+# Shows the help for dotyard info.
+show_help_for_info() {
   cat <<'EOF'
-dotyard help [command]
+dotyard info
 
-Show the overview, or help for one command:
-  link, unlink, interactive, update, wipe, status, doctor, list, backup,
-  restore, help
+Show what to know about dotyard on this machine:
+  - its version, how it was installed, and the version of your dotfiles repo
+  - the platform, and the package managers it found
+  - where the settings, the dotfiles repo, the manifest, the hooks, the log,
+    the state and the backups are
+  - the DOTYARD_* environment variables it reads, with their values. A user
+    name and password in a URL are hidden.
+
+Changes nothing and writes no log.
+EOF
+}
+
+# Shows the help for dotyard gen-completions.
+show_help_for_gen_completions() {
+  cat <<'EOF'
+dotyard gen-completions bash|zsh|fish
+
+Print a script that lets the Tab key complete dotyard's commands and flags, and
+the names of your tools. A dotyard package already comes with it.
+
+  bash   add this line to ~/.bashrc:
+           eval "$(dotyard gen-completions bash)"
+  zsh    add this line to ~/.zshrc, after the line with compinit:
+           source <(dotyard gen-completions zsh)
+  fish   run this once, and again after an update of dotyard:
+           dotyard gen-completions fish > ~/.config/fish/completions/dotyard.fish
+
+Changes nothing and writes no log.
 EOF
 }
