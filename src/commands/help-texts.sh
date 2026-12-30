@@ -246,6 +246,9 @@ Settings:
   log_file           the full path of the log
   backup_suffix      the ending of backups, normally .bak
   check_for_updates  true or false: say when there is a new dotyard
+  ssh_key_vault      dotyard ssh: the vault with your SSH keys, in your password
+                     manager
+  ssh_server_vault   dotyard ssh: the vault for how to reach your computers
 
 Tools aren't settings: change those with dotyard link and dotyard unlink.
 
@@ -254,6 +257,44 @@ Tools aren't settings: change those with dotyard link and dotyard unlink.
 Examples:
   dotyard config set shell zsh
   dotyard config get repo
+EOF
+}
+
+# Shows the help for dotyard ssh.
+show_help_for_ssh() {
+  cat <<'EOF'
+dotyard ssh [-d]
+dotyard ssh keys [-d]
+dotyard ssh register [--ip <address> | --tailscale] [--user <name>]
+                     [--port <number>] [-d]
+dotyard ssh allow [key...] [--change] [-d]
+
+Set up SSH, the way to sign in to another computer from a terminal. Without a word
+after it, it shows how things are and offers the steps that are missing.
+
+  keys      makes sure this computer has a key and that the ssh-agent has it: the
+            program that keeps your key ready. Uses the key in ~/.ssh, or asks to
+            make one
+  register  lets your other computers find this one with "ssh <name>". Shows the
+            lines for the SSH config in your dotfiles repo, and asks. You commit them
+            yourself
+  allow     chooses which keys may sign in to this computer. Or name them: a .pub
+            file, the line of a key in quotes, or the name of a key. Your own lines
+            in ~/.ssh/authorized_keys are never changed, and the old file is kept
+
+Your private key is never shown or copied, and no key is ever replaced or deleted.
+With a password manager in dotyard.conf, the keys come from there: see docs/ssh.md.
+
+  --ip         the address of this computer, when dotyard finds the wrong one
+  --tailscale  use the address that this computer has in Tailscale
+  --user       the user to sign in as, normally you
+  --port       the port, normally 22
+  --change     show the list again, also when there are no new keys
+  -d           show what would happen, change nothing
+
+Examples:
+  dotyard ssh
+  dotyard ssh allow ~/Downloads/laptop.pub
 EOF
 }
 

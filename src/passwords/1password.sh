@@ -78,6 +78,63 @@ list_ssh_keys_in_1password() {
   fi
 }
 
+# Prints a private SSH key in the form that ssh-add reads.
+#   $1: the vault
+#   $2: the name of the key
+# Exit code: 1 when it can't, with op's reason on stderr.
+print_ssh_private_key_from_1password() {
+  # With the line break at the end: ssh-add refuses a key without it.
+  run_op read "op://$1/$2/private key?ssh-format=openssh" </dev/null
+}
+
+# Prints where the ssh-agent of 1Password's app listens. Nothing when the app isn't there
+# or its agent is off.
+print_ssh_agent_of_1password() {
+  local agent_socket
+  # Linux, and then macOS. The number is 1Password's own, the same for everybody.
+  for agent_socket in "$HOME/.1password/agent.sock" \
+    "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"; do
+    if [[ -S $agent_socket ]]; then
+      printf '%s\n' "$agent_socket"
+      return 0
+    fi
+  done
+}
+
+# Prints the names of all items in a vault, one per line.
+#   $1: the vault
+# Exit code: 1 when they can't be read, with the reason on stderr.
+list_items_in_1password() {
+  local item_list line found_count=0
+  # The four spaces tell the item's own name from what is deeper inside it.
+  local title_pattern='^    "title": "(.*)",?$'
+  item_list="$(run_op item list --vault "$1" --format json </dev/null)" || return 1
+  while IFS= read -r line; do
+    if [[ $line =~ $title_pattern ]]; then
+      set_name_from_json "${BASH_REMATCH[1]}"
+      printf '%s\n' "$NAME_FROM_JSON"
+      found_count=$((found_count + 1))
+    fi
+  done <<<"$item_list"
+  # The same as in list_ssh_keys_in_1password: not understood isn't the same as empty.
+  if [[ $found_count -eq 0 && $item_list == *'"id"'* ]]; then
+    echo "couldn't understand the list of items from op" >&2
+    return 1
+  fi
+}
+
+# Makes a Server item with how to reach a computer. None of the values is a secret.
+#   $1: the vault
+#   $2: the name
+#   $3: the address
+#   $4: the user
+#   $5: the port
+# Exit code: 1 when it can't, with op's reason on stderr.
+make_server_in_1password() {
+  run_op item create --category Server --vault "$1" --title "$2" \
+    "hostname[text]=$3" "username=$4" "port[text]=$5" </dev/null >/dev/null
+}
+
 # Makes an Ed25519 key in a vault. 1Password makes it itself.
 #   $1: the vault
 #   $2: the name

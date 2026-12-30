@@ -217,7 +217,7 @@ git # mine
 [[link]]
 [[.link]]
 EOF
-  assert_mistakes settings '2: unknown key colour in [[settings]] (use one of: repo shell log_file backup_suffix check_for_updates password_manager keep_password_session)
+  assert_mistakes settings '2: unknown key colour in [[settings]] (use one of: repo shell log_file backup_suffix check_for_updates password_manager keep_password_session ssh_key_vault ssh_server_vault)
 3: "theme" must be a [[section]], a "key = value" or a # comment
 6: [[tools]] takes one tool name on each line, and nothing else
 7: [[tools]] takes one tool name on each line, and nothing else
@@ -483,6 +483,8 @@ backup_suffix = a/b
 log_file = dotyard.log
 password_manager = something
 keep_password_session = yes
+ssh_key_vault = a/b
+ssh_server_vault = -a
 EOF
   assert_mistakes settings '2: check_for_updates must be true or false
 3: unknown section [[hooks]] (use [[settings]], [[packages]], [[fonts]], [[repos]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
@@ -491,7 +493,9 @@ EOF
 9: backup_suffix can have only letters, numbers, ., _ and -, such as .bak
 10: log_file must be the full path of a file, such as ~/dotyard.log
 11: password_manager must be one of: none 1password
-12: keep_password_session must be true or false'
+12: keep_password_session must be true or false
+13: ssh_key_vault can have only letters, numbers, spaces, ., _ and -, and can'\''t start with a -; for a vault with another name, use its id
+14: ssh_server_vault can have only letters, numbers, spaces, ., _ and -, and can'\''t start with a -; for a vault with another name, use its id'
 }
 
 @test "conf file: wrong values in a manifest are mistakes" {

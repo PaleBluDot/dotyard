@@ -25,6 +25,7 @@ print_command_table() {
 Getting started|init|[address]|none|--dry-run --path|get your dotfiles repo, then start setup
 Getting started|setup||none|--dry-run --force --no-color|choose your tools and login shell (or just: dotyard)
 Getting started|config|<action>|get set print path|--dry-run|show or change your settings
+Getting started|ssh|[action]|keys register allow|--dry-run --ip --tailscale --user --port --change|set up SSH: a key, your other computers, who may sign in
 Tools|link|[tool...]|tools|--dry-run --force --required|install tools and link their configs
 Tools|unlink|[tool...]|tools|--dry-run --force|remove tools and their links
 Tools|add|<tool...>|config-folders|--dry-run --force|move a config from ~/.config into your dotfiles repo
@@ -53,6 +54,11 @@ print_flag_table() {
 |--no-color|show the banner without colour
 |--path|init: the folder for your dotfiles repo
 |--check|self-update: only say whether there is a newer version
+|--ip|ssh register: the address of this computer
+|--tailscale|ssh register: use its Tailscale address
+|--user|ssh register: the user to sign in as
+|--port|ssh register: the port, normally 22
+|--change|ssh allow: choose again which keys may sign in
 -v|--verbose|show every step
 -h|--help|explain dotyard, or the command on the same line
 -V|--version|print the version; self-update: the version to install
