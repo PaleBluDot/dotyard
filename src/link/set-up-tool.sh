@@ -26,30 +26,41 @@ set_up_tool() {
 # Checks that a tool may be removed: a required tool may not. With --force the
 # check always passes.
 #   $1: the tool
-#   $2: the command that removes it, for the message: unlink or remove
+#   $2: the command that removes it, for the message: unlink, remove or archive
 # Exit code: 1 when it may not, after saying why.
 check_tool_is_not_required() {
   if tool_is_required "$1" && [[ $FORCE != true ]]; then
-    log error "$1: required on this machine (dotyard.conf); kept it. dotyard $2 --force $1 removes it"
+    log error "$1: required on this machine (dotyard.conf); kept it. dotyard $2 --force $1 does it anyway"
     return 1
   fi
 }
 
+# Removes all links of a tool, also old ones to its whole folder. The package and
+# the clones stay.
+#   $1: the tool
+# Exit code: 1 when a link is still there.
+remove_all_links_of_tool() {
+  unlink_tool_configs "$1" && remove_old_folder_links "$1"
+}
+
 # Removes a tool's package, clones and links, and takes it off dotyard.conf. Stops
 # at the first step that fails, and dotyard.conf then stays as it was. What its
-# hook did is not undone.
+# hook did is not undone. An archived tool only has links left to remove.
 #   $1: the tool
 # Exit code: 1 when a step failed, or when the tool is required and --force
 # isn't given.
 take_down_tool() {
   local tool="$1"
   check_tool_is_not_required "$tool" unlink || return 1
-  remove_tool_package "$tool" || return 1
-  # The clones go before the links: an old link to a whole folder can be the
-  # way to a clone.
-  remove_tool_clones "$tool" || return 1
-  unlink_tool_configs "$tool" || return 1
-  remove_old_folder_links "$tool"
+  if tool_is_archived "$tool"; then
+    unlink_archived_tool_configs "$tool" || return 1
+  else
+    remove_tool_package "$tool" || return 1
+    # The clones go before the links: an old link to a whole folder can be the
+    # way to a clone.
+    remove_tool_clones "$tool" || return 1
+    remove_all_links_of_tool "$tool" || return 1
+  fi
   if [[ $KEEP_CONFIG != true ]]; then
     move_tool_to_config_list "$tool" none
   fi

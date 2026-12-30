@@ -203,6 +203,7 @@ load_tool_names() {
     # A tool can be in more than one place. LC_ALL=C: the same order everywhere.
     MANIFEST_TOOL_NAMES="$(printf '%s' "$MANIFEST_TOOL_NAMES" | LC_ALL=C sort -u)"$'\n'
   fi
+  leave_out_archived_tools
 }
 
 # Reads the manifest that ships with dotyard for one tool, when there is one.

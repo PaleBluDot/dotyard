@@ -151,5 +151,6 @@ cmd_status() {
     show_one_tool "$1"
   else
     show_all_tools
+    show_unmanaged_config_folders
   fi
 }

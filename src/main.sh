@@ -153,7 +153,7 @@ prepare_command() {
   esac
   case "$command_name" in
     # status only reads: it shows dotyard.conf as it is.
-    status | update | doctor | add | remove) ;;
+    status | update | doctor | add | remove | archive) ;;
     *) match_config_to_installed_tools ;;
   esac
   warn_unused_flags "$command_name"

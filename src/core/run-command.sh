@@ -44,6 +44,9 @@ print_interrupted_work() {
 #   $2: that command
 stop_interrupted_run() {
   local message
+  # Before anything is printed: that can fail too. Not in print_interrupted_work, which
+  # runs in a subshell.
+  undo_unfinished_replacement
   remember_interrupted_package
   message="$(print_interrupted_work)"
   # It is said here, so log_run_end doesn't have to.
@@ -91,7 +94,12 @@ run_cmd() {
       write_to_log_file "DEBUG" "  > $output_line"
     done
   } || exit_code=$?
-  trap - INT
+  if [[ $REPLACEMENT_IN_PROGRESS == true ]]; then
+    # Ctrl-C has to put the user's file back again. See link/create-symlink.sh.
+    undo_replacement_when_stopped
+  else
+    trap - INT
+  fi
   # 130 is a command that was ended by an interrupt that only the command got.
   if [[ $COMMAND_WAS_INTERRUPTED == true || $exit_code -eq 130 ]]; then
     stop_interrupted_run "$exit_code" "$*"

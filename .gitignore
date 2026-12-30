@@ -1,1 +1,8 @@
 dist/
+
+# Claude Code: CLAUDE.md, the agents and the skills are shared. These are only
+# for one person or one machine.
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+.claude/scheduled_tasks.lock

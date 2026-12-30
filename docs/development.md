@@ -30,8 +30,8 @@ Every file starts with a comment on what it is for. See
 
 `./dotyard` in the clone loads `src/` directly, so there is nothing to build.
 It does real work on your machine: it writes a config and a log, and `link`
-installs tools. Use a container or `--dry-run` to try things. `--dry-run`
-still writes the log.
+installs tools. Use a container to try things. Even `--dry-run` still writes
+the log.
 
 When a command fails, the error says where. From a clone that is the file and the
 line, such as `src/link/clone-repos.sh line 42`. In the combined file it is only

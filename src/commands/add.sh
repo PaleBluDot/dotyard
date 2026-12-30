@@ -75,6 +75,7 @@ add_one_tool() {
     return 0
   fi
 
+  check_folder_is_without_dotfiles_repo "$tool" "$config_path" || return 0
   check_backup_can_be_made "$tool" "$config_path" || return 0
 
   if [[ -e $repo_path || -L $repo_path ]]; then
