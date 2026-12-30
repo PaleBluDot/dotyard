@@ -148,6 +148,24 @@ create_different_blueprints() {
   assert_contains "$output" "next: ~/.config/aether/blueprints/night.json"
 }
 
+@test "aether hook stops when a changed blueprint can't be backed up" {
+  create_different_blueprints
+  # A cp that fails for backups only. It comes before the real one in PATH.
+  mkdir -p "$FAKE_HOME/.local/bin"
+  cat >"$FAKE_HOME/.local/bin/cp" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *.bak) echo "cp: no space left" >&2; exit 1 ;;
+esac
+exec /bin/cp "$@"
+EOF
+  chmod 755 "$FAKE_HOME/.local/bin/cp"
+  run --separate-stderr run_hook aether debian link
+  assert_exit_code 1
+  assert_contains "$stderr" "cp: no space left"
+  assert_file_text "$MACHINE_BLUEPRINT" '{"from": "machine"}'
+}
+
 @test "aether hook, dry run: a changed blueprint stays and gets no .bak" {
   create_different_blueprints
   run --separate-stderr run_hook aether debian link --dry-run
