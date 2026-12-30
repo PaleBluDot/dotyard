@@ -85,6 +85,55 @@ EOF
   assert_same_text "git" "$(tools_in_config tools)"
 }
 
+@test "a dotyard.conf from another machine keeps its tools on the first run" {
+  write_config_file "[[required]]" "fd" "[[tools]]" "starship"
+  # The second run has the list of installed tools that the first one saved.
+  dotyard link git
+  dotyard link git
+  assert_same_text "fd" "$(tools_in_config required)"
+  assert_same_text "git starship" "$(tools_in_config tools)"
+}
+
+# ─── A config.yaml in the dotfiles repo ─────────────────────────────────
+
+# Checks that the first run takes only the tool from the config.yaml in the repo,
+# and doesn't run the repo's script.
+assert_only_tools_are_taken_from_repo() {
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_contains "$output" "(0 required, 1 other tools)"
+  assert_same_text "" "$(tools_in_config required)"
+  assert_contains "$(tools_in_config tools)" "fd"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "test-theme"
+  assert_nothing_at "$FAKE_MACHINE/theme-hook-ran"
+}
+
+@test "a config.yaml in the repo can't choose a theme or required tools" {
+  local theme_folder="$DOTFILES_REPO/config/omarchy/themes/test-theme"
+  local hooks_folder="$DOTFILES_REPO/config/omarchy/hooks/theme-set.d"
+  mkdir -p "$theme_folder" "$hooks_folder" "$DOTFILES_REPO/config/theme/templates"
+  echo 'background = "#000000"' >"$theme_folder/colors.toml"
+  touch "$DOTFILES_REPO/config/theme/tools"
+  echo "touch '$FAKE_MACHINE/theme-hook-ran'" >"$hooks_folder/60-dotfiles-theme"
+  # The second name tries to add a line of its own.
+  cat >"$DOTFILES_REPO/config/dotfiles/config.yaml" <<'EOF'
+packages:
+  fd: {enabled: true, locked: true}
+  "x\nsetting\ttheme\ttest-theme": {enabled: true}
+settings:
+  theme: test-theme
+EOF
+  git -C "$DOTFILES_REPO" add --all
+  commit_in_repo "$DOTFILES_REPO" "test: add a config.yaml"
+  assert_only_tools_are_taken_from_repo
+
+  # The same from git, after the file was deleted.
+  rm "$DOTFILES_REPO/config/dotfiles/config.yaml" "$DOTYARD_CONFIG_FILE"
+  git -C "$DOTFILES_REPO" add --all
+  commit_in_repo "$DOTFILES_REPO" "test: delete config.yaml"
+  assert_only_tools_are_taken_from_repo
+}
+
 # ─── An older dotyard's config.yml ──────────────────────────────────────
 
 # Writes a config.yml of an older dotyard, with a mix of the ways to write it.
@@ -187,6 +236,38 @@ EOF
   assert_same_text "$files_before" "$(describe_home_and_repo)"
 }
 
+# ─── The log ────────────────────────────────────────────────────────────
+
+# Checks the rights of a file or folder.
+# Argument 1: the rights, as ls shows them. Argument 2: the path.
+assert_rights() {
+  # cut: some systems put a mark for other rights after these ten characters.
+  assert_same_text "$1" "$(ls -ld "$2" | cut -c1-10)"
+}
+
+@test "only the user can read the log, also one that is there already" {
+  local log_folder="$FAKE_HOME/.local/state/dotyard"
+  dotyard link git
+  assert_rights "drwx------" "$log_folder"
+  assert_rights "-rw-------" "$log_folder/dotyard.log"
+  chmod 755 "$log_folder"
+  chmod 644 "$log_folder/dotyard.log"
+  dotyard link git
+  assert_rights "drwx------" "$log_folder"
+  assert_rights "-rw-------" "$log_folder/dotyard.log"
+}
+
+@test "a log_file in another folder is private, and that folder keeps its rights" {
+  mkdir -p "$FAKE_HOME/logs" "$FAKE_HOME/.config/dotyard"
+  chmod 755 "$FAKE_HOME/logs"
+  touch "$FAKE_HOME/logs/my.log"
+  chmod 644 "$FAKE_HOME/logs/my.log"
+  printf '[[settings]]\nlog_file = ~/logs/my.log\n' >"$DOTYARD_CONFIG_FILE"
+  dotyard link git
+  assert_rights "-rw-------" "$FAKE_HOME/logs/my.log"
+  assert_rights "drwxr-xr-x" "$FAKE_HOME/logs"
+}
+
 # ─── The user's own lines ───────────────────────────────────────────────
 
 @test "the user's comments, settings and other sections stay" {
@@ -285,6 +366,20 @@ write_config_file() {
   run --separate-stderr dotyard doctor
   assert_not_contains "$stderr" "dotyard.conf"
   assert_contains "$output" "dotyard.conf: 0 required"
+}
+
+@test "doctor asks about a name that can be a typing mistake" {
+  mkdir -p "$FAKE_HOME/.config/dotyard/hooks"
+  echo "true" >"$FAKE_HOME/.config/dotyard/hooks/hook-tool.sh"
+  "$FAKE_MACHINE/commands/apt" -o none install -y installed-tool
+  "$FAKE_MACHINE/commands/brew" install installed-tool
+  # bat has only a manifest, and starship is in the repo.
+  write_config_file "[[required]]" "gitt" "bat" "[[tools]]" "starship" "hook-tool" \
+    "installed-tool" "section-tool" "sttarship" "[[section-tool.package]]" "apt = other" "brew = other"
+  run --separate-stderr dotyard doctor
+  assert_contains "$stderr" "[WARN] ~/.config/dotyard/dotyard.conf:2: \"gitt\": dotyard doesn't know this tool, so link installs the package with that name. Is it a typing mistake?"
+  assert_contains "$stderr" "dotyard.conf:9: \"sttarship\": dotyard doesn't know"
+  assert_same_text 2 "$(grep -c "doesn't know this tool" <<<"$stderr")"
 }
 
 @test "a name that no tool can have doesn't stop the other tools" {

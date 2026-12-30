@@ -259,6 +259,10 @@ brew = my-tap/tools/my-own-tool
 
 Every section can be left out.
 
+**A theme can run a script from your dotfiles repo:** when dotyard applies one, it
+also runs `config/omarchy/hooks/theme-set.d/60-dotfiles-theme` when the repo has that
+file. So only choose a theme in a repo that you trust.
+
 | Section | Lines |
 |---|---|
 | `[[settings]]` | `theme`: the theme on machines without Omarchy |
@@ -301,7 +305,8 @@ one. The tools and settings come from the first of these that is there:
 1. `~/.config/dotyard/config.yml`, from an older dotyard
 2. `~/.config/dotfiles/config.yml`, from the old dotfiles script. Its `log_file`
    is left out
-3. `config/dotfiles/config.yaml` in your dotfiles repo, or in its git history
+3. `config/dotfiles/config.yaml` in your dotfiles repo, or in its git history. Only
+   the names of the tools: its settings and required tools don't count
 
 That file is only read, and stays where it is. dotyard names the lines, settings
 and tools it couldn't use.

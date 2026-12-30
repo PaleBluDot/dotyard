@@ -73,6 +73,8 @@ cmd_doctor() {
   check_git
   check_yq
   check_manifest
+  # Before load_settings and the line after it, which can change dotyard.conf.
+  warn_about_unknown_tools_in_config
   load_settings
   match_config_to_installed_tools
   check_machine_config

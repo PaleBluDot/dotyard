@@ -134,6 +134,43 @@ report_wrong_tool_names_in_config() {
   done <<<"$MACHINE_CONFIG_LINES"
 }
 
+# Says whether dotyard.conf has a section for a tool, such as [[fd.package]].
+#   $1: the tool
+tool_has_section_in_config() {
+  local tool
+  while IFS="$CONF_SEPARATOR" read -r _ tool _; do
+    if [[ $tool == "$1" ]]; then
+      return 0
+    fi
+  done <<<"$MACHINE_CONFIG_LINES"
+  return 1
+}
+
+# Says whether anything but its name in a list of dotyard.conf tells dotyard about a
+# tool: a manifest, a config in the repo, a section, a hook, or that it is installed.
+#   $1: the tool
+tool_is_known() {
+  set_tool_hook "$1"
+  [[ -f $SHIPPED_MANIFESTS_FOLDER/$1.conf || -e $DOTYARD_TOOLS/$1 || -n $HOOK_PATH ]] ||
+    tool_has_section_in_config "$1" || tool_is_installed "$1"
+}
+
+# Warns about the names in [[required]] and [[tools]] that can be typing mistakes.
+# It isn't an error: a tool can have only a package with its name.
+warn_about_unknown_tools_in_config() {
+  local line_number section tool
+  if [[ $MANIFEST_IS_VALID != true ]]; then
+    return 0
+  fi
+  while IFS="$CONF_SEPARATOR" read -r line_number _ section _ tool _; do
+    # report_wrong_tool_names_in_config has shown the names that no tool can have.
+    if is_name_list "$section" && [[ -n $tool ]] && name_can_be_a_tool "$tool" && ! tool_is_known "$tool"; then
+      log warn "$(print_config_line_mistake "$line_number" \
+        "dotyard doesn't know this tool, so link installs the package with that name. Is it a typing mistake?")"
+    fi
+  done <<<"$MACHINE_CONFIG_LINES"
+}
+
 # Warns about tools in dotyard.conf that aren't used on this platform.
 warn_about_unused_tools_in_config() {
   local tool unused_tools=""

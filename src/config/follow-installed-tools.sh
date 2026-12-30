@@ -4,7 +4,7 @@
 # off it. A tool with a hook is never added by itself. A file with the tools that
 # were installed at the end of the last run shows what changed since then. Without
 # it, a tool that the user added to dotyard.conf by hand would look like one that
-# was removed.
+# was removed, so nothing is taken off then.
 
 # The tools that were installed at the end of the last run, one per line.
 INSTALLED_TOOLS_FILE="$LOG_DIR/installed"
@@ -27,10 +27,13 @@ list_installed_tools() {
 # line. Names that aren't tools of this machine are left alone.
 #   $1: the tools installed now, one per line
 list_tools_removed_outside_dotyard() {
-  local installed_now="$1" installed_before="" tool
-  if [[ -f $INSTALLED_TOOLS_FILE ]]; then
-    installed_before="$(<"$INSTALLED_TOOLS_FILE")"
+  local installed_now="$1" installed_before tool
+  # The first run here. dotyard.conf can come from another machine or a backup, and
+  # its tools still have to be installed.
+  if [[ ! -f $INSTALLED_TOOLS_FILE ]]; then
+    return 0
   fi
+  installed_before="$(<"$INSTALLED_TOOLS_FILE")"
   while IFS= read -r tool; do
     if [[ -z $tool ]] || ! tool_exists "$tool" || ! tool_is_used_here "$tool" ||
       is_line_in_list "$tool" "$installed_now"; then
@@ -38,7 +41,7 @@ list_tools_removed_outside_dotyard() {
     fi
     # Not installed now, and not at the end of the last run either: the user
     # added it by hand, and dotyard link will install it.
-    if [[ -f $INSTALLED_TOOLS_FILE ]] && ! is_line_in_list "$tool" "$installed_before"; then
+    if ! is_line_in_list "$tool" "$installed_before"; then
       continue
     fi
     echo "$tool"

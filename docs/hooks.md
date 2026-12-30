@@ -1,7 +1,8 @@
 # Hooks
 
 A hook is a script of your own that installs a tool dotyard doesn't support, or
-does extra steps for a tool. dotyard comes with no hooks.
+does extra steps for a tool. dotyard comes with no hooks. A theme can also run a
+script, from your dotfiles repo: see [docs/manifest.md](manifest.md#your-own-settings-dotyardconf).
 
 **A hook runs with your rights: it can read, change and delete everything you can.
 Never copy one that you haven't read.**

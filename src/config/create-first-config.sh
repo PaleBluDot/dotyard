@@ -3,7 +3,9 @@
 # It takes the tools and settings from the first of these that is there:
 #   ~/.config/dotyard/config.yml    from an older dotyard
 #   ~/.config/dotfiles/config.yml   from the old dotfiles script
-#   config/dotfiles/config.yaml     in the dotfiles repo, even older
+#   config/dotfiles/config.yaml     in the dotfiles repo, even older. Only the
+#                                   names of the tools: a repo doesn't decide which
+#                                   settings and required tools a machine has
 # Those files are only read, and stay as they are. A new machine gets empty lists.
 
 # Set by find_old_config: where the old tools and settings come from, for
@@ -18,13 +20,18 @@ IMPORTED_REQUIRED_TOOLS=""   # one per line
 IMPORTED_OTHER_TOOLS=""      # one per line
 IMPORTED_SETTINGS=""         # lines for [[settings]], such as "theme = my-theme"
 
-# Prints the records of an old config.yaml, which had enabled: (used here) and
-# locked: (required) for each tool. Nothing when it can't be read.
+# Prints a record for each tool that is on (enabled: true) in an old config.yaml
+# from the dotfiles repo. Nothing when it can't be read. The settings and the
+# required tools (locked: true) in it don't count: a theme can run a script from the
+# repo, so only the user may choose one.
 #   $1: the text of the file
-read_old_config_yaml() {
-  yq eval '(.packages // {} | to_entries | .[] | select(.value.enabled == true) |
-      ((select(.value.locked == true) | "required\t" + .key), (select(.value.locked != true) | "tools\t" + .key))),
-    (.settings // {} | to_entries | .[] | select((.value | tag) != "!!null") | "setting\t" + .key + "\t" + (.value | tostring))' - <<<"$1" 2>/dev/null || true
+read_tools_of_old_config_yaml() {
+  local tool
+  # The word tools comes from here and not from yq: a name with a line break in it
+  # can then never become another kind of record.
+  while IFS= read -r tool; do
+    printf 'tools\t%s\n' "$tool"
+  done < <(yq eval '.packages // {} | to_entries | .[] | select(.value.enabled == true) | .key' - <<<"$1" 2>/dev/null)
 }
 
 # Prints the last commit that deleted config.yaml from the dotfiles repo.
@@ -74,7 +81,7 @@ find_old_config() {
 
   # Then config.yaml in the repo.
   if [[ -f $old_config_yaml ]]; then
-    OLD_CONFIG_RECORDS="$(read_old_config_yaml "$(cat "$old_config_yaml")")"
+    OLD_CONFIG_RECORDS="$(read_tools_of_old_config_yaml "$(cat "$old_config_yaml")")"
     OLD_CONFIG_ORIGIN="config/dotfiles/config.yaml"
     return 0
   fi
@@ -83,7 +90,7 @@ find_old_config() {
   deleting_commit="$(find_commit_that_deleted_config_yaml)"
   if [[ -n $deleting_commit ]]; then
     old_text="$(git -C "$DOTYARD_REPO" show "$deleting_commit^:config/dotfiles/config.yaml" 2>/dev/null)" || old_text=""
-    OLD_CONFIG_RECORDS="$(read_old_config_yaml "$old_text")"
+    OLD_CONFIG_RECORDS="$(read_tools_of_old_config_yaml "$old_text")"
     OLD_CONFIG_ORIGIN="config.yaml from git (before $deleting_commit)"
   fi
 }
@@ -156,9 +163,8 @@ use_imported_config() {
   done <<<"$IMPORTED_SETTINGS"
 }
 
-# Writes dotyard.conf when there is none yet. After this,
-# match_config_to_installed_tools takes off what isn't installed here. Stops the
-# run with exit code 1 when the file can't be written, except for doctor.
+# Writes dotyard.conf when there is none yet. Stops the run with exit code 1 when
+# the file can't be written, except for doctor.
 create_first_config() {
   local shown_config_file old_file_note=""
   # Also when it is a broken link (-L) or a folder: load_machine_config reports
