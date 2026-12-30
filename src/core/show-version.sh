@@ -18,7 +18,7 @@ print_dotyard_version() {
   echo "${described_commit:-$DOTYARD_VERSION}"
 }
 
-# Prints the line with the version that help, status and doctor start with, and
+# Prints the line with the version that status and doctor start with, and
 # an empty line.
 print_version_title() {
   printf 'dotyard %s\n\n' "$(print_dotyard_version)"
