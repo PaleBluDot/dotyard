@@ -34,6 +34,8 @@ COMMAND_WAS_INTERRUPTED=false
 #   $2: that command
 stop_interrupted_run() {
   local message="stopped by Ctrl-C"
+  # Before anything is printed: that can fail too.
+  undo_unfinished_replacement
   remember_interrupted_package
   if [[ -n $WORK_IN_PROGRESS ]]; then
     message+="; set up in this run: ${FINISHED_WORK:-nothing}; not finished: $WORK_IN_PROGRESS, and what comes after it"
@@ -81,7 +83,12 @@ run_cmd() {
       write_to_log_file "DEBUG" "  > $output_line"
     done
   } || exit_code=$?
-  trap - INT
+  if [[ $REPLACEMENT_IN_PROGRESS == true ]]; then
+    # Ctrl-C has to put the user's file back again. See link/create-symlink.sh.
+    undo_replacement_when_stopped
+  else
+    trap - INT
+  fi
   # 130 is a command that was ended by an interrupt that only the command got.
   if [[ $COMMAND_WAS_INTERRUPTED == true || $exit_code -eq 130 ]]; then
     stop_interrupted_run "$exit_code" "$*"

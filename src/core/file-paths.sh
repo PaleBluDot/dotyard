@@ -62,6 +62,21 @@ is_inside_dotfiles_repo() {
   esac
 }
 
+# Checks that a folder isn't the dotfiles repo and doesn't have it inside, once all
+# links are followed. Deleting or moving such a folder would take the repo along.
+#   $1: the tool, for the message
+#   $2: the full path of the folder
+# Exit code: 1 when the repo is there, after saying so.
+check_folder_is_without_dotfiles_repo() {
+  # The slashes keep a folder such as dotfiles-old from matching dotfiles.
+  case "$(resolve_symlinks "$DOTYARD_REPO")/" in
+    "$(resolve_symlinks "$2")/"*)
+      log error "$1: your dotfiles repo is in $(shorten_home_path "$2"), so that folder has to stay; move the repo to another place first"
+      return 1
+      ;;
+  esac
+}
+
 # Prints the closest folder above a path that is a link, for messages. Nothing
 # when there is none below the home folder.
 #   $1: the path

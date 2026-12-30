@@ -109,6 +109,7 @@ dotyard link [tool…]     install tools and link their configs
 dotyard unlink [tool…]   remove tools and their links
 dotyard add <tool…>      copy a config from ~/.config into your dotfiles repo
 dotyard remove <tool…>   take a tool out of your dotfiles repo
+dotyard archive <tool…>  put away tools you no longer use
 dotyard update           bring this machine up to date with your dotfiles repo
 dotyard self-update      update dotyard itself
 dotyard status [tool]    what's installed and linked

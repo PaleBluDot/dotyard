@@ -8,12 +8,25 @@
 # Exit code: 1 when a tool failed, 2 for an unknown tool.
 cmd_unlink() {
   local tool changed_tools="" failed_tools=""
+  local -a tools_in_archive=() other_tools=()
   if [[ $# -eq 0 ]]; then
     unlink_picked_tools
     return 0
   fi
   require_manifest
-  choose_tools unlink "$@"
+  for tool in "$@"; do
+    if tool_is_archived "$tool"; then
+      tools_in_archive+=("$tool")
+    else
+      other_tools+=("$tool")
+    fi
+  done
+  # Without a name, choose_tools would take every tool.
+  if [[ ${#other_tools[@]} -gt 0 ]]; then
+    choose_tools unlink "${other_tools[@]}"
+  fi
+  # choose_tools doesn't know these: they aren't tools any more.
+  SELECTED_TOOLS+=(${tools_in_archive[@]+"${tools_in_archive[@]}"})
   ask_sudo_password unlink ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}
   for tool in ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}; do
     SOMETHING_CHANGED=false

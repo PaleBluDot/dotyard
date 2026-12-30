@@ -29,6 +29,14 @@ For each field, the first of these that has it is used:
 2. dotyard's `manifests/<tool>.conf`
 3. the default
 
+## Tools you no longer use
+
+`dotyard archive <tool>` removes the tool's links and moves `config/<tool>` to
+`archive/<tool>` in your dotfiles repo. What is in `archive/` isn't a tool. To
+bring one back, move it to `config/` again and run `dotyard link <tool>`.
+Sections for it in `dotyard.conf`, such as `[[fd.link]]`, stay and count again
+then.
+
 ## Example
 
 `manifests/fd.conf`:

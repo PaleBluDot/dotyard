@@ -27,7 +27,7 @@ create_link() {
 # Exit code: 1 when something isn't in place afterwards.
 link_tool_configs() {
   local tool="$1" source destination repo all_in_place=true
-  replace_folder_links "$tool"
+  replace_folder_links "$tool" || return 1
   # One that fails doesn't stop the others.
   while IFS=$'\t' read -r source destination; do
     create_link "$tool" "$source" "$destination" || all_in_place=false

@@ -29,6 +29,7 @@ Tools|link|[tool...]|tools|--dry-run --force --required|install tools and link t
 Tools|unlink|[tool...]|tools|--dry-run --force|remove tools and their links
 Tools|add|<tool...>|config-folders|--dry-run --force|move a config from ~/.config into your dotfiles repo
 Tools|remove|<tool...>|tools|--dry-run --force|undo add: put the old config back
+Tools|archive|<tool...>|tools|--dry-run --force|put away tools you no longer use
 Tools|list|<type>|aliases functions tools||print only names: aliases, functions or tools
 Tools|status|[tool]|tools||show what is installed and linked
 Maintenance|update||none|--dry-run --force --no-color|get the latest dotfiles and show what changed

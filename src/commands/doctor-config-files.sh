@@ -74,6 +74,7 @@ check_machine_config() {
     fi
     return 0
   fi
+  warn_about_archived_tools_in_config
   warn_about_unused_tools_in_config
   report_passed_check "dotyard.conf: $(grep -c . <<<"$REQUIRED_TOOL_NAMES" || true) required, $(grep -c . <<<"$OTHER_TOOL_NAMES" || true) other tools ($shown_config)"
 }
@@ -144,12 +145,13 @@ tool_has_section_in_config() {
 }
 
 # Says whether anything but its name in a list of dotyard.conf tells dotyard about a
-# tool: a manifest, a config in the repo, a section, a hook, or that it is installed.
+# tool: a manifest, a config in the repo or its archive, a section, a hook, or that it
+# is installed.
 #   $1: the tool
 tool_is_known() {
   set_tool_hook "$1"
   [[ -f $SHIPPED_MANIFESTS_FOLDER/$1.conf || -e $DOTYARD_TOOLS/$1 || -n $HOOK_PATH ]] ||
-    tool_has_section_in_config "$1" || tool_is_installed "$1"
+    tool_is_archived "$1" || tool_has_section_in_config "$1" || tool_is_installed "$1"
 }
 
 # Warns about the names in [[required]] and [[tools]] that can be typing mistakes.
@@ -166,6 +168,20 @@ warn_about_unknown_tools_in_config() {
         "dotyard doesn't know this tool, so link installs the package with that name. Is it a typing mistake?")"
     fi
   done <<<"$MACHINE_CONFIG_LINES"
+}
+
+# Warns about tools in dotyard.conf that are archived, and names the command that
+# removes what is left of them here.
+warn_about_archived_tools_in_config() {
+  local tool archived_tools=""
+  while IFS= read -r tool; do
+    if [[ -n $tool ]] && tool_is_archived "$tool"; then
+      archived_tools="${archived_tools:+$archived_tools }$tool"
+    fi
+  done <<<"$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES"
+  if [[ -n $archived_tools ]]; then
+    log warn "dotyard.conf: archived in your dotfiles repo, skipped: $archived_tools. Remove what is left of their links with: dotyard unlink $archived_tools. Or move them from archive/ back to config/"
+  fi
 }
 
 # Warns about tools in dotyard.conf that aren't used on this platform.

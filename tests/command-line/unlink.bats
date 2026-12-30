@@ -92,3 +92,72 @@ install_fd_without_dotyard() {
   assert_nothing_at "$FAKE_HOME/.config/fd"
   assert_same_text "" "$(tools_in_config required)"
 }
+
+# Puts a pretend rm on the fake machine that can't remove one path.
+# Argument 1: the full path.
+make_rm_fail_for() {
+  printf '#!/bin/sh\ncase "$*" in *"%s") exit 1 ;; esac\nexec /bin/rm "$@"\n' "$1" >"$FAKE_MACHINE/commands/rm"
+  chmod 755 "$FAKE_MACHINE/commands/rm"
+}
+
+@test "unlink leaves the backup alone when it can't remove the link" {
+  mkdir "$FAKE_HOME/.config/fd.bak"
+  echo "my own" >"$FAKE_HOME/.config/fd.bak/ignore"
+  dotyard link fd
+  make_rm_fail_for "$FAKE_HOME/.config/fd"
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 1
+  assert_contains "$stderr" "your backup is still at ~/.config/fd.bak"
+  assert_file_text "$FAKE_HOME/.config/fd.bak/ignore" "my own"
+  assert_same_text "fd git" "$(tools_in_config tools)"
+  # Through the link, mv would put the backup in the repo.
+  assert_repo_unchanged
+}
+
+@test "unlink says so when it can't remove a system file" {
+  local system_file="$FAKE_MACHINE/system-file"
+  dotyard link fd
+  rm "$FAKE_HOME/.config/fd"
+  cp "$DOTFILES_REPO/config/fd/ignore" "$system_file"
+  printf '\n[[fd.link]]\nignore = %s\n' "$system_file" >>"$DOTYARD_CONFIG_FILE"
+  make_rm_fail_for "$system_file"
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't remove $system_file"
+  assert_same_text "fd git" "$(tools_in_config tools)"
+}
+
+@test "unlink says so when it can't remove an old link to a whole folder" {
+  dotyard link fd
+  # The tool now has a link in the folder that is still a link itself.
+  printf '\n[[fd.link]]\nignore = ~/.config/fd/other-name\n' >>"$DOTYARD_CONFIG_FILE"
+  make_rm_fail_for "$FAKE_HOME/.config/fd"
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't remove the old folder link ~/.config/fd"
+  assert_same_text "fd git" "$(tools_in_config tools)"
+}
+
+@test "link says so when it can't replace an old link to a whole folder" {
+  dotyard link fd
+  printf '\n[[fd.link]]\nignore = ~/.config/fd/ignore\n' >>"$DOTYARD_CONFIG_FILE"
+  make_rm_fail_for "$FAKE_HOME/.config/fd"
+  run --separate-stderr dotyard link fd
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't make ~/.config/fd a real folder"
+  assert_repo_unchanged
+}
+
+@test "unlink never deletes a clone that has the dotfiles repo in it" {
+  local clone_folder="$FAKE_HOME/plugins"
+  git init --quiet --template= "$clone_folder"
+  git -C "$clone_folder" remote add origin https://example.com/plugins.git
+  mv "$DOTFILES_REPO" "$clone_folder/my-dotfiles"
+  DOTFILES_REPO="$clone_folder/my-dotfiles"
+  dotyard link fd
+  printf '\n[[fd.clone]]\nhttps://example.com/plugins.git = ~/plugins\n' >>"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 1
+  assert_contains "$stderr" "your dotfiles repo is in ~/plugins"
+  assert_repo_unchanged
+}

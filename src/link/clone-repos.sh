@@ -73,6 +73,7 @@ remove_clone() {
     log error "$tool: $shown_clone is your home folder or ~/.config itself; never deleted"
     return 1
   fi
+  check_folder_is_without_dotfiles_repo "$tool" "$clone_path" || return 1
   run_cmd rm -rf "$clone_path"
   if [[ $DRY_RUN != true ]]; then
     log success "$tool: removed the clone $shown_clone"

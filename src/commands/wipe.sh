@@ -56,7 +56,7 @@ confirm_wipe() {
 # the links still have to go. What failed is added to WIPE_PROBLEMS.
 #   $1: the tool
 wipe_one_tool() {
-  local tool="$1"
+  local tool="$1" all_links_removed=true
   SOMETHING_CHANGED=false
   # Leaves the packages that dotyard didn't install.
   if ! tool_is_required "$tool" && ! remove_tool_package "$tool"; then
@@ -65,10 +65,11 @@ wipe_one_tool() {
   if ! remove_tool_clones "$tool"; then
     WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$tool (clones)"
   fi
-  if ! unlink_tool_configs "$tool"; then
+  unlink_tool_configs "$tool" || all_links_removed=false
+  remove_old_folder_links "$tool" || all_links_removed=false
+  if [[ $all_links_removed == false ]]; then
     WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$tool (links)"
   fi
-  remove_old_folder_links "$tool"
 }
 
 # Removes the link of the dotyard command, when it is this dotyard's link.

@@ -72,3 +72,15 @@ set_up_tools() {
   assert_nothing_at "$FAKE_MACHINE/installed-packages/starship"
   assert_nothing_at "$FAKE_HOME/.config/fd"
 }
+
+@test "wipe goes on when a link can't be removed, and says which tool it was" {
+  skip_without_terminal_support
+  set_up_tools
+  printf '#!/bin/sh\ncase "$*" in *.config/fd) exit 1 ;; esac\nexec /bin/rm "$@"\n' >"$FAKE_MACHINE/commands/rm"
+  chmod 755 "$FAKE_MACHINE/commands/rm"
+  run dotyard_with_answer "$(short_hostname)" wipe
+  assert_exit_code 1
+  assert_contains "$output" "with problems: fd (links)"
+  assert_nothing_at "$FAKE_HOME/.gitconfig"
+  assert_nothing_at "$FAKE_HOME/.config/starship.toml"
+}

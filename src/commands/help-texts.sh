@@ -53,6 +53,37 @@ Example:
 EOF
 }
 
+# Shows the help for dotyard archive.
+show_help_for_archive() {
+  cat <<'EOF'
+dotyard archive <tool...> [-d] [-v] [--force]
+
+Put away tools you no longer use. For each tool, after asking once:
+  1. Removes its links, and puts backups back, as dotyard unlink does.
+  2. Moves config/<tool> to archive/<tool> in your dotfiles repo.
+  3. Takes it off [[required]] and [[tools]] in dotyard.conf.
+
+Deletes no config, and never replaces something in archive/. The package and
+the clones stay on this machine. Nothing is committed.
+
+Only moves plain files that git keeps as they are. When the folder has files
+that git ignores, files with a git filter (such as git-crypt), a submodule, or
+is a link, it names them and changes nothing: move or remove those first.
+
+An archived tool is no longer a tool for any dotyard command. To bring it
+back, move its folder from archive/ to config/ and run dotyard link <tool>.
+On your other machines, dotyard update does steps 1 and 3 before it pulls. If
+you used git pull yourself there, run dotyard unlink <tool> after it.
+
+  -d  show what would happen, change nothing
+  -v  show every step
+  --force  don't ask, and also archive a required tool
+
+Example:
+  dotyard archive foot
+EOF
+}
+
 # Shows the help for dotyard link.
 show_help_for_link() {
   cat <<'EOF'
@@ -143,7 +174,8 @@ remembered them, stays.
 
 Removes the package only (pacman -R, apt remove, ...), never its
 dependencies. If removing fails, the tool stays linked and in dotyard.conf.
-A tool with nothing to install here is just unlinked.
+A tool with nothing to install here is just unlinked. For an archived tool,
+only the links that are left go.
 
 A required tool ([[required]] in dotyard.conf) isn't removed; --force removes
 it and takes it off [[required]].
@@ -342,6 +374,10 @@ dotyard status [tool] [-v]
   dotyard status nvim   one tool: package, command, where it's installed,
                            version, its hook, and each link (source,
                            symlink, problem)
+
+Without a tool it ends with the folders in ~/.config that dotyard doesn't
+manage: how many, and the first ten names. -v shows all names. Folders that
+hold only caches or logs are left out.
 
 Changes nothing, not even dotyard.conf: a tool installed or removed outside
 dotyard shows up there after the next link, unlink or doctor.
