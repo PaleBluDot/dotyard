@@ -20,16 +20,18 @@ Look at the pull request with `gh`. Stop and tell the owner when:
 
 ## 2. Review
 
-Start the `reviewer` agent with the pull request number, its branch, and what it is meant to
-do. Wait for its report.
+Start the `reviewer` agent for checkpoint 1, with the pull request number, its branch, and what
+it is meant to do. It calls at most three specialists. With the reviewer itself that makes four
+agents, so start no other agent until its report is in.
 
 ## 3. Fix and simplify
 
 - When the report lists something, start the `refactorer` agent with the number, the branch
   and the whole report, word for word. Wait for it.
 - When the report lists nothing, go to step 4.
-- When the refactorer says that new code needs another look, start the `reviewer` once more,
-  for only that code. Then let the refactorer fix what it finds.
+- After a critical or high finding, start only the specialist who found it once more, to look at
+  the fix. The report names it under "Look again". When the refactorer says that other new code
+  needs a look, give that to the same specialist. Then let the refactorer fix what it finds.
 - When a finding needs a decision about how dotyard should work, ask the owner. Don't decide
   it yourself.
 

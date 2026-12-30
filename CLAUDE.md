@@ -104,16 +104,23 @@ docs say what works today.
 ## How a change gets into dev
 
 1. **`builder`** builds it, fast, and opens the pull request.
-2. **`reviewer`** leads the review. It calls the specialists the change needs, such as
-   `security-reviewer` or `accessibility-reviewer`, and writes one report. None of them
+2. **`reviewer`** leads the review. It calls at most three specialists, such as
+   `security-reviewer` or `data-safety-reviewer`, and writes one report. None of them
    changes anything.
 3. **`refactorer`** fixes and simplifies from that report, on the same branch.
 4. It is squashed into `dev`, once the checks pass.
 
 The refactorer never runs without a report from the reviewer, and neither starts
 while the pull request is still being built. The owner types `/finish-pr` and a
-number to run steps 2 to 4. A review of the whole code base happens only when the
-owner asks, split by area.
+number to run steps 2 to 4.
+
+Reviews happen at two checkpoints:
+
+- **Every pull request into `dev`:** `code`, and the two others that fit best. Security and
+  data safety come first, because harm is cheapest to fix here.
+- **Before `dev` goes into `main`:** all twelve specialists, by area, in four rounds: can it do
+  harm, does it work, is it lean, is it good to use. The owner starts this with
+  `/final-review`.
 
 Subagents work in Claude Code's own worktrees, in `.claude/worktrees/`. Remove each
 one when its work is pushed. Run at most four subagents at once. The specialists of a
