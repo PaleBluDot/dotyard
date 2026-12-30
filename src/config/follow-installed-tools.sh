@@ -1,8 +1,8 @@
 # Keeps config.yml matching what is really installed.
 #
 # A tool installed or removed outside dotyard is added to config.yml or taken
-# off it. A tool with a hook is never added by itself. A file with the tools that were installed at the end of the last run
-# shows what changed since then. Without it, a tool that the user added to
+# off it. A tool with a hook is never added by itself. A file with the tools that
+# were installed at the end of the last run shows what changed since then. Without it, a tool that the user added to
 # config.yml by hand would look like one that was removed.
 
 # The tools that were installed at the end of the last run, one per line.

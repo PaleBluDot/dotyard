@@ -2,7 +2,7 @@
 #
 # dotyard and the old dotfiles script can be used next to each other: dotyard
 # doesn't read that script's DOTFILES_* variables or pass them on, and doesn't
-# run its hooks. Only dotyard's own hooks still get the old names.
+# run its hooks. Only the user's hooks for dotyard still get the old names.
 
 load ../fake-machine
 

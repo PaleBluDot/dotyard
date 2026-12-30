@@ -5,9 +5,8 @@
 #                                     package, links and clones
 #   ~/.config/dotyard/config.yml      what this machine uses: its settings and
 #                                     tools
-#   ~/.config/dotyard/hooks/          the user's own extra steps for a tool
-#                                     (optional). find-hooks.sh finds them, and
-#                                     the general ones that ship with dotyard.
+#   ~/.config/dotyard/hooks/          the user's own scripts to install a tool or
+#                                     do extra steps for it (optional)
 
 # Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"

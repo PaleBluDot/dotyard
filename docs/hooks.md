@@ -1,125 +1,86 @@
 # Hooks
 
-A hook is a script that does what a [manifest](manifest.md) can't: add a package
-repo, install from a GitHub release, or start a service. It runs after its tool's
-package and links, on every `dotyard link` and `dotyard update`, and in the
-interactive setup.
+A hook is a script of your own that installs a tool dotyard doesn't support, or
+does extra steps for a tool. dotyard comes with no hooks.
 
-## Where hooks live
+**A hook runs with your rights: it can read, change and delete everything you can.
+Never copy one that you haven't read.**
 
-| Folder | Whose |
-|---|---|
-| `hooks/` in dotyard | General ones, updated with dotyard |
-| `~/.config/dotyard/hooks/` | Yours |
+## Add a hook
 
-The file is named after its tool: `hooks/<tool>.sh`, `<tool>.py`, `<tool>`, and so
-on. A file with an ending other than `.sh` has to be executable, or dotyard skips
-it. Keep one per tool in each folder. When a tool has both, dotyard's runs first
-and then yours. If dotyard's fails, yours doesn't run.
-
-Hooks only run for tools you picked: named on the command line, chosen on the
-setup screen, or in `config.yml`. `dotyard status` and `dotyard doctor` show
-which hooks each tool has.
-
-A tool with a hook that runs on this machine is never added to `config.yml` by
-itself, also not when it is installed already: its hook would then run without you
-picking the tool. Name it once to add it, as in `dotyard link bash`.
-
-A tool can be only a hook, with no manifest and no config folder.
-
-### Only you may be able to change your hooks
-
-dotyard doesn't run a hook of yours when someone else can write to it, to its
-folder, or to the settings folder `~/.config/dotyard`: they would decide what runs
-as you. Any group that can write counts, also the one with your own name that
-many Linux systems make. The tool then fails, and the message says which file or
-folder it is and gives the `chmod go-w` command that fixes it.
-
-For the same reason, dotyard's own hooks don't run when everyone can write to the
-folder dotyard is in, such as `/tmp`.
-
-### Turn off a general hook
-
-In `~/.config/dotyard/dotyard.conf`:
-
-```ini
-[[hooks]]
-bash = off
-```
-
-`off` is the only value. Your own hook for that tool still runs. To replace a
-general hook, turn it off and write your own.
-
-While `dotyard.conf` has a mistake in it, dotyard can't be sure which hooks are
-off. Tools with a general hook then fail until you correct the file.
-
-### Move hooks from your dotfiles repo
-
-The hooks in `config/dotfiles/hooks` in your dotfiles repo belong to the old
-`dotfiles` script. dotyard doesn't run them. To keep using one of your own, copy
-it:
+Put it in `~/.config/dotyard/hooks/` and name it after the tool, such as
+`yt-dlp.sh`. This one is complete:
 
 ```bash
-mkdir -p ~/.config/dotyard/hooks
-cp ~/path/to/dotfiles/config/dotfiles/hooks/ssh.sh ~/.config/dotyard/hooks/
-chmod go-w ~/.config/dotyard ~/.config/dotyard/hooks ~/.config/dotyard/hooks/ssh.sh
-```
-
-- Leave out the ones that [come with dotyard](#hooks-that-come-with-dotyard), or
-  both versions run.
-- The old variable names still work: `DOTFILES` (the repo), `DOTFILES_PLATFORM`,
-  `DOTFILES_COMMAND` and `DOTFILES_TOOL`. Only hooks get them. Use the
-  `DOTYARD_` names below in new hooks.
-- Add [the dry-run line](#the-dry-run-line) when the hook handles `--dry-run`.
-- A `PRIORITY=high` line does nothing any more.
-- `dotyard doctor <tool>` says whether the hook is found and can run.
-
-## Any language
-
-A `.sh` file runs with `bash`. Any other file needs a `#!` line and permission to
-run (`chmod +x`).
-
-## The platforms line
-
-A comment in the first 30 lines says where the hook runs:
-
-```bash
-# platforms: debian fedora
-```
-
-- The names are `arch`, `debian`, `fedora`, `mac`, `windows`, `linux` (all three
-  Linux ones) and `all`, with spaces between them.
-- Other languages use their own comment mark, such as `// platforms: mac`.
-- On other platforms the hook doesn't run.
-- It also makes the tool available there, even without a package. Warp has no
-  `apt` line in its manifest, but its hook lists `debian`.
-- dotyard's own hooks must have this line. In yours, leaving it out means `all`.
-
-## The dry-run line
-
-A comment in the first 30 lines says that the hook handles `--dry-run`:
-
-```bash
+#!/usr/bin/env bash
+#
+# Installs yt-dlp from its GitHub releases. It needs Python.
+#
+# platforms: linux mac
 # dry-run: yes
+
+set -euo pipefail
+
+program="$HOME/.local/bin/yt-dlp"
+
+# Already there: print nothing, so dotyard knows that nothing changed.
+if [[ -x $program ]]; then
+  exit 0
+fi
+
+if [[ " $* " == *" --dry-run "* ]]; then
+  echo "dry run, would install yt-dlp in ~/.local/bin"
+  exit 0
+fi
+
+mkdir -p "$HOME/.local/bin"
+curl -fsSL -o "$program.download" https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp
+chmod +x "$program.download"
+mv "$program.download" "$program"
+echo "yt-dlp: installed in ~/.local/bin"
 ```
 
-Add it only when the hook changes nothing with `--dry-run`. Without the line,
-`dotyard --dry-run` doesn't start the hook and only says that it would run.
-dotyard's own hooks must have it.
+Then make sure only you can change it, and run it:
+
+```bash
+chmod go-w ~/.config/dotyard ~/.config/dotyard/hooks ~/.config/dotyard/hooks/yt-dlp.sh
+dotyard link yt-dlp
+```
+
+After that it runs on every `dotyard link` and `dotyard update`, after the tool's
+package and links. So check first, and do nothing when there is nothing to do.
+
+- Any language works. A `.sh` file runs with `bash`. Any other file needs a `#!`
+  line and `chmod +x`.
+- Keep one hook per tool.
+- Hooks from the old `dotfiles` script can be moved here. dotyard doesn't run them
+  from the dotfiles repo.
+
+## What dotyard checks before it runs one
+
+- **You picked the tool.** You named it, chose it on the setup screen, or it is in
+  `config.yml`. dotyard never adds a tool with a hook to that file by itself.
+- **It is yours.** The file belongs to you, and nobody else can write to it, to its
+  folder or to `~/.config/dotyard`. A group that can write counts too, also the
+  one with your own name.
+
+When a hook may not run, the tool fails and the message says why.
+`dotyard doctor <tool>` checks a hook without running it.
+
+## Lines at the top
+
+Both are comments in the first 30 lines, and you can leave them out. Other
+languages use their own comment mark, such as `//`.
+
+| Line | What it means |
+|---|---|
+| `# platforms: debian mac` | Only runs there: `arch`, `debian`, `fedora`, `linux`, `mac`, `windows` or `all`. Without it: `all` |
+| `# dry-run: yes` | It changes nothing with `--dry-run`. Without it, a dry run only says that the hook would run |
 
 ## What a hook gets
 
-**Arguments**, only the ones given to dotyard:
-
-| Argument | What the hook should do |
-|---|---|
-| `--dry-run` | Say what it would do. Change nothing and never call sudo |
-| `--verbose` | Print more, if it has more to say |
-| `--force` | Don't ask, and don't keep backups |
-
-Ignore arguments you don't know, so a newer dotyard can add some.
-
-**Environment variables:**
+The arguments `--dry-run`, `--verbose` and `--force`, when you gave them to
+dotyard, and these variables:
 
 | Variable | Value |
 |---|---|
@@ -127,75 +88,17 @@ Ignore arguments you don't know, so a newer dotyard can add some.
 | `DOTYARD_PLATFORM` | `arch`, `debian`, `fedora`, `mac` or `windows` |
 | `DOTYARD_COMMAND` | `link`, `update` or `interactive` |
 | `DOTYARD_TOOL` | The tool's name |
-| `PKG_MANAGER` | The system's package manager: `pacman`, `apt`, `dnf`, `brew` or `winget` |
+| `PKG_MANAGER` | `pacman`, `apt`, `dnf`, `brew` or `winget` |
 
-**Input:** none. A hook can't ask questions through standard input.
+The old names `DOTFILES` (the repo), `DOTFILES_PLATFORM`, `DOTFILES_COMMAND` and
+`DOTFILES_TOOL` work too. A hook can't read answers from standard input.
 
 ## What a hook gives back
 
-| Output | What dotyard does with it |
+| Output | What dotyard does |
 |---|---|
 | Nothing | Nothing changed |
-| `next: <text>` | Lists the text under Next steps at the end, for you to do by hand |
-| Any other line | Shows it, logs it, and counts the tool as changed |
+| `next: <text>` | Lists the text at the end, for you to do by hand |
+| Any other line | Shows it, and counts the tool as changed |
 
-Errors on standard error are handled the same way as normal output.
-
-| Exit code | Meaning |
-|---|---|
-| `0` | Fine, also when a `next:` line leaves something for you |
-| Anything else | The tool failed. The other tools still run |
-
-A hook runs again and again, so check first and print nothing when there is
-nothing to do.
-
-## Example
-
-```bash
-#!/usr/bin/env bash
-#
-# My hook for bat: rebuilds its theme cache when a theme changed.
-#
-# platforms: linux mac
-# dry-run: yes
-
-set -euo pipefail
-
-dry_run=false
-for argument in "$@"; do
-  if [[ $argument == --dry-run ]]; then
-    dry_run=true
-  fi
-done
-
-themes_folder="$DOTYARD_REPO/config/bat/themes"
-theme_cache="$HOME/.cache/bat/themes.bin"
-
-# Nothing newer than the cache: nothing to do.
-if [[ ! -d $themes_folder || $theme_cache -nt $themes_folder ]]; then
-  exit 0
-fi
-if [[ $dry_run == true ]]; then
-  echo "dry run, would run: bat cache --build"
-  exit 0
-fi
-bat cache --build >/dev/null
-echo "bat: rebuilt the theme cache"
-```
-
-## Hooks that come with dotyard
-
-| Hook | Platforms | What it does |
-|---|---|---|
-| `aether` | linux | Installs the latest release where there is no package, and keeps its files the same in the repo and on the machine. When a file changed on both sides, it changes neither and says so |
-| `bash` | all | Moves a `~/.bash_profile` that hides the linked `~/.profile` to `~/.bash_profile.bak` |
-| `cspell` | all | Installs cspell (in `~/.local`) and its dictionaries with npm |
-| `espanso` | all | Installs it on Debian and Fedora, and starts it at boot |
-| `massCode` | debian fedora | Installs the AppImage |
-| `superfile` | debian fedora | Installs it from Terra on Fedora, and the latest release on Debian |
-| `warp` | debian fedora | Adds Warp's package repo and installs it |
-
-The programs that `aether`, `espanso` (on Debian), `massCode` and `superfile` (on
-Debian) download come over HTTPS from the projects' own GitHub releases.
-`superfile` is checked against the checksums published with its release. The
-checksums of the other three are not checked.
+Any exit code but `0` means that the tool failed. The other tools still run.

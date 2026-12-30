@@ -13,7 +13,7 @@ choose_tools() {
   shift
   for tool in "$@"; do
     if ! tool_exists "$tool"; then
-      log error "unknown tool: $tool (tools: $(join_manifest_tool_names))"
+      log error "unknown tool: $tool (tools: $(join_manifest_tool_names)). When dotyard doesn't support a tool, $HOOK_HINT"
       exit 2
     fi
   done

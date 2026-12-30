@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 #
-# Checks every manifests/<tool>.conf and hooks/<tool>.<language> for mistakes:
-# unknown sections, keys, package managers or platforms, wrong values, fields
-# that only repeat a default, and hooks without a platforms or dry-run line. The
-# rules are explained in docs/manifest.md and docs/hooks.md.
+# Checks every manifests/<tool>.conf for mistakes: unknown sections, keys,
+# package managers or platforms, wrong values, and fields that only repeat a
+# default. The rules are explained in docs/manifest.md.
 #
 #   scripts/check-manifests [folder]
 #
-# The folder holds manifests/ and hooks/ (default: this repo). Prints one line
+# The folder holds manifests/ (default: this repo). Prints one line
 # per problem. Exit codes: 0 no problems, 1 problems found, 2 can't check
 # (there is no manifests folder). Needs nothing but Bash.
 
@@ -16,8 +15,6 @@ set -euo pipefail
 # The reader of .conf files. It also knows every section, key, package manager
 # and platform, and has list_has_word.
 source "$(dirname "${BASH_SOURCE[0]}")/../src/config/read-conf-file.sh"
-# The reader of the lines at the top of a hook.
-source "$(dirname "${BASH_SOURCE[0]}")/../src/config/read-hook-header.sh"
 
 # The package managers that install a tool by its own name without a manifest.
 SYSTEM_MANAGERS="pacman apt dnf brew winget"
@@ -216,30 +213,6 @@ check_manifest() {
   check_only_defaults
 }
 
-# ─── Hooks ───────────────────────────────────────────────────────────────
-
-# Checks the lines at the top of the hook at checked_file: "# platforms: ..."
-# with only known platforms, and "# dry-run: yes".
-check_hook() {
-  local platform_name
-  local -a platform_names
-  if ! set_hook_header_value platforms "$checked_file"; then
-    report_problem "has no \"# platforms: ...\" line in its first 30 lines"
-  elif [[ -z $HOOK_HEADER_VALUE ]]; then
-    report_problem "platforms: is empty"
-  else
-    # One array item per word.
-    read -r -a platform_names <<<"$HOOK_HEADER_VALUE"
-    for platform_name in "${platform_names[@]}"; do
-      list_has_word "$CONF_PLATFORMS all" "$platform_name" || report_problem "platforms: unknown platform $platform_name"
-    done
-  fi
-  # Without it, a dry run wouldn't show what the hook would do.
-  if ! set_hook_header_value dry-run "$checked_file" || [[ $HOOK_HEADER_VALUE != yes ]]; then
-    report_problem "has no \"# dry-run: yes\" line in its first 30 lines"
-  fi
-}
-
 # ─── Check everything ────────────────────────────────────────────────────
 
 if [[ ! -d $checked_folder/manifests ]]; then
@@ -262,16 +235,8 @@ for manifest_path in manifests/*; do
   fi
 done
 
-hook_count=0
-for hook_path in hooks/*; do
-  [[ -f $hook_path ]] || continue
-  checked_file="$hook_path"
-  hook_count=$((hook_count + 1))
-  check_hook
-done
-
 if [[ $problem_count -gt 0 ]]; then
-  echo "$problem_count problem(s) in $manifest_count manifests and $hook_count hooks" >&2
+  echo "$problem_count problem(s) in $manifest_count manifests" >&2
   exit 1
 fi
-echo "$manifest_count manifests and $hook_count hooks are fine"
+echo "$manifest_count manifests are fine"

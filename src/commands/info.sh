@@ -113,10 +113,10 @@ show_file_locations() {
     print_info_line "version" "$(print_clone_version "$DOTYARD_REPO")"
   fi
   print_info_path "manifest" "$DOTYARD_TOOLS"
-  print_info_path "your hooks" "$PERSONAL_HOOKS_DIR"
 
   printf '\nThis machine\n'
   print_info_path "settings" "$DOTYARD_CONFIG"
+  print_info_path "hooks" "$HOOKS_DIR"
   print_info_path "log" "$(print_log_path)"
   print_info_line "journal" "journalctl -t dotyard  (on Linux with systemd)"
   print_info_path "state" "$INSTALLED_TOOLS_FILE"

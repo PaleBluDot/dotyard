@@ -30,7 +30,7 @@ release, so for a real release use the archive from that release:
 gh release download vX.Y.Z --repo PaleBluDot/dotyard --pattern 'dotyard-X.Y.Z.tar.gz' --dir dist
 ```
 
-The archive must have `manifests/`, `hooks/`, `completions/` and `man/`, or the
+The archive must have `manifests/`, `completions/` and `man/`, or the
 script stops.
 
 ## Try one
@@ -71,13 +71,13 @@ the repo is private.
 
 ## Where the files go
 
-| Package | Program | `manifests/` and `hooks/` |
+| Package | Program | `manifests/` |
 |---|---|---|
 | deb, rpm, Arch | `/usr/bin/dotyard` | `/usr/share/dotyard/` |
 | Homebrew | `bin/dotyard` in Homebrew's folder | `share/dotyard/` in Homebrew's folder |
 | Scoop | Scoop's folder for dotyard | The same folder |
 
-dotyard finds the two folders next to its own program or in `../share/dotyard`.
+dotyard finds that folder next to its own program or in `../share/dotyard`.
 From that, and from Homebrew's and Scoop's folder names, it also knows that it
 came from a package. `dotyard self-update` then changes nothing and names the
 package manager's command, and `dotyard doctor` doesn't link `~/.local/bin/dotyard`.
@@ -118,7 +118,7 @@ line from `dotyard gen-completions --help` to `~/.bashrc`.
 |---|---|
 | **No license.** Nobody else has permission to share dotyard | Everything public: the tap, the AUR, a Scoop bucket and the official repos |
 | **The repo is private,** so the download links give a 404 | Homebrew, AUR, Scoop |
-| No release with `manifests/` and `hooks/` yet | Everything |
+| No release with `manifests/` yet | Everything |
 | No tap, AUR or bucket repo | Homebrew, AUR, Scoop |
 | No Debian and RPM changelog | The official Debian and Fedora repos |
 

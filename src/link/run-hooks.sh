@@ -1,5 +1,5 @@
-# Runs the hooks of a tool: first the general one that ships with dotyard, then
-# the user's personal one. config/find-hooks.sh finds them.
+# Runs the hook of a tool, a script of the user in ~/.config/dotyard/hooks/.
+# config/find-hooks.sh finds it, and check-hook-file.sh decides whether it may run.
 #
 # A hook does what a package and links can't. link, update and the setup screen
 # run it after the tool's package and links. docs/hooks.md is the interface for
@@ -44,36 +44,18 @@ handle_hook_output() {
   write_to_log_file "INFO" "  $tool hook> $line"
 }
 
-# Runs the hooks of a tool: the general one, and then the personal one. When the
-# general one fails, the personal one doesn't run.
+# Runs the hook of a tool, when it has one for this platform and it may run.
 #   $1: the tool
-# Exit code: 1 when one of them failed.
-run_tool_hooks() {
-  run_hook "$1" GENERAL || return 1
-  run_hook "$1" PERSONAL || return 1
-}
-
-# Runs one hook of a tool, when the tool has it and it is for this machine.
-#   $1: the tool
-#   $2: whose hook: GENERAL or PERSONAL
-# Exit code: 1 when it failed, or when it can't run, after saying why.
-run_hook() {
-  local tool="$1" whose="$2" hook_path shown_path
-  set_tool_hook "$tool" "$whose"
+# Exit code: 1 when it failed, or when it may not run, after saying why.
+run_tool_hook() {
+  local tool="$1" hook_path shown_path
+  if ! tool_has_hook "$tool"; then
+    return 0
+  fi
+  set_tool_hook "$tool"
   hook_path="$HOOK_PATH"
-  if [[ -z $hook_path ]]; then
-    return 0
-  fi
   shown_path="$(shorten_home_path "$hook_path")"
-  if [[ $HOOK_STATE != runs ]]; then
-    log debug "$tool: $shown_path doesn't run: $(explain_hook_state "$HOOK_STATE")"
-    return 0
-  fi
-  if [[ $whose == GENERAL && $HOOK_SETTINGS_ARE_WRONG == true ]]; then
-    log error "$tool: didn't run $shown_path: correct the mistakes in $(shorten_home_path "$DOTYARD_CONF_FILE") first. It may turn this hook off"
-    return 1
-  fi
-  check_hook_can_run "$whose" "$hook_path"
+  check_hook_can_run "$hook_path"
   if [[ -n $HOOK_PROBLEM ]]; then
     log error "$tool: didn't run $shown_path: $HOOK_PROBLEM"
     return 1

@@ -6,7 +6,7 @@
 KEEP_CONFIG=false
 
 # Installs a tool's package, puts its configs in place, clones its repos, runs
-# its hooks, and adds it to config.yml. Stops at the first step that fails, and
+# its hook, and adds it to config.yml. Stops at the first step that fails, and
 # config.yml then stays as it was.
 #   $1: the tool
 #   $2: the list of config.yml to put it in: tools or required
@@ -15,7 +15,7 @@ set_up_tool() {
   local tool="$1" config_list="$2"
   install_tool_package "$tool" || return 1
   link_tool_configs "$tool" || return 1
-  run_tool_hooks "$tool" || return 1
+  run_tool_hook "$tool" || return 1
   # A tool that is already required stays required.
   if [[ $config_list == tools ]] && tool_is_in_config "$tool"; then
     return 0
@@ -37,7 +37,7 @@ check_tool_is_not_required() {
 
 # Removes a tool's package, clones and links, and takes it off config.yml. Stops
 # at the first step that fails, and config.yml then stays as it was. What its
-# hooks did is not undone.
+# hook did is not undone.
 #   $1: the tool
 # Exit code: 1 when a step failed, or when the tool is required and --force
 # isn't given.

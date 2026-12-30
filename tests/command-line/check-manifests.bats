@@ -26,7 +26,7 @@ check_created_manifests() {
   create_manifest fd.conf '[[package]]' 'apt = fd-find' '[[link]]' 'folder = ~/elsewhere'
   check_created_manifests
   assert_exit_code 0
-  assert_same_text "1 manifests and 0 hooks are fine" "$output"
+  assert_same_text "1 manifests are fine" "$output"
 }
 
 @test "check-manifests finds unknown sections, keys and managers" {
@@ -92,17 +92,4 @@ manifests/folder.conf: can't be read" "$output"
   create_manifest aether.conf '[[link]]'
   check_created_manifests
   assert_exit_code 0
-}
-
-@test "check-manifests wants a platforms and a dry-run line in every hook" {
-  mkdir "$CHECKED_FOLDER/hooks"
-  printf '%s\n' '# platforms: linux mac' '# dry-run: yes' >"$CHECKED_FOLDER/hooks/good.sh"
-  printf '%s\n' '# platforms: beos' '# dry-run: no' >"$CHECKED_FOLDER/hooks/wrong.sh"
-  echo 'echo "--dry-run"' >"$CHECKED_FOLDER/hooks/without.sh"
-  check_created_manifests
-  assert_exit_code 1
-  assert_same_text 'hooks/without.sh: has no "# platforms: ..." line in its first 30 lines
-hooks/without.sh: has no "# dry-run: yes" line in its first 30 lines
-hooks/wrong.sh: platforms: unknown platform beos
-hooks/wrong.sh: has no "# dry-run: yes" line in its first 30 lines' "$output"
 }

@@ -103,7 +103,7 @@ tool_is_used_here() {
   if tool_misses_graphical_interface "$1"; then
     return 1
   fi
-  # A hook takes care of the platforms that package: doesn't have.
+  # The user's hook takes care of the platforms that package: doesn't have.
   if tool_has_hook "$1"; then
     return 0
   fi
@@ -126,9 +126,9 @@ explain_why_not_used() {
   if tool_misses_graphical_interface "$1"; then
     echo "gui: true, and this machine has no graphical interface"
   elif tool_field_is_set "$1" IS_ONLY_HOOK; then
-    echo "it is only a hook, and that doesn't run here"
+    echo "its hook isn't for this platform"
   else
-    echo "manifest.yml has no package for it here"
+    echo "manifest.yml has no package for it here; $HOOK_HINT"
   fi
 }
 

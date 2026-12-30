@@ -2,8 +2,8 @@
 #
 # Builds dotyard and makes the files that a release ships, in dist/:
 #   dotyard                 the standalone script
-#   dotyard-X.Y.Z.tar.gz    the script with its manifests, hooks, completions,
-#                           man page and README
+#   dotyard-X.Y.Z.tar.gz    the script with its manifests, completions, man page
+#                           and README
 #   dotyard.tar.gz          the same archive under a name that never changes,
 #                           so one download link always gives the latest
 #   bootstrap.ps1           the installer for Windows, as it is in the repo
@@ -33,18 +33,15 @@ STAGING_FOLDER="$(mktemp -d)"
 trap 'rm -rf "$STAGING_FOLDER"' EXIT
 
 # Copy everything the archive holds into the staging folder.
-# manifests/ and hooks/ are left out when they don't exist.
+# manifests/ is left out when it doesn't exist.
 # Arguments: none
 copy_files_to_staging_folder() {
   local archive_folder="$STAGING_FOLDER/$ARCHIVE_FOLDER_NAME"
-  local shipped_folder
   mkdir "$archive_folder"
   cp "$OUTPUT_FOLDER/dotyard" "$REPO_ROOT/README.md" "$archive_folder/"
-  for shipped_folder in manifests hooks; do
-    if [[ -d $REPO_ROOT/$shipped_folder ]]; then
-      cp -R "$REPO_ROOT/$shipped_folder" "$archive_folder/"
-    fi
-  done
+  if [[ -d $REPO_ROOT/manifests ]]; then
+    cp -R "$REPO_ROOT/manifests" "$archive_folder/"
+  fi
   "$REPO_ROOT/scripts/build-man-and-completions" --version "$VERSION" --output "$archive_folder"
 }
 

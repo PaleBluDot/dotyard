@@ -16,7 +16,7 @@
 #                                             destination
 #   MANIFEST_tool_<tool>_CLONES               lines of: repo and destination
 # <platform> is "all" when the manifest doesn't name one. find-hooks.sh adds
-# variables for the tool's hooks.
+# variables for the tool's hook.
 
 # true once manifest.yml has been read.
 MANIFEST_LOADED=false

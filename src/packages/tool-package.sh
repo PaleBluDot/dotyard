@@ -44,7 +44,7 @@ report_nothing_to_install() {
     return 0
   fi
   tool_command_name="$(print_tool_command "$tool")"
-  log warn "$tool: $tool_command_name isn't installed, and manifest.yml has nothing to install it on ${PLATFORM:-this platform}"
+  log warn "$tool: $tool_command_name isn't installed, and manifest.yml has nothing to install it on ${PLATFORM:-this platform}; $HOOK_HINT"
   NEXT_STEPS+="$tool: install $tool_command_name (manifest.yml has nothing to install it on ${PLATFORM:-this platform})"$'\n'
 }
 

@@ -1,21 +1,17 @@
-# Checks a hook's file before it runs: may it run, can it, and does it know
-# --dry-run.
+# Decides whether a hook may run. A hook does anything the user can do, so
+# dotyard only runs one that is the user's own and that nobody else can change.
 
 # Why a hook can't run. Set by check_hook_can_run.
 HOOK_PROBLEM=""
 
 # Puts in HOOK_PROBLEM why a hook must not or can't run. Empty when it is fine.
-#   $1: whose hook: GENERAL or PERSONAL
-#   $2: the path of the hook
+#   $1: the path of the hook
 check_hook_can_run() {
-  local whose="$1" hook_path="$2" shown_path first_characters=""
-  shown_path="$(shorten_home_path "$hook_path")"
+  local hook_path="$1" first_characters=""
   HOOK_PROBLEM=""
-  if [[ $whose == PERSONAL ]]; then
-    set_write_access_problem "$hook_path"
-    if [[ -n $HOOK_PROBLEM ]]; then
-      return 0
-    fi
+  set_write_access_problem "$hook_path"
+  if [[ -n $HOOK_PROBLEM ]]; then
+    return 0
   fi
   if [[ ! -r $hook_path ]]; then
     HOOK_PROBLEM="it can't be read"
@@ -29,19 +25,24 @@ check_hook_can_run() {
   if [[ $first_characters != '#!' ]]; then
     HOOK_PROBLEM="it has no #! line, so it isn't clear which program runs it"
   elif [[ ! -x $hook_path ]]; then
-    HOOK_PROBLEM="it has no permission to run; fix it with: chmod +x $shown_path"
+    HOOK_PROBLEM="it has no permission to run; fix it with: chmod +x $(shorten_home_path "$hook_path")"
   fi
 }
 
-# Puts in HOOK_PROBLEM that others can change a personal hook. They would then
-# decide what runs as this user. In a folder that others can write to, they can
-# replace the file, so its folders count too, up to dotyard's settings folder.
+# Puts in HOOK_PROBLEM that a hook isn't the user's, or that others can change
+# it. In a folder that others can write to, they can replace the file, so its
+# folders count too, up to dotyard's settings folder.
 #   $1: the path of the hook
 set_write_access_problem() {
   local hook_path="$1" real_folder checked_path
+  # -O: the file belongs to this user. A link is followed.
+  if [[ ! -O $hook_path ]]; then
+    HOOK_PROBLEM="the file isn't yours. Read it, then make your own copy of it"
+    return 0
+  fi
   # The hook can be a link to a file somewhere else.
   real_folder="$(folder_of_real_file "$hook_path")" || real_folder=""
-  for checked_path in "$hook_path" "$real_folder" "$PERSONAL_HOOKS_DIR" "$CONFIG_DIR"; do
+  for checked_path in "$hook_path" "$real_folder" "$HOOKS_DIR" "$CONFIG_DIR"; do
     if [[ -n $checked_path ]] && others_can_write "$checked_path"; then
       HOOK_PROBLEM="others can write to $(shorten_home_path "$checked_path"), so they could decide what runs as you. Look at what is in the hook, then make it only yours: chmod go-w $(shorten_home_path "$checked_path")"
       return 0
@@ -68,16 +69,6 @@ others_can_write() {
     return 0
   fi
   return 1
-}
-
-# Says whether every user of this machine can write to a folder, such as /tmp.
-#   $1: the path. A link is followed.
-# Exit code: 0 when everyone can, 1 when not.
-everyone_can_write() {
-  local permissions
-  # The same columns as in others_can_write.
-  read -r permissions _ <<<"$(ls -ldL "$1" 2>/dev/null)"
-  [[ ${permissions:8:1} == w ]]
 }
 
 # Says whether a hook knows --dry-run: when it has the line "# dry-run: yes" at

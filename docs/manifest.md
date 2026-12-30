@@ -92,7 +92,7 @@ The tool's name isn't in the file, because the file name says it.
 
 **With `[[package]]`, only the package managers it lists can install the tool.**
 There is no fallback to the tool's name. A tool with only `brew` is not
-available on Debian, unless its [hook](hooks.md) covers Debian. Without
+available on Debian, unless [a hook of your own](hooks.md) installs it. Without
 `[[package]]`, the tool's name is used with the system's package manager (the first
 one in each row).
 
@@ -111,8 +111,8 @@ brew = -
 - AUR packages go under `yay` or `paru`. Both also install normal pacman
   packages, so a list that mixes the two goes there as well.
 - A `pacman` package that isn't in the machine's repos is tried in the AUR.
-- An empty `[[package]]` section means no package manager has it: only the hook
-  can install it.
+- An empty `[[package]]` section means no package manager has it: only
+  [a hook of your own](hooks.md) can install it.
 
 ### command
 
@@ -199,7 +199,7 @@ Use it when the package name is the default. A tool that needs `[[package]]` is
 already limited by the package managers it lists.
 
 A tool is available on a platform when `platforms` allows it (or isn't there),
-and a package manager or the tool's hook covers it.
+and a package manager or your own hook covers it.
 
 ## Your own settings: dotyard.conf
 
@@ -227,9 +227,6 @@ espanso
 fd
 my-own-tool
 
-[[hooks]]
-bash = off
-
 [[espanso.link]]
 folder = ~/somewhere/else
 
@@ -250,7 +247,6 @@ Every section can be left out.
 | | `backup_suffix`: the ending of backups, normally `.bak` |
 | `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
 | `[[tools]]` | One tool name on each line: the other tools used here |
-| `[[hooks]]` | Tool = `off`: [turns off dotyard's hook](hooks.md#turn-off-a-general-hook) for it |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
 
 Only `[[required]]` and `[[tools]]` take names without ` = `, and they take
@@ -297,5 +293,5 @@ scripts/check-manifests
 ```
 
 It needs only Bash. It reports lines, sections, keys, package managers and
-platforms that it doesn't know, wrong values, fields that only repeat a default,
-and hooks without a platforms or dry-run line.
+platforms that it doesn't know, wrong values, and fields that only repeat a
+default.
