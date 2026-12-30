@@ -1,0 +1,5 @@
+# herdr, runs several coding agents side by side in the terminal.
+version: 1
+platforms: [arch, mac]
+links:
+  config.toml: $HOME/.config/herdr/config.toml

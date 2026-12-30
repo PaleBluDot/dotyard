@@ -1,0 +1,3 @@
+# tmux, a terminal multiplexer.
+version: 1
+platforms: [linux, mac]

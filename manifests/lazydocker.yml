@@ -1,0 +1,12 @@
+# lazydocker, Docker in the terminal.
+# lazydocker reads its config from a different folder on each system.
+version: 1
+package:
+  pacman: lazydocker
+  brew: lazydocker
+  winget: JesseDuffield.Lazydocker
+links:
+  config.yml:
+    linux: $HOME/.config/lazydocker/config.yml
+    mac: $HOME/Library/Application Support/jesseduffield/lazydocker/config.yml
+    windows: $HOME/AppData/Roaming/jesseduffield/lazydocker/config.yml

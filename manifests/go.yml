@@ -1,0 +1,14 @@
+# Go, the programming language.
+# Go reads env from a different folder on each system.
+version: 1
+package:
+  pacman: go
+  apt: golang-go
+  dnf: golang
+  brew: go
+  winget: GoLang.Go
+links:
+  env:
+    linux: $HOME/.config/go/env
+    mac: $HOME/Library/Application Support/go/env
+    windows: $HOME/AppData/Roaming/go/env

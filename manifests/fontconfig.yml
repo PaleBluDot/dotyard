@@ -1,0 +1,4 @@
+# fontconfig, which fonts programs use.
+version: 1
+platforms: [linux, mac]
+command: fc-list

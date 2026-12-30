@@ -1,0 +1,9 @@
+# Obsidian, a notes app.
+version: 1
+package:
+  pacman: obsidian
+  brew: obsidian
+  winget: Obsidian.Obsidian
+links:
+  user-flags.conf:
+    linux: $HOME/.config/obsidian/user-flags.conf   # nowhere else reads it

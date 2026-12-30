@@ -1,0 +1,14 @@
+# Warp, a terminal.
+# Debian and Fedora: hooks/warp.sh adds Warp's apt or dnf repo and installs
+# it from there.
+version: 1
+package:
+  yay: warp-terminal-bin
+  brew: warp
+  winget: Warp.Warp
+command: warp-terminal
+links:
+  themes:
+    linux: $HOME/.local/share/warp-terminal/themes
+    mac: $HOME/.warp/themes
+    windows: $HOME/AppData/Roaming/warp/Warp/data/themes

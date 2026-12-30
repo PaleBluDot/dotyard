@@ -1,0 +1,11 @@
+# gh, the GitHub CLI.
+# Only config.yml: gh keeps its login in hosts.yml, in the same folder.
+version: 1
+package:
+  pacman: github-cli
+  apt: gh
+  dnf: gh
+  brew: gh
+  winget: GitHub.cli
+links:
+  config.yml: $HOME/.config/gh/config.yml

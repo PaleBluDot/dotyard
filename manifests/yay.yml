@@ -1,0 +1,7 @@
+# yay, installs packages from the AUR on Arch.
+# Installed first, so packages from the AUR can follow.
+version: 1
+priority: high
+platforms: [arch]
+links:
+  config.json: $HOME/.config/yay/config.json

@@ -1,0 +1,8 @@
+# Command line flags for the Chromium browser.
+# config/chromium-flags.conf is a single file, not a folder.
+version: 1
+package:
+  pacman: chromium
+  apt: chromium
+  dnf: chromium
+command: chromium
