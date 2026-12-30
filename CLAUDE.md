@@ -104,7 +104,9 @@ docs say what works today.
 ## How a change gets into dev
 
 1. **`builder`** builds it, fast, and opens the pull request.
-2. **`reviewer`** reads the pull request and reports. It changes nothing.
+2. **`reviewer`** leads the review. It calls the specialists the change needs, such as
+   `security-reviewer` or `accessibility-reviewer`, and writes one report. None of them
+   changes anything.
 3. **`refactorer`** fixes and simplifies from that report, on the same branch.
 4. It is squashed into `dev`, once the checks pass.
 
@@ -114,7 +116,8 @@ number to run steps 2 to 4. A review of the whole code base happens only when th
 owner asks, split by area.
 
 Subagents work in Claude Code's own worktrees, in `.claude/worktrees/`. Remove each
-one when its work is pushed. Run at most four subagents at once.
+one when its work is pushed. Run at most four subagents at once. The specialists of a
+review count too.
 
 ### Split the work so that nothing waits
 
