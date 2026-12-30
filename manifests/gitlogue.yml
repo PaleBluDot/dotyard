@@ -1,5 +1,0 @@
-# gitlogue, replays git history in the terminal.
-version: 1
-platforms: [arch, mac]
-links:
-  config.toml: $HOME/.config/gitlogue/config.toml

@@ -1,8 +1,0 @@
-# btop, a system monitor.
-version: 1
-package:
-  pacman: btop
-  apt: btop
-  dnf: btop
-  brew: btop
-  winget: aristocratos.btop4win

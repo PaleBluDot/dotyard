@@ -5,7 +5,7 @@
 # Neither distro has a Warp package, so this adds Warp's own apt or dnf repo
 # (signed with Warp's key) and installs warp-terminal from it. After that,
 # Warp is updated together with the system. Every other platform installs
-# Warp from manifests/warp.yml.
+# Warp from manifests/warp.conf.
 #
 # Arguments from dotyard: --dry-run, --verbose, --force. Prints nothing when
 # there is nothing to do; "next: ..." lines go to dotyard's Next steps.
@@ -91,7 +91,7 @@ install_warp_with_dnf() {
   echo "warp: installed warp-terminal"
 }
 
-# manifests/warp.yml covers the other platforms.
+# manifests/warp.conf covers the other platforms.
 case "${DOTYARD_PLATFORM:-}" in
   debian | fedora) ;;
   *) exit 0 ;;

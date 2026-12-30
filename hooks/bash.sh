@@ -3,7 +3,7 @@
 # dotyard hook for bash. Runs after its links.
 #
 # A bash login shell reads only the first of ~/.bash_profile, ~/.bash_login
-# and ~/.profile. manifests/bash.yml links ~/.profile, so a ~/.bash_profile
+# and ~/.profile. manifests/bash.conf links ~/.profile, so a ~/.bash_profile
 # left by the OS (Arch, Git for Windows) or by an old link would hide it.
 # This hook moves ~/.bash_profile out of the way:
 #
