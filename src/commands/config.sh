@@ -159,7 +159,7 @@ cmd_config() {
   case "$action" in
     get)
       check_argument_count 1 $# "get <key>"
-      warn_about_incomplete_settings
+      warn_about_config_mistakes
       print_one_setting "$1"
       ;;
     set)
@@ -168,7 +168,7 @@ cmd_config() {
       ;;
     print)
       check_argument_count 0 $# "print"
-      warn_about_incomplete_settings
+      warn_about_config_mistakes
       print_all_settings
       ;;
     path)
@@ -180,12 +180,4 @@ cmd_config() {
       exit 2
       ;;
   esac
-}
-
-# Warns when dotyard.conf has a mistake in it: a setting on a wrong line doesn't
-# count, so what is printed can be incomplete.
-warn_about_incomplete_settings() {
-  if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
-    log warn "dotyard.conf has mistakes in it, so this can be incomplete; run: dotyard doctor"
-  fi
 }

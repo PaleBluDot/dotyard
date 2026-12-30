@@ -76,7 +76,8 @@ set_full_folder_path() {
   if [[ $FULL_PATH != /* ]]; then
     FULL_PATH="$PWD/$FULL_PATH"
   fi
-  if [[ -d $FULL_PATH ]]; then
+  # -x: cd fails in a folder that the user may not open.
+  if [[ -d $FULL_PATH && -x $FULL_PATH ]]; then
     # Takes out parts such as . and .. and a / at the end.
     FULL_PATH="$(cd "$FULL_PATH" && pwd)"
   else

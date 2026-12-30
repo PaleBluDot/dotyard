@@ -2,24 +2,22 @@
 #
 # This prepares the run. The setup screen in ui/setup-screen.sh does the rest.
 
-# Says how to get a dotfiles repo, for a machine that has none yet.
+# Says how to get a dotfiles repo, for when dotyard knows none that it can use.
 explain_first_steps() {
   if [[ -n $DOTYARD_REPO ]]; then
     print_always "$(print_missing_repo_message)"
     print_always ""
   fi
-  print_always "dotyard sets up the tools in your dotfiles repo, and this machine has none yet."
+  print_always "dotyard sets up the tools in your dotfiles repo. Where is it?"
   print_always ""
-  print_always "  You have one online:      dotyard init <git address or owner/repo>"
-  print_always "  You have one in a folder: dotyard init --path <folder>"
-  print_always "  You don't have one yet:   dotyard init"
+  print_always "$(print_ways_to_get_repo)"
   print_always ""
   print_always "After that, dotyard setup lets you choose your tools."
 }
 
 # Runs dotyard setup. On a machine without a dotfiles repo it only explains what
 # to do first.
-# Exit code: 1 when something went wrong, 2 when it gets an argument.
+# Exit code: 1 when something went wrong or dotyard.conf has a mistake in it, 2 when it gets an argument.
 #
 # shellcheck disable=SC2120  # main passes the arguments, through "cmd_$name"
 cmd_setup() {
@@ -30,6 +28,8 @@ cmd_setup() {
     exit 2
   fi
   if ! dotfiles_repo_is_there; then
+    # The mistake can be in the line that says where the repo is.
+    stop_at_config_mistakes
     explain_first_steps
     return 0
   fi

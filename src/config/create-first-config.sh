@@ -35,34 +35,42 @@ find_commit_that_deleted_config_yaml() {
   fi
 }
 
+# Prints the config.yml that the first dotyard.conf is made from: an older
+# dotyard's, or else the old dotfiles script's. Nothing when neither is there.
+print_old_config_yml() {
+  local old_config_file
+  for old_config_file in "$CONFIG_DIR/config.yml" "${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/config.yml"; do
+    if [[ -f $old_config_file ]]; then
+      printf '%s\n' "$old_config_file"
+      return 0
+    fi
+  done
+}
+
 # Looks for an old config and sets OLD_CONFIG_RECORDS (see read-old-config.sh),
 # OLD_CONFIG_ORIGIN and OLD_CONFIG_IS_FROM_DOTYARD. Stops the run with exit code
 # 1 when there is one that can't be read: with a new dotyard.conf in place, it
 # would never be looked at again.
 find_old_config() {
-  local dotyard_config_yml="$CONFIG_DIR/config.yml"
-  local dotfiles_script_config="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/config.yml"
   local old_config_yaml="$DOTYARD_REPO/config/dotfiles/config.yaml" old_text deleting_commit
   local old_config_file
   OLD_CONFIG_RECORDS=""
   OLD_CONFIG_ORIGIN=""
   OLD_CONFIG_IS_FROM_DOTYARD=false
 
-  for old_config_file in "$dotyard_config_yml" "$dotfiles_script_config"; do
-    if [[ ! -f $old_config_file ]]; then
-      continue
-    fi
+  old_config_file="$(print_old_config_yml)"
+  if [[ -n $old_config_file ]]; then
     OLD_CONFIG_ORIGIN="$(shorten_home_path "$old_config_file")"
     if [[ ! -r $old_config_file ]]; then
       log error "can't read $OLD_CONFIG_ORIGIN, which has your tools and settings; make it readable, or move it away to start without it"
       exit 1
     fi
-    if [[ $old_config_file == "$dotyard_config_yml" ]]; then
+    if [[ $old_config_file == "$CONFIG_DIR/config.yml" ]]; then
       OLD_CONFIG_IS_FROM_DOTYARD=true
     fi
     read_old_config_file "$old_config_file"
     return 0
-  done
+  fi
 
   # Then config.yaml in the repo.
   if [[ -f $old_config_yaml ]]; then
@@ -197,6 +205,7 @@ create_first_config() {
 # taken over yet.
 import_old_settings() {
   local old_config_file
+  local what_is_needed="the dotfiles repo with your tools; run: dotyard init --path <folder>"
   if [[ -e $DOTYARD_CONFIG || -L $DOTYARD_CONFIG ]]; then
     return 0
   fi
@@ -205,10 +214,13 @@ import_old_settings() {
   if [[ -f $DOTYARD_CONFIG || $DRY_RUN == true ]]; then
     return 0
   fi
-  for old_config_file in "$CONFIG_DIR/config.yml" "${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/config.yml"; do
-    if [[ -f $old_config_file ]]; then
-      log error "your older settings in $(shorten_home_path "$old_config_file") have to go into dotyard.conf first, and that needs your dotfiles repo; run: DOTYARD_REPO=<folder of the repo> dotyard doctor"
-      return 1
-    fi
-  done
+  old_config_file="$(print_old_config_yml)"
+  if [[ -z $old_config_file ]]; then
+    return 0
+  fi
+  if [[ -f $DOTYARD_TOOLS ]] && ! command -v yq >/dev/null 2>&1; then
+    what_is_needed="yq, which isn't installed; run: dotyard doctor"
+  fi
+  log error "your older settings in $(shorten_home_path "$old_config_file") have to go into dotyard.conf first, and that needs $what_is_needed"
+  return 1
 }

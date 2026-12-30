@@ -16,7 +16,12 @@ print_yaml_error() {
 check_manifest() {
   local yaml_error
   if ! dotfiles_repo_is_there; then
-    report_failed_check "$(print_missing_repo_message)"
+    if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
+      # The mistake can be in the line that says where the repo is.
+      report_config_mistakes
+    else
+      report_failed_check "$(print_missing_repo_message)"
+    fi
     return 0
   fi
   if [[ ! -f $DOTYARD_TOOLS ]]; then

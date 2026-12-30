@@ -122,6 +122,7 @@ skip_without_shell() {
   assert_same_text "" "$(complete_words dotyard config print sh)"
   mkdir "$FAKE_HOME/.config/my tool"
   assert_same_text "my tool" "$(HOME="$FAKE_HOME" complete_words dotyard add "my")"
+  assert_same_text "" "$(complete_words dotyard init --path "$DOTFILES_REPO/c")"
   # With nothing to offer, dirnames makes Bash look for folders.
   assert_same_text "" "$(complete_words dotyard backup "$DOTFILES_REPO/c")"
   assert_same_text "complete -o dirnames -F _dotyard dotyard" "$(complete -p dotyard)"

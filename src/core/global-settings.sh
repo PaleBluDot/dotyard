@@ -17,8 +17,8 @@ DOTYARD_VERSION="0.0.0-dev"
 # The folder used when nothing else names one, and where dotyard init puts a repo.
 readonly DEFAULT_REPO_FOLDER="$HOME/dotfiles"
 
-# DOTYARD_REPO as it was in the environment. Later in the run it is the folder
-# that was found.
+# DOTYARD_REPO as it was in the environment. choose_dotfiles_repo makes it a full
+# path. DOTYARD_REPO itself is the folder that was found, later in the run.
 REPO_FROM_ENVIRONMENT="${DOTYARD_REPO:-}"
 
 # dotyard's own repo on GitHub, its releases, and the folder that the curl

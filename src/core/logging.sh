@@ -130,6 +130,9 @@ log() {
       ;;
   esac
 
+  # The terminal can be shared or recorded, so no password there either.
+  set_message_without_passwords "$message"
+  message="$MESSAGE_WITHOUT_PASSWORDS"
   write_to_log_file "$label" "$message"
   write_log_message_to_journal "$level" "$message"
 

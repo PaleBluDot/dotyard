@@ -40,17 +40,21 @@ folder_is_dotfiles_repo() {
 # it to nothing when there is none.
 choose_dotfiles_repo() {
   local repo_setting
+  # Read here first: inside $(...) it would have to be read again later. Also when
+  # the environment names the repo, so that a mistake in dotyard.conf is known.
+  load_machine_config
   if [[ -n $REPO_FROM_ENVIRONMENT ]]; then
-    DOTYARD_REPO="$REPO_FROM_ENVIRONMENT"
+    # init saves this path and compares it with others, so it has to be a full one.
+    set_full_folder_path "$REPO_FROM_ENVIRONMENT"
+    REPO_FROM_ENVIRONMENT="$FULL_PATH"
+    DOTYARD_REPO="$FULL_PATH"
     log debug "DOTYARD_REPO from the environment: $DOTYARD_REPO"
     return 0
   fi
   DOTYARD_REPO=""
-  # Read here first: inside $(...) it would have to be read again later.
-  load_machine_config
   repo_setting="$(print_setting repo)"
   if [[ -n $repo_setting ]]; then
-    expand_home_folder "$repo_setting"
+    set_full_folder_path "$repo_setting"
     DOTYARD_REPO="$FULL_PATH"
     log debug "DOTYARD_REPO from the repo setting: $DOTYARD_REPO"
   elif folder_is_dotfiles_repo "$DEFAULT_REPO_FOLDER"; then
@@ -96,19 +100,35 @@ find_dotfiles_repo() {
   set_dotfiles_repo_paths
 }
 
-# Says whether there is a folder where the dotfiles repo should be.
+# Says whether dotyard knows a dotfiles repo, and it is there and can be used.
 dotfiles_repo_is_there() {
-  [[ -n $DOTYARD_REPO && -d $DOTYARD_REPO ]]
+  [[ -n $DOTYARD_REPO ]] && folder_is_dotfiles_repo "$DOTYARD_REPO"
+}
+
+# Prints the ways to give dotyard a dotfiles repo, one per line. The repo that is
+# already there comes first: a new one is no help to somebody who has one.
+print_ways_to_get_repo() {
+  echo "  It is on this machine:  dotyard init --path <folder>"
+  echo "  It is online:           dotyard init <git address or owner/repo>"
+  echo "  You don't have one yet: dotyard init"
 }
 
 # Prints why there is no dotfiles repo and what to do, for messages.
 print_missing_repo_message() {
+  local problem="isn't there"
   if [[ -z $DOTYARD_REPO ]]; then
-    echo "no dotfiles repo on this machine yet; run: dotyard init <git address or owner/repo>, or dotyard init for a new one"
-  elif [[ -n $REPO_FROM_ENVIRONMENT ]]; then
-    echo "DOTYARD_REPO is set to $DOTYARD_REPO, but that folder doesn't exist; correct it, or run: dotyard init"
+    echo "dotyard doesn't know where your dotfiles repo is"
+    print_ways_to_get_repo
+    return 0
+  fi
+  if [[ -e $DOTYARD_REPO ]]; then
+    problem="isn't a git repo with a config/ folder in it"
+  fi
+  if [[ -n $REPO_FROM_ENVIRONMENT ]]; then
+    # init can't help here: the variable comes before what init saves.
+    echo "DOTYARD_REPO is set to $DOTYARD_REPO, but that $problem; correct it, or take it out of your shell's startup file"
   else
-    echo "the repo setting is $DOTYARD_REPO, but that folder doesn't exist; correct it with: dotyard config set repo <folder>, or run: dotyard init --path <folder>"
+    echo "the repo setting is $DOTYARD_REPO, but that $problem; correct it with: dotyard init --path <folder>"
   fi
 }
 
@@ -116,6 +136,8 @@ print_missing_repo_message() {
 # do. For commands that need one.
 require_dotfiles_repo() {
   if ! dotfiles_repo_is_there; then
+    # The mistake can be in the line that says where the repo is.
+    stop_at_config_mistakes
     log error "$(print_missing_repo_message)"
     exit 1
   fi

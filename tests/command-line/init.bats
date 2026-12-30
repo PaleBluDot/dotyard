@@ -136,6 +136,33 @@ assert_remembered_repo() {
   assert_nothing_at "$FAKE_HOME/.config/dotyard/dotyard.conf"
 }
 
+@test "a clone that fails halfway stays, and init says to remove it" {
+  # git can download this repo, but writing its files fails.
+  echo "* filter=broken" >"$DOTFILES_REPO/.gitattributes"
+  git -C "$DOTFILES_REPO" add .gitattributes
+  commit_in_repo "$DOTFILES_REPO" "test: use a filter"
+  printf '[filter "broken"]\n  smudge = false\n  required = true\n' >>"$FAKE_HOME/.gitconfig"
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 1
+  assert_contains "$stderr" "the repo in ~/dotfiles is incomplete"
+  assert_contains "$stderr" "Remove that folder"
+  assert_not_contains "$stderr" "couldn't clone"
+  if [[ ! -d $FAKE_HOME/dotfiles/.git ]]; then
+    fail_test "expected the incomplete clone to stay"
+  fi
+  assert_nothing_at "$DOTYARD_CONFIG_FILE"
+}
+
+@test "init says to remove the new folder when git init fails" {
+  # A pretend git that can't make a repo.
+  printf '#!/bin/sh\nexit 1\n' >"$FAKE_MACHINE/commands/git"
+  chmod 755 "$FAKE_MACHINE/commands/git"
+  run --separate-stderr dotyard init
+  assert_exit_code 1
+  assert_contains "$stderr" "the repo in ~/dotfiles is incomplete"
+  assert_nothing_at "$DOTYARD_CONFIG_FILE"
+}
+
 @test "init --dry-run changes nothing" {
   local home_before
   home_before="$(describe_home_and_repo)"
@@ -152,6 +179,86 @@ assert_remembered_repo() {
   assert_exit_code 2
   assert_not_contains "$stderr" "secret-word"
   assert_not_contains "$(cat "$JOURNAL" "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-word"
+}
+
+@test "init refuses addresses with a login, a command or a token in them" {
+  local address
+  for address in "HTTPS://secret-word@example.com/dots" "Http://me:secret-word@example.com/dots" \
+    "ssh://me:secret-word@example.com/dots" "ext::sh -c secret-word/x" \
+    "https://example.com/dots?token=secret-word"; do
+    run --separate-stderr dotyard init "$address"
+    assert_exit_code 2
+    assert_not_contains "$output$stderr" "secret-word"
+  done
+  assert_nothing_at "$FAKE_HOME/dotfiles"
+}
+
+@test "init doesn't show a password when it gets too many words" {
+  run --separate-stderr dotyard init "https://me:secret-word@example.com/dots" more
+  assert_exit_code 2
+  assert_contains "$stderr" "init takes one address"
+  assert_not_contains "$output$stderr" "secret-word"
+}
+
+@test "messages on the terminal have no password in them" {
+  EXTRA_ENVIRONMENT=(DOTYARD_REPO="/https://me:secret-word@example.com/dots")
+  run --separate-stderr dotyard list aliases
+  assert_exit_code 1
+  assert_contains "$stderr" "example.com/dots"
+  assert_not_contains "$stderr" "secret-word"
+}
+
+@test "init --path starts the setup screen without a warning about --path" {
+  skip_without_terminal_support
+  rm "$FAKE_HOME/.gitconfig"
+  # An Enter for every question.
+  run dotyard_with_answer $'\n\n\n\n' init --path "$DOTFILES_REPO"
+  assert_exit_code 0
+  assert_contains "$output" "starship"
+  assert_not_contains "$output" "--path has no effect"
+}
+
+@test "init saves the full path of a relative DOTYARD_REPO" {
+  cd "$FAKE_MACHINE"
+  EXTRA_ENVIRONMENT=(DOTYARD_REPO=dotfiles)
+  run --separate-stderr dotyard init
+  assert_exit_code 0
+  EXTRA_ENVIRONMENT=(DOTYARD_REPO=)
+  assert_remembered_repo "$DOTFILES_REPO"
+}
+
+@test "a slash at the end of DOTYARD_REPO gives no warning" {
+  EXTRA_ENVIRONMENT=(DOTYARD_REPO="$DOTFILES_REPO/")
+  run --separate-stderr dotyard init --path "$DOTFILES_REPO"
+  assert_exit_code 0
+  assert_same_text "" "$stderr"
+}
+
+@test "init doesn't replace the setting of a repo that isn't there now" {
+  mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
+  printf '[[settings]]\nrepo = /mnt/drive/dotfiles\n' >"$DOTYARD_CONFIG_FILE"
+  local address
+  for address in "" "$DOTFILES_REPO"; do
+    # shellcheck disable=SC2086  # no argument at all for the empty one
+    run --separate-stderr dotyard init $address
+    assert_exit_code 1
+    assert_contains "$stderr" "/mnt/drive/dotfiles"
+    assert_contains "$stderr" "--path"
+    assert_nothing_at "$FAKE_HOME/dotfiles"
+    assert_remembered_repo "/mnt/drive/dotfiles"
+  done
+}
+
+@test "a mistake in dotyard.conf is shown instead of a missing repo" {
+  mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
+  printf '[[settings]]\nrepoo = ~/code/dotfiles\n' >"$DOTYARD_CONFIG_FILE"
+  local command_name
+  for command_name in setup status link update doctor; do
+    run --separate-stderr dotyard "$command_name"
+    assert_exit_code 1
+    assert_contains "$stderr" "repoo"
+    assert_not_contains "$output$stderr" "dotyard init"
+  done
 }
 
 @test "init says so when DOTYARD_REPO names another folder" {
@@ -181,7 +288,8 @@ assert_remembered_repo() {
     # shellcheck disable=SC2086  # one argument for each word
     run --separate-stderr dotyard $command_line
     assert_exit_code 1
-    assert_contains "$stderr" "dotyard init"
+    assert_contains "$stderr" "doesn't know where your dotfiles repo is
+  It is on this machine:  dotyard init --path <folder>"
   done
   # Nothing was cloned or made.
   assert_nothing_at "$FAKE_HOME/dotfiles"

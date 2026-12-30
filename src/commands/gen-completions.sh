@@ -78,6 +78,11 @@ EOF
 # Fills COMPREPLY. Bash calls this when Tab is pressed.
 _dotyard() {
   local current_word="${COMP_WORDS[COMP_CWORD]}" command_name="" position choice
+  COMPREPLY=()
+  # A folder comes after --path. With nothing in COMPREPLY, Bash offers folders.
+  if [[ ${COMP_WORDS[COMP_CWORD - 1]} == --path ]]; then
+    return
+  fi
   # The first word that isn't a flag is the command.
   for ((position = 1; position < COMP_CWORD; position++)); do
     if [[ ${COMP_WORDS[position]} != -* ]]; then
@@ -101,7 +106,6 @@ EOF
   cat <<'EOF'
     *) compopt +o dirnames 2>/dev/null || true ;;
   esac
-  COMPREPLY=()
   while IFS= read -r choice; do
     if [[ $choice == "$current_word"* ]]; then
       COMPREPLY+=("$choice")
@@ -255,12 +259,14 @@ EOF
     for flag in $flags; do
       print_fish_flag "$flag" "$condition"
     done
+    # config is the only command with something else to offer for its second word.
+    if [[ $name == config ]]; then
+      printf "complete -c dotyard -n '%s; and not __dotyard_needs_setting_name' -a '%s'\n" "$condition" "$choices"
+      printf "complete -c dotyard -n '__dotyard_needs_setting_name' -a '%s'\n" "$CONF_SETTINGS"
+      continue
+    fi
     case "$choices" in
       none) ;;
-      "get set print path")
-        printf "complete -c dotyard -n '%s; and not __dotyard_needs_setting_name' -a '%s'\n" "$condition" "$choices"
-        printf "complete -c dotyard -n '__dotyard_needs_setting_name' -a '%s'\n" "$CONF_SETTINGS"
-        ;;
       folders) printf "complete -c dotyard -n '%s' -a '(__fish_complete_directories)'\n" "$condition" ;;
       *) printf "complete -c dotyard -n '%s' -a %s\n" "$condition" "$(print_quoted "($(print_choices_command "$choices"))")" ;;
     esac
