@@ -218,18 +218,13 @@ _real_dir() {
   (cd "$(dirname "$src")" 2>/dev/null && pwd -P)
 }
 
-# DOTYARD_DIR is the folder this script lives in, following symlinks: its
-# own helpers are there (bin/theme-set, lib/opsignin, lib/sshkeys).
 # DOTFILES is the dotfiles repo (config/). It comes from the environment
-# when set. Otherwise: the repo ~/.local/bin/dotfiles links to, then
-# SUGGESTED_DOTFILES_DIR, each only when it has a manifest.yml.
-DOTYARD_DIR=""
+# when set. Otherwise: the folder this script lives in, following symlinks,
+# then the repo ~/.local/bin/dotfiles links to, then SUGGESTED_DOTFILES_DIR,
+# each only when it has a manifest.yml.
 resolve_dotfiles() {
-  DOTYARD_DIR=""
   if [[ -n ${BASH_SOURCE[0]:-} && -f ${BASH_SOURCE[0]} ]]; then
     RUNNING_FROM_FILE=true
-    DOTYARD_DIR="$(_real_dir "${BASH_SOURCE[0]}")"
-    log debug "DOTYARD_DIR: $DOTYARD_DIR"
   fi
   if [[ -n ${DOTFILES:-} ]]; then
     log debug "DOTFILES from the environment: $DOTFILES"
@@ -240,11 +235,15 @@ resolve_dotfiles() {
   else
     DOTFILES=""
     if [[ $RUNNING_FROM_FILE == true ]]; then
-      local dir="" link="$HOME/.local/bin/dotfiles"
+      local own dir="" link="$HOME/.local/bin/dotfiles"
+      own="$(_real_dir "${BASH_SOURCE[0]}")"
       if [[ -L $link && -e $link ]]; then
         dir="$(_real_dir "$link")" || dir=""
       fi
-      if [[ -n $dir && -f $dir/config/dotfiles/manifest.yml ]]; then
+      if [[ -f $own/config/dotfiles/manifest.yml ]]; then
+        DOTFILES="$own"
+        log debug "DOTFILES not set; using the script's folder: $DOTFILES"
+      elif [[ -n $dir && -f $dir/config/dotfiles/manifest.yml ]]; then
         DOTFILES="$dir"
         log debug "DOTFILES not set; using the repo ~/.local/bin/dotfiles links to: $DOTFILES"
       elif [[ -f $SUGGESTED_DOTFILES_DIR/config/dotfiles/manifest.yml ]]; then
@@ -2887,18 +2886,110 @@ _uncopy_path() {
   fi
 }
 
+# opsignin — sign in to the 1Password CLI once, for every shell, until shutdown.
+#
+# A plain op signin lasts 30 minutes unused and only in the shell that ran
+# it. opsignin keeps one session for all of them instead:
+#   - uses the shared session when it still works (no password);
+#   - otherwise asks for your 1Password password (op signin) and saves the
+#     session to $XDG_RUNTIME_DIR/op-session: owner-only, in memory (tmpfs),
+#     gone at shutdown. New shells load it (config/shell/env);
+#   - keeps it alive: a background loop makes one 1Password call every 20
+#     minutes (OPSIGNIN_INTERVAL seconds, default 1200), so the 30-minute
+#     idle limit never comes (if 1Password ends it anyway, the next opsignin
+#     asks again).
+# The trade-off: until shutdown (or opsignout), anything running as you can
+# use your vaults without the password.
+#
+# sshkeys, sshregister, sshauthorize and dotfiles.sh sign in through this,
+# so after a reboot the first one to need 1Password asks, once.
+#
+# Usage:
+#   opsignin           signed in after this (asks only when needed)
+#   opsignin --check   signed in? Loads the shared session; never asks
+#   opsignout          end it (functions/opsignout)
+opsignin() {
+  local file="${XDG_RUNTIME_DIR:-}/op-session" session
+  if ! command -v op >/dev/null 2>&1; then
+    echo "opsignin: op (1Password CLI) isn't installed" >&2
+    return 1
+  fi
+
+  # Signed in = a call that needs a valid session works (op whoami
+  # reports a token that has already expired).
+  if ! op vault list >/dev/null 2>&1 && [[ -n ${XDG_RUNTIME_DIR:-} && -r $file ]]; then
+    _opsignin_load "$file"
+  fi
+  if op vault list >/dev/null 2>&1; then
+    _opsignin_keepalive
+    return 0
+  fi
+  [[ ${1:-} == --check ]] && return 1
+
+  if ! session=$(op signin) || [[ -z $session ]]; then
+    echo "opsignin: 1Password sign-in failed or was cancelled" >&2
+    return 1
+  fi
+  _opsignin_load /dev/stdin <<<"$session"
+  if ! op vault list >/dev/null 2>&1; then
+    echo "opsignin: signed in, but 1Password still says signed out" >&2
+    return 1
+  fi
+  if [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR ]]; then
+    (umask 077 && printf '%s\n' "$session" >"$file")
+  fi
+  _opsignin_keepalive
+}
+
+# _opsignin_load <file> — export the OP_SESSION_<account> lines in it, and
+# nothing else (it's never run as a script).
+_opsignin_load() {
+  local line name value
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line =~ ^export\ (OP_SESSION_[A-Za-z0-9_]+)=\"?([A-Za-z0-9_-]+)\"?$ ]] || continue
+    if [[ -n ${BASH_VERSION:-} ]]; then
+      name=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
+    else
+      # shellcheck disable=SC2154
+      name=${match[1]} value=${match[2]}
+    fi
+    export "$name=$value"
+  done <"$1"
+}
+
+# _opsignin_keepalive — one background loop per boot: every 20 minutes a
+# 1Password call with the shared session; stops when the file is gone
+# (opsignout) or 1Password refuses it (then forgets the file).
+_opsignin_keepalive() {
+  local file="${XDG_RUNTIME_DIR:-}/op-session" pidfile="${XDG_RUNTIME_DIR:-}/op-session.keepalive" pid=""
+  [[ -n ${XDG_RUNTIME_DIR:-} && -r $file ]] || return 0
+  [[ -r $pidfile ]] && pid=$(<"$pidfile")
+  [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null && return 0
+  # In a subshell: no job-control message, and it outlives this shell.
+  (
+    nohup bash -c '
+      file=$1
+      while sleep "$2"; do
+        [[ -r $file ]] || exit 0
+        while IFS= read -r line; do
+          [[ $line =~ ^export\ (OP_SESSION_[A-Za-z0-9_]+)=\"?([A-Za-z0-9_-]+)\"?$ ]] &&
+            export "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"
+        done <"$file"
+        op vault list >/dev/null 2>&1 || { rm -f "$file"; exit 0; }
+      done
+    ' _ "$file" "${OPSIGNIN_INTERVAL:-1200}" >/dev/null 2>&1 &
+    echo $! >"$pidfile"
+  )
+}
+
 # The 1Password CLI signed in, or signed in now, through the opsignin
-# function (lib/opsignin): the session every shell shares
+# function above: the session every shell shares
 # until shutdown when there is one, otherwise op signin asks for your
 # password, once per run, and the session is shared from then on. Hooks
 # (the ssh functions) get it too. No terminal, or cancelled: false, and the
 # caller's op call says what failed.
 OP_SIGNIN_TRIED=false
 _op_signin() {
-  local fn="$DOTYARD_DIR/lib/opsignin"
-  [[ -f $fn ]] || return 1
-  # shellcheck source=/dev/null
-  source "$fn"
   opsignin --check && return 0
   [[ $OP_SIGNIN_TRIED == true ]] && return 1
   OP_SIGNIN_TRIED=true
@@ -3382,10 +3473,727 @@ _next_steps() {
   done <<<"$NEXT_STEPS"
 }
 
+# theme-set — apply a dotfiles theme on machines without Omarchy (Debian,
+# Ubuntu, macOS). Fills every template in config/theme/templates/ from the
+# theme's config/omarchy/themes/<slug>/colors.toml into the folder Omarchy
+# uses (~/.local/state/omarchy/current/theme/), so every tool reads one place,
+# then runs the after-steps (starship palette, bat cache, VS Code colour theme,
+# tmux and terminal reload). A template renders only when its tool is installed: see
+# config/theme/tools. On a machine with Omarchy it hands the theme to
+# omarchy-theme-set, whose theme-set hook (60-dotfiles-theme) then runs
+# theme-set --extras for the templates Omarchy doesn't ship.
+#
+# Usage:
+#   theme-set <theme>        apply a theme (slug or name: "Sonic Night")
+#   theme-set list           list the themes, * marks the current one
+#   theme-set tools          which templates render here
+#   theme-set --extras       (the hook) add the non-Omarchy templates to the
+#                            current theme folder
+#   theme-set --dry-run <theme>
+#                            render into a temp folder and say what would change
+#   theme-set --no-reload <theme>
+#                            don't signal running programs (tmux, terminals)
+#   theme-set --quiet <theme>   errors only (dotfiles.sh calls it like this)
+#   theme-set --help
+#
+# Bash 3.2 (macOS /bin/bash) and POSIX awk (BSD, mawk, busybox, gawk): no
+# associative arrays, no GNU-only flags. No yq: colors.toml is key = "value".
+#
+# Built in: the same code as bin/theme-set in the dotfiles repo. It runs in a
+# subshell with its own shell options, so its names, exit and traps stay
+# inside. Not indented, because its here-documents have to start at column 1.
+theme_set() (
+set +eE +o pipefail
+trap - ERR EXIT
+set -u
+
+NAME="theme-set"
+DOTFILES_DIR="$DOTFILES"
+THEMES_DIR="$DOTFILES_DIR/config/omarchy/themes"
+TEMPLATES_DIR="$DOTFILES_DIR/config/theme/templates"
+TOOLS_FILE="$DOTFILES_DIR/config/theme/tools"
+HOOK="$DOTFILES_DIR/config/omarchy/hooks/theme-set.d/60-dotfiles-theme"
+STATE_DIR="$HOME/.local/state/omarchy/current"
+THEME_DIR="$STATE_DIR/theme"
+
+DRY_RUN=false
+RELOAD=true
+QUIET=false
+ACTION="set"
+THEME=""
+
+say() {
+  if [ "$QUIET" != true ]; then
+    printf '%s\n' "$*"
+  fi
+}
+warn() { printf '%s: %s\n' "$NAME" "$*" >&2; }
+die() {
+  warn "$*"
+  exit 1
+}
+
+usage() {
+  cat <<EOF
+Usage: $NAME <theme>           apply a theme to every tool
+       $NAME list              list the themes (* = current)
+       $NAME tools             which templates render here (tool installed)
+       $NAME --dry-run <theme> render to a temp folder, change nothing
+       $NAME --no-reload <theme>
+                               apply without signalling tmux or terminals
+       $NAME --quiet <theme>   print errors only
+       $NAME --help
+
+Themes live in $THEMES_DIR.
+Rendered files go to $THEME_DIR.
+A template renders only when its tool is installed ($TOOLS_FILE).
+With Omarchy installed, $NAME runs omarchy-theme-set instead; its theme-set
+hook then runs $NAME --extras for the templates Omarchy doesn't ship.
+EOF
+}
+
+# Omarchy owns the theme folder where it's installed: its own renderer, hooks
+# and wallpaper. OMARCHY_PATH is Omarchy's own variable for its install.
+omarchy_here() {
+  if command -v omarchy-theme-set >/dev/null 2>&1; then
+    return 0
+  fi
+  if [ -x "${OMARCHY_PATH:-/usr/share/omarchy}/bin/omarchy-theme-set" ]; then
+    return 0
+  fi
+  return 1
+}
+
+current_theme() {
+  if [ -f "$STATE_DIR/theme.name" ]; then
+    head -n 1 "$STATE_DIR/theme.name"
+  fi
+}
+
+list_themes() {
+  local dir slug current
+  current="$(current_theme)"
+  for dir in "$THEMES_DIR"/*/; do
+    slug="$(basename "$dir")"
+    if [ -f "$dir/colors.toml" ]; then
+      if [ "$slug" = "$current" ]; then
+        printf '* %s\n' "$slug"
+      else
+        printf '  %s\n' "$slug"
+      fi
+    fi
+  done
+}
+
+# ─── Renderer ────────────────────────────────────────────────────────────
+# One awk run fills every template given to it. Same placeholders and
+# fallbacks as Omarchy's omarchy-theme-set-templates / omarchy-theme-color:
+#   {{ key }}  {{ key_strip }}  {{ key_rgb }}
+#   {{ mix a b N% }}  (also mix_strip, mix_rgb)
+#   {{ hypr_gradient key fallback }}  {{ shell_gradient key fallback }}
+#   {{ gradient_start key fallback }}
+# An unknown placeholder is left as it is (and reported after).
+# -v colors=<colors.toml> outdir=<folder> lightmode=0|1, files = templates.
+read -r -d '' RENDER_AWK <<'AWK' || true
+function has(k) { return (k in C) && C[k] != "" }
+function alias(k, f) { if (!has(k) && has(f)) C[k] = C[f] }
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+function ishex6(v) { return v ~ ("^#" H6 "$") }
+function hv(c) { return index("0123456789abcdef", tolower(c)) - 1 }
+function hp(h, i) { return hv(substr(h, i, 1)) * 16 + hv(substr(h, i + 1, 1)) }
+function rgb(v) { sub(/^#/, "", v); return hp(v, 1) "," hp(v, 3) "," hp(v, 5) }
+function clamp(n) { return n > 255 ? 255 : n }
+
+# Colour a blended amt (35%, 0.35 or 35) of the way towards b.
+function mix(a, b, amt,   r, g, bl) {
+  sub(/^#/, "", a); sub(/^#/, "", b)
+  if (amt ~ /%$/) { sub(/%$/, "", amt); amt = amt / 100 }
+  else { amt += 0; if (amt > 1) amt = amt / 100 }
+  if (amt < 0) amt = 0
+  if (amt > 1) amt = 1
+  r = int(hp(a, 1) * (1 - amt) + hp(b, 1) * amt + 0.5)
+  g = int(hp(a, 3) * (1 - amt) + hp(b, 3) * amt + 0.5)
+  bl = int(hp(a, 5) * (1 - amt) + hp(b, 5) * amt + 0.5)
+  return sprintf("#%02x%02x%02x", r, g, bl)
+}
+function derive(k, from, to, amt) {
+  if (!has(k) && ishex6(C[from])) C[k] = mix(C[from], to, amt)
+}
+
+function ref(k, fb) {
+  if (has(k)) return C[k]
+  if (fb != "" && has(fb)) return C[fb]
+  if (fb != "") return fb
+  return k
+}
+# Splits a gradient spec ("accent rgba(...) 45deg") into GC[1..GN] and GA.
+function gradient(spec,   n, i, w, p) {
+  GN = 0; GA = ""
+  n = split(spec, w)
+  for (i = 1; i <= n; i++) {
+    p = w[i]
+    if (p ~ /^-?[0-9]+([.][0-9]+)?deg$/) { GA = p; sub(/deg$/, "", GA) }
+    else { if (has(p)) p = C[p]; GC[++GN] = p }
+  }
+}
+function shell_hex(c,   x, n, p) {
+  if (has(c)) c = C[c]
+  if (c ~ ("^#" H6 "$") || c ~ ("^#" H6 H2 "$")) return substr(c, 1, 7)
+  if (c ~ ("^[Rr][Gg][Bb][Aa]?[(]" H6 "(" H2 ")?[)]$")) {
+    x = c; sub(/^[^(]*[(]/, "", x); return "#" substr(x, 1, 6)
+  }
+  if (c ~ /^[Rr][Gg][Bb][Aa]?[(][0-9]+,[0-9]+,[0-9]+(,[0-9.]+)?[)]$/) {
+    x = c; sub(/^[^(]*[(]/, "", x); sub(/[)]$/, "", x); n = split(x, p, ",")
+    return sprintf("#%02x%02x%02x", clamp(p[1] + 0), clamp(p[2] + 0), clamp(p[3] + 0))
+  }
+  if (c ~ ("^0x" H6 H2 "$")) return "#" substr(c, 5, 6)
+  return c
+}
+function hypr_gradient(k, fb,   spec, i, out) {
+  spec = ref(k, fb); gradient(spec)
+  if (GN == 0) return "\"" spec "\""
+  if (GN == 1) return "\"" GC[1] "\""
+  out = "{ colors = {"
+  for (i = 1; i <= GN; i++) out = out (i > 1 ? "," : "") " \"" GC[i] "\""
+  out = out " }"
+  if (GA != "") out = out ", angle = " GA
+  return out " }"
+}
+function shell_gradient(k, fb,   spec, i, out) {
+  spec = ref(k, fb); gradient(spec)
+  if (GN == 0) return spec
+  out = GC[1]
+  for (i = 2; i <= GN; i++) out = out " " GC[i]
+  if (GA != "") out = out " " GA "deg"
+  return out
+}
+function gradient_start(k, fb,   spec) {
+  spec = ref(k, fb); gradient(spec)
+  return GN == 0 ? shell_hex(spec) : shell_hex(GC[1])
+}
+
+# The value for one placeholder's inside; OK = 0 when it isn't one we know.
+function token(inner,   n, w, k, base, fb, i, v) {
+  OK = 1
+  n = split(inner, w)
+  if (n == 1) {
+    k = w[1]
+    if (has(k)) return C[k]
+    base = k
+    if (sub(/_strip$/, "", base) && has(base)) { v = C[base]; sub(/^#/, "", v); return v }
+    base = k
+    if (sub(/_rgb$/, "", base) && ishex6(C[base])) return rgb(C[base])
+  } else if (n == 4 && w[1] ~ /^mix(_strip|_rgb)?$/ && ishex6(C[w[2]]) && ishex6(C[w[3]]) && w[4] ~ /^[0-9]+([.][0-9]+)?%?$/) {
+    v = mix(C[w[2]], C[w[3]], w[4])
+    if (w[1] == "mix_strip") sub(/^#/, "", v)
+    if (w[1] == "mix_rgb") v = rgb(v)
+    return v
+  } else if (n >= 2 && w[1] ~ /^(hypr_gradient|shell_gradient|gradient_start)$/) {
+    fb = ""
+    for (i = 3; i <= n; i++) fb = fb (i > 3 ? " " : "") w[i]
+    if (w[1] == "hypr_gradient") return hypr_gradient(w[2], fb)
+    if (w[1] == "shell_gradient") return shell_gradient(w[2], fb)
+    return gradient_start(w[2], fb)
+  }
+  OK = 0
+  return ""
+}
+function render(line,   out, s, rest, e, v) {
+  out = ""
+  while ((s = index(line, "{{")) > 0) {
+    rest = substr(line, s + 2)
+    e = index(rest, "}}")
+    if (e == 0) break
+    v = token(substr(rest, 1, e - 1))
+    if (OK) { out = out substr(line, 1, s - 1) v; line = substr(rest, e + 2) }
+    else { out = out substr(line, 1, s + 1); line = rest }
+  }
+  return out line
+}
+
+BEGIN {
+  H2 = "[0-9A-Fa-f][0-9A-Fa-f]"
+  H6 = H2 H2 H2
+  # key = "value" lines, as omarchy-theme-color reads them.
+  while ((getline ln < colors) > 0) {
+    eq = index(ln, "=")
+    if (!eq) continue
+    k = substr(ln, 1, eq - 1); v = substr(ln, eq + 1)
+    gsub(/["' \t]/, "", k)
+    if (k == "" || k ~ /^#/) continue
+    if (v ~ /["']/) {
+      sub(/^[^"']*["']/, "", v); sub(/["'].*$/, "", v)
+    } else {
+      v = trim(v)
+    }
+    if (k !~ /^[A-Za-z0-9_-]+$/ || v !~ /^[A-Za-z0-9#(),._+\/% -]*$/) {
+      print "theme-set: colors.toml: skipped " k " (unsupported characters)" > "/dev/stderr"
+      continue
+    }
+    C[k] = v
+  }
+  close(colors)
+
+  # Omarchy's fallbacks, in its order: legacy short and ANSI names first,
+  # then derived shades, then the aliases old templates still use.
+  split("background bg dark_background dark_bg darker_background darker_bg lighter_background lighter_bg foreground fg dark_foreground dark_fg light_foreground light_fg bright_foreground bright_fg", L)
+  for (i = 1; i < 16; i += 2) alias(L[i], L[i + 1])
+  alias("background", "color0"); alias("foreground", "color7")
+  if (has("background")) C["color0"] = C["background"]
+  if (has("foreground")) C["color7"] = C["foreground"]
+  split("red green yellow blue magenta cyan", A)
+  for (i = 1; i <= 6; i++) { alias(A[i], "color" i); alias("bright_" A[i], "color" (i + 8)) }
+  alias("magenta", "purple"); alias("bright_magenta", "bright_purple")
+  alias("light_foreground", "color7"); alias("light_foreground", "foreground")
+  alias("bright_foreground", "color15"); alias("bright_foreground", "foreground")
+  if (has("bright_foreground")) C["cursor"] = C["bright_foreground"]
+  alias("lighter_background", "color0"); alias("lighter_background", "background")
+  alias("dark_foreground", "color8"); alias("dark_foreground", "foreground")
+  alias("muted", "color8"); alias("muted", "dark_foreground")
+  alias("selection", "selection_background"); alias("selection", "color8")
+  alias("selection", "color0"); alias("selection", "background")
+  alias("selection_background", "selection")
+  alias("selection_foreground", "bright_foreground")
+  alias("orange", "yellow")
+  derive("brown", "orange", "#000000", "50%")
+  derive("dark_background", "background", "#000000", "25%")
+  derive("darker_background", "background", "#000000", "50%")
+  for (i = 1; i <= 6; i++) derive("bright_" A[i], A[i], "#ffffff", "20%")
+  alias("purple", "magenta"); alias("bright_purple", "bright_magenta")
+  split("background red green yellow blue magenta cyan foreground muted bright_red bright_green bright_yellow bright_blue bright_magenta bright_cyan bright_foreground", N)
+  for (i = 1; i <= 16; i++) alias("color" (i - 1), N[i])
+  for (i = 1; i < 16; i += 2) if (has(L[i])) C[L[i + 1]] = C[L[i]]
+  alias("mode", "theme_type")
+  if (!has("mode")) {
+    if (lightmode == 1) C["mode"] = "light"
+    else if (ishex6(C["background"])) {
+      v = C["background"]
+      C["mode"] = (hp(v, 2) + hp(v, 4) + hp(v, 6) > 382) ? "light" : "dark"
+    } else C["mode"] = "dark"
+  }
+  C["theme_type"] = C["mode"]
+}
+
+FNR == 1 {
+  if (out != "") close(out)
+  name = FILENAME; sub(/.*\//, "", name); sub(/[.]tpl$/, "", name)
+  out = outdir "/" name
+}
+{ print render($0) > out }
+END { if (out != "") close(out) }
+AWK
+
+# ─── Apply ───────────────────────────────────────────────────────────────
+STAGE=""
+OLD=""
+cleanup() {
+  if [ -n "$STAGE" ] && [ -d "$STAGE" ]; then
+    rm -rf "$STAGE"
+  fi
+}
+trap cleanup EXIT
+
+# A placeholder the renderer didn't fill ("{{{" fold markers aren't one).
+LEFTOVER='\{\{ *[A-Za-z_][^}]*\}\}'
+
+# Is the tool for this output file (bat.tmTheme) installed? config/theme/tools
+# lists its commands and paths; a file with no line there isn't.
+tool_for() {
+  local want="$1" line entry rest
+  [ -f "$TOOLS_FILE" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "$want:"*) ;;
+      *) continue ;;
+    esac
+    rest="${line#*:},"
+    while [ -n "$rest" ]; do
+      entry="${rest%%,*}"
+      rest="${rest#*,}"
+      entry="$(printf '%s' "$entry" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+      case "$entry" in
+        "") ;;
+        "~"/*) [ -e "$HOME/${entry#"~/"}" ] && return 0 ;;
+        /*) [ -e "$entry" ] && return 0 ;;
+        *) command -v "$entry" >/dev/null 2>&1 && return 0 ;;
+      esac
+    done
+    return 1
+  done <"$TOOLS_FILE"
+  return 1
+}
+
+# Omarchy renders its own built-in templates; theme-set --extras skips them.
+omarchy_ships() {
+  [ -f "${OMARCHY_PATH:-/usr/share/omarchy}/default/themed/$1.tpl" ]
+}
+
+# The templates to render into <stage> (TODO), and the ones skipped
+# (SKIPPED): already there (the theme ships the file), tool not installed,
+# or (with --extras) Omarchy renders it itself.
+pick_templates() {
+  local stage="$1" tpl out
+  TODO=()
+  SKIPPED=""
+  for tpl in "$TEMPLATES_DIR"/*.tpl; do
+    [ -f "$tpl" ] || continue
+    out="$(basename "$tpl" .tpl)"
+    if [ -e "$stage/$out" ]; then
+      continue
+    fi
+    if [ "$ACTION" = extras ] && omarchy_ships "$out"; then
+      continue
+    fi
+    if ! tool_for "$out"; then
+      SKIPPED="$SKIPPED $out"
+      continue
+    fi
+    TODO+=("$tpl")
+  done
+}
+
+# Theme files first (a theme's own hyprland.lua or vscode.json wins over the
+# template, as in Omarchy), then the templates for installed tools it doesn't
+# ship. Top-level files only: backgrounds/ is for Omarchy's wallpaper.
+# With --extras the stage already holds Omarchy's rendered theme.
+render_into() {
+  local stage="$1" colors="$2" f tpl lightmode=0 bad=""
+  if [ "$ACTION" != extras ]; then
+    for f in "$THEMES_DIR/$THEME"/*; do
+      if [ -f "$f" ]; then
+        cp "$f" "$stage/"
+      fi
+    done
+  fi
+  pick_templates "$stage"
+  if [ -f "$(dirname "$colors")/light.mode" ]; then
+    lightmode=1
+  fi
+  if [ ${#TODO[@]} -gt 0 ]; then
+    LC_ALL=C awk -v colors="$colors" -v outdir="$stage" -v lightmode="$lightmode" \
+      "$RENDER_AWK" "${TODO[@]}" || die "rendering $THEME failed"
+  fi
+  RENDERED=${#TODO[@]}
+  local -a todo=(${TODO[@]+"${TODO[@]}"})
+  for tpl in ${todo[@]+"${todo[@]}"}; do
+    f="$stage/$(basename "$tpl" .tpl)"
+    if [ ! -s "$f" ]; then
+      bad="$bad $(basename "$f") (empty)"
+    elif grep -Eq "$LEFTOVER" "$f"; then
+      bad="$bad $(basename "$f") ($(grep -Eo "$LEFTOVER" "$f" | sort -u | tr '\n' ' ' | sed 's/ $//'))"
+    fi
+  done
+  if [ -n "$bad" ]; then
+    warn "$THEME: placeholders it doesn't define:$bad"
+  fi
+}
+
+# A running program re-reads its colours. Omarchy does this itself, so this
+# only runs on machines without it.
+reload_programs() {
+  if [ -f "$HOME/.config/alacritty/alacritty.toml" ]; then
+    touch "$HOME/.config/alacritty/alacritty.toml"
+  fi
+  if command -v pkill >/dev/null 2>&1; then
+    pkill -USR1 -x kitty >/dev/null 2>&1 || true
+    if [ "$(uname -s)" != Darwin ]; then
+      pkill -USR2 -x ghostty >/dev/null 2>&1 || true
+    elif pgrep -x ghostty >/dev/null 2>&1; then
+      say "Ghostty: reload its config to see the theme (cmd+shift+,)"
+    fi
+  fi
+}
+
+# ─── VS Code ─────────────────────────────────────────────────────────────
+# What omarchy-theme-set-vscode does on Omarchy: the theme's vscode.json
+# ({"name": "...", "extension": "..."}) names a colour theme and the
+# extension it comes from; that extension gets installed, the name goes into
+# workbench.colorTheme. local.dotfiles-themes is built and installed by
+# config/dotfiles/hooks/vscode.sh, which the hook ran just before this. A
+# theme without vscode.json leaves VS Code alone. Here, not in the hook: on
+# Omarchy the hook runs too, after Omarchy's own VS Code step.
+
+# One field from vscode.json (no jq: theme-set doesn't need it elsewhere).
+json_field() {
+  sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$2" | head -n 1
+}
+
+# The editors here, one "<command>|<settings.json>" line each.
+vscode_editors() {
+  local name cmd app user
+  for name in code code-insiders; do
+    cmd="$(command -v "$name" 2>/dev/null)" || cmd=""
+    app="Visual Studio Code"
+    user="Code"
+    if [ "$name" = code-insiders ]; then
+      app="Visual Studio Code - Insiders"
+      user="Code - Insiders"
+    fi
+    if [ "$(uname -s)" = Darwin ]; then
+      # The app's own CLI when "Install 'code' command in PATH" wasn't run.
+      if [ -z "$cmd" ] && [ -x "/Applications/$app.app/Contents/Resources/app/bin/$name" ]; then
+        cmd="/Applications/$app.app/Contents/Resources/app/bin/$name"
+      fi
+      user="$HOME/Library/Application Support/$user/User"
+    else
+      user="${XDG_CONFIG_HOME:-$HOME/.config}/$user/User"
+    fi
+    if [ -n "$cmd" ]; then
+      printf '%s|%s\n' "$cmd" "$user/settings.json"
+    fi
+  done
+}
+
+# settings.json is JSONC (comments, trailing commas), so it's edited as text,
+# as Omarchy does: the "workbench.colorTheme" value is replaced, or the key
+# goes in after the first {. Everything else stays as it is. Written through
+# a temp file and cat, so BSD sed is fine and a linked settings.json stays a
+# link.
+set_color_theme() {
+  local settings="$1" label="$2" tmp
+  if [ ! -s "$settings" ]; then
+    mkdir -p "$(dirname "$settings")" || return 1
+    printf '{\n  "workbench.colorTheme": "%s"\n}\n' "$label" >"$settings"
+    return
+  fi
+  tmp="$(mktemp "${TMPDIR:-/tmp}/theme-set.XXXXXX")" || return 1
+  LABEL="$label" awk '
+    BEGIN { key = "\"workbench\\.colorTheme\"[ \t]*:[ \t]*\"[^\"]*\""; new = "\"workbench.colorTheme\": \"" ENVIRON["LABEL"] "\"" }
+    { lines[NR] = $0 }
+    !found && $0 !~ /^[ \t]*\/\// && match($0, key) { found = NR; at = RSTART; len = RLENGTH }
+    !brace && $0 !~ /^[ \t]*\/\// && index($0, "{") { brace = NR }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (i == found) print substr(lines[i], 1, at - 1) new substr(lines[i], at + len)
+        else if (!found && i == brace) {
+          # After the {, on a line of its own ("{}" becomes three lines).
+          b = index(lines[i], "{"); rest = substr(lines[i], b + 1)
+          print substr(lines[i], 1, b)
+          print "  " new ","
+          if (rest ~ /[^ \t]/) print rest
+        } else print lines[i]
+      }
+    }
+  ' "$settings" >"$tmp" || { rm -f "$tmp"; return 1; }
+  if ! cmp -s "$tmp" "$settings"; then
+    cat "$tmp" >"$settings" || { rm -f "$tmp"; return 1; }
+  fi
+  rm -f "$tmp"
+}
+
+vscode_theme() {
+  local desc="$THEMES_DIR/$THEME/vscode.json" label ext line cmd settings
+  [ -f "$desc" ] || return 0
+  label="$(json_field name "$desc")"
+  ext="$(json_field extension "$desc")"
+  case "$label" in
+    "" | *[\"\\]*)
+      warn "$THEME: vscode.json needs a \"name\" without quotes or backslashes"
+      return 0
+      ;;
+  esac
+  # A malformed id skips the install, not the colorTheme write (as Omarchy).
+  case "$ext" in
+    "" | *[!A-Za-z0-9._-]*) ext="" ;;
+  esac
+  vscode_editors | while IFS= read -r line; do
+    cmd="${line%%|*}"
+    settings="${line#*|}"
+    if [ -n "$ext" ] && [ "$ext" != local.dotfiles-themes ] &&
+      ! "$cmd" --list-extensions 2>/dev/null | grep -Fxiq "$ext"; then
+      if [ "$DRY_RUN" = true ]; then
+        say "would install $ext with $cmd"
+      elif ! "$cmd" --install-extension "$ext" >/dev/null 2>&1; then
+        warn "VS Code: installing $ext with $cmd failed"
+      fi
+    fi
+    if [ "$DRY_RUN" = true ]; then
+      say "would set workbench.colorTheme to \"$label\" in $settings"
+    elif set_color_theme "$settings" "$label"; then
+      say "VS Code: $label ($settings)"
+    else
+      warn "VS Code: can't write $settings"
+    fi
+  done
+}
+
+apply_theme() {
+  local colors="$THEMES_DIR/$THEME/colors.toml" previous
+  if [ ! -f "$colors" ]; then
+    warn "no theme '$THEME' (no $colors)"
+    printf 'Themes:\n' >&2
+    list_themes >&2
+    exit 1
+  fi
+
+  if [ "$DRY_RUN" = true ]; then
+    STAGE="$(mktemp -d "${TMPDIR:-/tmp}/theme-set.XXXXXX")" || die "can't make a temp folder"
+    render_into "$STAGE" "$colors"
+    say "dry run: $THEME renders $RENDERED templates (checked in $STAGE, now removed)"
+    if [ -n "$SKIPPED" ]; then
+      say "skipped, tool not installed:$SKIPPED"
+    fi
+    say "would replace $THEME_DIR and write $STATE_DIR/theme.name"
+    say "would run the theme hook (starship palette, bat cache, tmux reload)"
+    if [ "$RELOAD" = true ]; then
+      say "would reload running terminals (alacritty, kitty, ghostty)"
+    fi
+    vscode_theme
+    return 0
+  fi
+
+  # Render next to the live folder, then swap it in with two renames.
+  mkdir -p "$STATE_DIR" || die "can't create $STATE_DIR"
+  STAGE="$(mktemp -d "$STATE_DIR/next-theme.XXXXXX")" || die "can't make a temp folder in $STATE_DIR"
+  render_into "$STAGE" "$colors"
+  if [ -e "$THEME_DIR" ] || [ -L "$THEME_DIR" ]; then
+    OLD="$STATE_DIR/previous-theme.$$"
+    mv "$THEME_DIR" "$OLD" || die "can't move the old $THEME_DIR aside"
+  fi
+  if ! mv "$STAGE" "$THEME_DIR"; then
+    if [ -n "$OLD" ]; then
+      mv "$OLD" "$THEME_DIR"
+    fi
+    die "can't move the new theme into $THEME_DIR"
+  fi
+  STAGE=""
+  if [ -n "$OLD" ]; then
+    rm -rf "$OLD"
+  fi
+  previous="$(current_theme)"
+  printf '%s\n' "$THEME" >"$STATE_DIR/theme.name.$$" && mv "$STATE_DIR/theme.name.$$" "$STATE_DIR/theme.name"
+
+  # The same hook Omarchy runs after a theme change (starship, bat, tmux,
+  # the local VS Code themes). DOTFILES_THEME_SET=1: everything is rendered,
+  # no --extras run needed. DOTFILES_PLATFORM=mac: vscode.sh looks for the
+  # app's own CLI too, as it does under dotfiles.sh.
+  if [ "$(uname -s)" = Darwin ]; then
+    DOTFILES_PLATFORM="${DOTFILES_PLATFORM:-mac}"
+    export DOTFILES_PLATFORM
+  fi
+  if [ -f "$HOOK" ]; then
+    if [ "$RELOAD" = true ]; then
+      DOTFILES_THEME_SET=1 bash "$HOOK" "$THEME"
+    else
+      DOTFILES_THEME_SET=1 DOTFILES_THEME_NO_RELOAD=1 bash "$HOOK" "$THEME"
+    fi
+  fi
+  vscode_theme
+  if [ "$RELOAD" = true ]; then
+    reload_programs
+  fi
+  if [ -n "$previous" ] && [ "$previous" != "$THEME" ]; then
+    say "$THEME (was $previous): rendered $RENDERED templates into $THEME_DIR"
+  else
+    say "$THEME: rendered $RENDERED templates into $THEME_DIR"
+  fi
+}
+
+# --extras (the theme-set hook, after Omarchy rendered a theme): add the
+# templates Omarchy doesn't ship, for the tools installed here, into the
+# current theme folder, from its colors.toml.
+render_extras() {
+  local colors="$THEME_DIR/colors.toml" f lightmode=0
+  [ -f "$colors" ] || die "no $colors to render from"
+  THEME="$(current_theme)"
+  # Files already in the folder (Omarchy's, the theme's) are left alone.
+  pick_templates "$THEME_DIR"
+  if [ -f "$THEME_DIR/light.mode" ]; then
+    lightmode=1
+  fi
+  STAGE="$(mktemp -d "$STATE_DIR/extras.XXXXXX")" || die "can't make a temp folder in $STATE_DIR"
+  if [ ${#TODO[@]} -gt 0 ]; then
+    LC_ALL=C awk -v colors="$colors" -v outdir="$STAGE" -v lightmode="$lightmode" \
+      "$RENDER_AWK" "${TODO[@]}" || die "rendering the extra templates failed"
+    for f in "$STAGE"/*; do
+      mv "$f" "$THEME_DIR/"
+    done
+  fi
+  say "${THEME:-theme}: rendered ${#TODO[@]} extra templates into $THEME_DIR"
+}
+
+# --tools: which templates render on this machine.
+show_tools() {
+  local tpl out
+  for tpl in "$TEMPLATES_DIR"/*.tpl; do
+    [ -f "$tpl" ] || continue
+    out="$(basename "$tpl" .tpl)"
+    if tool_for "$out"; then
+      printf 'render  %s\n' "$out"
+    else
+      printf 'skip    %s\n' "$out"
+    fi
+  done
+}
+
+# ─── Arguments ───────────────────────────────────────────────────────────
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -l | --list | list) ACTION=list ;;
+    --tools | tools) ACTION=tools ;;
+    --extras) ACTION=extras ;;
+    -n | --dry-run) DRY_RUN=true ;;
+    --no-reload) RELOAD=false ;;
+    -q | --quiet) QUIET=true ;;
+    --) shift; break ;;
+    -*)
+      warn "unknown option: $1"
+      usage >&2
+      exit 2
+      ;;
+    *)
+      if [ -n "$THEME" ]; then
+        warn "one theme at a time ($THEME, $1)"
+        exit 2
+      fi
+      THEME="$1"
+      ;;
+  esac
+  shift
+done
+if [ $# -gt 0 ] && [ -z "$THEME" ]; then
+  THEME="$1"
+fi
+
+case "$ACTION" in
+  list) list_themes; exit 0 ;;
+  tools) show_tools; exit 0 ;;
+  extras) render_extras; exit 0 ;;
+esac
+if [ -z "$THEME" ]; then
+  usage >&2
+  exit 2
+fi
+
+# "Sonic Night" and "sonic-night" are the same theme (Omarchy's rule).
+THEME="$(printf '%s' "$THEME" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')"
+case "$THEME" in
+  .* | */* | "") die "invalid theme name: $THEME" ;;
+esac
+
+if omarchy_here; then
+  if [ "$DRY_RUN" = true ]; then
+    say "dry run: Omarchy is installed; would run omarchy-theme-set $THEME"
+    exit 0
+  fi
+  say "Omarchy is installed; handing $THEME to omarchy-theme-set"
+  if command -v omarchy-theme-set >/dev/null 2>&1; then
+    exec omarchy-theme-set "$THEME"
+  fi
+  exec "${OMARCHY_PATH:-/usr/share/omarchy}/bin/omarchy-theme-set" "$THEME"
+fi
+
+apply_theme
+)
+
 # ─── Theme templates on machines without Omarchy ────────────────────────
 # Omarchy renders the templates on every theme change and runs the
 # theme-set hooks. Elsewhere (macOS, Windows, other Linux), link and update
-# keep the machine's theme current with bin/theme-set: it fills
+# keep the machine's theme current with theme_set (above): it fills
 # config/theme/templates/ (for the tools installed here) from the theme's
 # colors.toml into the same folder Omarchy uses, so every config points at
 # one place, then runs the dotfiles theme hook. settings.theme is only the
@@ -3416,14 +4224,13 @@ _render_theme() {
     return 0
   fi
   local colors="$DOTFILES/config/omarchy/themes/$theme/colors.toml"
-  local setter="$DOTYARD_DIR/bin/theme-set"
   if [[ ! -f $colors ]]; then
     log warn "theme: the theme is $theme, but config/omarchy/themes/$theme/colors.toml doesn't exist"
     return 0
   fi
   local stamp tpl tools
-  tools="$(bash "$setter" --tools)"
-  stamp="$( { echo "$theme"; echo "$tools"; cat "$colors" "$setter" "$DOTFILES/config/theme/tools"; for tpl in "$DOTFILES/config/theme/templates"/*.tpl; do [[ -f $tpl ]] && cat "$tpl"; done; } | _sha256)"
+  tools="$(theme_set --tools)"
+  stamp="$( { echo "$theme"; echo "$tools"; cat "$colors"; declare -f theme_set; cat "$DOTFILES/config/theme/tools"; for tpl in "$DOTFILES/config/theme/templates"/*.tpl; do [[ -f $tpl ]] && cat "$tpl"; done; } | _sha256)"
   if [[ -f $THEME_STATE_DIR/.dotfiles-stamp && $(<"$THEME_STATE_DIR/.dotfiles-stamp") == "$stamp" ]]; then
     log debug "theme: $theme already rendered"
     return 0
@@ -3433,8 +4240,8 @@ _render_theme() {
     THEME_CHANGED=true
     return 0
   fi
-  if ! bash "$setter" --quiet "$theme"; then
-    log warn "theme: bin/theme-set $theme failed"
+  if ! theme_set --quiet "$theme"; then
+    log warn "theme: theme-set $theme failed"
     return 0
   fi
   printf '%s\n' "$stamp" >"$THEME_STATE_DIR/.dotfiles-stamp"
@@ -4363,20 +5170,18 @@ _screen_tools() {
     done
   fi
 
-  # Step 3: the theme (bin/theme-set list: the repo's themes, * = the
+  # Step 3: the theme (theme_set list: the repo's themes, * = the
   # current one). Applied after the tools, so their templates render.
   local -a themes=()
   local line current_theme="" theme_pick=""
-  if [[ -f $DOTYARD_DIR/bin/theme-set ]]; then
-    while IFS= read -r line; do
-      [[ -n $line ]] || continue
-      # "* slug" = the current one, "  slug" the others.
-      if [[ $line == "* "* ]]; then
-        current_theme="${line:2}"
-      fi
-      themes+=("${line:2}")
-    done < <(bash "$DOTYARD_DIR/bin/theme-set" list 2>/dev/null)
-  fi
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    # "* slug" = the current one, "  slug" the others.
+    if [[ $line == "* "* ]]; then
+      current_theme="${line:2}"
+    fi
+    themes+=("${line:2}")
+  done < <(theme_set list 2>/dev/null)
   if [[ ${#themes[@]} -gt 0 ]]; then
     ui ""
     if _use_gum; then
@@ -4516,7 +5321,7 @@ _screen_tools() {
   if [[ -n $theme_pick && $theme_pick != "$current_theme" ]]; then
     if [[ $DRY_RUN == true ]]; then
       ui "  Test: theme $theme_pick"
-    elif bash "$DOTYARD_DIR/bin/theme-set" --quiet "$theme_pick"; then
+    elif theme_set --quiet "$theme_pick"; then
       ui "  theme: $theme_pick"
     else
       ui "  theme: switching to $theme_pick failed (see the messages above)"
@@ -5072,6 +5877,145 @@ _doctor_self_links() {
   _path_check
 }
 
+# sshkeys — load this machine's SSH keys from 1Password into the ssh-agent.
+#
+# For machines without the 1Password desktop app (no desktop), where ssh and
+# git signing use the systemd user ssh-agent instead (see config/shell/env).
+# The agent keeps keys in memory only, so they're gone after a reboot; this
+# puts them back. Asks only for your 1Password password (the account is
+# already added to op), and nothing at all if op is still signed in or the
+# keys are already loaded. Turns the agent on first when it's off
+# (systemctl --user enable --now ssh-agent.socket).
+#
+# Keys loaded, from the 1Password vault "Personal":
+#   Signing         signs git commits (user.signingkey)
+#   <short host>    this machine's ssh login key, e.g. surfarch; its public
+#                   key is also written to ~/.ssh/<host>.pub if missing,
+#                   which ssh/config offers (IdentityFile ~/.ssh/%L.pub)
+#
+# Usage:
+#   sshkeys          turn the agent on if needed, load the keys that aren't
+#                    loaded yet (dotfiles link ssh runs this)
+#   sshkeys --auto   for shell startup (zshrc, bashrc): only on a terminal,
+#                    only when the agent is empty, and asks once per boot
+#                    (cancel it and new shells won't ask again; run
+#                    sshkeys by hand)
+#   sshkeys --check  change nothing, ask nothing: one line saying how the
+#                    agent is (dotfiles doctor uses it). Exit 0 = fine,
+#                    1 = agent off, 2 = no keys, 3 = no git signing key
+#
+# Does nothing when 1Password's own agent is running (desktop app).
+sshkeys() {
+  local mode=load host vault=Personal item failed=0 marker rc
+  case ${1:-} in
+  --auto) mode=auto ;;
+  --check) mode=check ;;
+  esac
+  host=$(uname -n)
+  host=${host%%.*}
+  marker="${XDG_RUNTIME_DIR:-/tmp}/sshkeys-asked"
+
+  if [[ -S $HOME/.1password/agent.sock || -S "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ]]; then
+    [[ $mode == auto ]] || echo "1Password's own agent is running; nothing to load"
+    return 0
+  fi
+
+  # ssh-add -l: 0 = has keys, 1 = empty, 2 = no agent
+  ssh-add -l >/dev/null 2>&1
+  rc=$?
+  if [[ $rc -eq 2 ]]; then
+    case $mode in
+    check)
+      echo "off (no agent at ${SSH_AUTH_SOCK:-SSH_AUTH_SOCK not set}); run: sshkeys"
+      return 1
+      ;;
+    auto) return 0 ;;
+    esac
+    if [[ $(uname -s) == Linux ]] && systemctl --user cat ssh-agent.socket >/dev/null 2>&1 &&
+      systemctl --user enable --now ssh-agent.socket >/dev/null 2>&1; then
+      [[ -n ${SSH_AUTH_SOCK:-} ]] || export SSH_AUTH_SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-agent.socket"
+      echo "sshkeys: turned on the ssh-agent (systemctl --user enable --now ssh-agent.socket)"
+      ssh-add -l >/dev/null 2>&1
+      rc=$?
+    fi
+    if [[ $rc -eq 2 ]]; then
+      echo "sshkeys: no ssh-agent at ${SSH_AUTH_SOCK:-(SSH_AUTH_SOCK not set)}, and it couldn't be turned on" >&2
+      return 1
+    fi
+  fi
+
+  # Which keys the agent already has: the git signing key (user.signingkey)
+  # and this machine's key (~/.ssh/<host>.pub), by fingerprint.
+  local loaded signing fp_signing="" fp_host="" need_signing=true need_host=true
+  loaded=$(ssh-add -l 2>/dev/null)
+  signing=$(git config --get user.signingkey 2>/dev/null)
+  if [[ $signing == key::* ]]; then
+    fp_signing=$(ssh-keygen -lf - <<<"${signing#key::}" 2>/dev/null | awk '{print $2}')
+  elif [[ -n $signing && -f ${signing/#\~/$HOME} ]]; then
+    fp_signing=$(ssh-keygen -lf "${signing/#\~/$HOME}" 2>/dev/null | awk '{print $2}')
+  fi
+  [[ -f $HOME/.ssh/$host.pub ]] && fp_host=$(ssh-keygen -lf "$HOME/.ssh/$host.pub" 2>/dev/null | awk '{print $2}')
+  [[ -n $fp_signing && $loaded == *"$fp_signing"* ]] && need_signing=false
+  [[ -n $fp_host && $loaded == *"$fp_host"* ]] && need_host=false
+
+  if [[ $mode == check ]]; then
+    local count=0
+    [[ $rc -eq 0 ]] && count=$(grep -c . <<<"$loaded")
+    if [[ $rc -eq 1 ]]; then
+      echo "on, but no keys loaded, so no ssh logins or signed commits yet; run: sshkeys"
+      return 2
+    elif [[ -n $fp_signing && $need_signing == true ]]; then
+      echo "$count key(s) loaded, but not the git signing key; run: sshkeys"
+      return 3
+    fi
+    echo "on, $count key(s) loaded${fp_signing:+, signing key included}$([[ $need_host == true ]] && echo ", not this machine's ($host)")"
+    return 0
+  fi
+
+  if [[ $mode == auto ]]; then
+    # a terminal, op installed, not asked yet this boot, agent empty
+    [[ $- == *i* && -t 0 && -t 1 ]] || return 0
+    command -v op >/dev/null 2>&1 || return 0
+    [[ -e $marker ]] && return 0
+    [[ $rc -eq 1 ]] || return 0
+    : >"$marker"
+    echo "sshkeys: the ssh-agent is empty; loading your keys from 1Password"
+  else
+    if [[ $need_signing == false && $need_host == false ]]; then
+      echo "sshkeys: your keys are already loaded (Signing, $host)"
+      return 0
+    fi
+    if ! command -v op >/dev/null 2>&1; then
+      echo "sshkeys: op (1Password CLI) isn't installed" >&2
+      return 1
+    fi
+  fi
+
+  # Sign in only if op isn't already; just the password for an added account.
+  # Signed in through opsignin: the 1Password session shared by all
+  # shells until shutdown, or the password once.
+  opsignin || return 1
+
+  for item in Signing "$host"; do
+    [[ $item == Signing && $need_signing == false ]] && continue
+    [[ $item == "$host" && $need_host == false ]] && continue
+    # Straight from op into the agent: the private key never touches disk.
+    if op read "op://$vault/$item/private key?ssh-format=openssh" | ssh-add -q - 2>/dev/null; then
+      echo "   loaded $item"
+    else
+      echo "   couldn't load $item (no SSH key item \"$item\" in $vault?)" >&2
+      failed=1
+    fi
+  done
+
+  local pub
+  if [[ ! -f $HOME/.ssh/$host.pub ]] && pub=$(op read "op://$vault/$host/public key" 2>/dev/null) && [[ -n $pub ]]; then
+    printf '%s\n' "$pub" >"$HOME/.ssh/$host.pub" && echo "   wrote ~/.ssh/$host.pub"
+  fi
+
+  return $failed
+}
+
 # doctor: the ssh-agent on Linux without the 1Password app (no desktop),
 # as the sshkeys function sees it (sshkeys --check: changes nothing, asks
 # nothing). Off is a failure; no keys loaded is a warning, since they're
@@ -5081,12 +6025,9 @@ _doctor_ssh() {
     log debug "ssh-agent: 1Password's (or nothing to check on $DOTFILES_OS)"
     return 0
   fi
-  local fn="$DOTYARD_DIR/lib/sshkeys" out code=0
-  if [[ ! -f $fn ]]; then
-    log debug "ssh-agent: no sshkeys function to ask"
-    return 0
-  fi
-  out="$(bash -c 'source "$1"; sshkeys --check' _ "$fn" 2>&1)" || code=$?
+  local out code=0
+  # In a subshell with plain shell options, as in your own shell.
+  out="$(set +eEu +o pipefail; trap - ERR; sshkeys --check 2>&1)" || code=$?
   case $code in
     0) _check_ok "ssh-agent: $out" ;;
     1) _check_fail "ssh-agent: $out (or: dotfiles link ssh)" ;;
