@@ -12,15 +12,16 @@ print_quoted() {
   printf "'%s'" "${1//$single_quote/$escaped_quote}"
 }
 
-# Prints the shell command that lists what a command takes as arguments, one per
-# line. It works in bash, zsh and fish.
-#   $1: the "choices" field of the command, but not none or folders: those are
-#       different in every shell
+# Prints the shell command that lists what can come next, one per line. It works
+# in bash, zsh and fish.
+#   $1: the "choices" field of a command, but not none or folders: those are
+#       different in every shell. Or the names of all commands, with a space
+#       between, for when there is no command on the line yet.
 print_choices_command() {
   case "$1" in
     tools) echo "dotyard list tools 2>/dev/null" ;;
     # A link in ~/.config was already added, so only real folders.
-    config-folders) echo "find ~/.config/ -mindepth 1 -maxdepth 1 -type d -exec basename {} \\; 2>/dev/null" ;;
+    config-folders) echo "find ~/.config/ -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sed 's|.*/||'" ;;
     *) echo "printf '%s\\n' $1" ;;
   esac
 }
@@ -64,8 +65,8 @@ EOF
   printf "    '') %s ;;\n" "$(print_choices_command "$(list_commands | paste -sd ' ' -)")"
   while IFS='|' read -r group name arguments choices flags summary; do
     case "$choices" in
-      none) ;;
-      folders) printf '    %s) compgen -d -- "$2" ;;\n' "$name" ;;
+      # Bash finds the folders itself, see "complete" below.
+      none | folders) ;;
       *) printf '    %s) %s ;;\n' "$name" "$(print_choices_command "$choices")" ;;
     esac
   done < <(print_command_table)
@@ -83,11 +84,17 @@ _dotyard() {
       break
     fi
   done
-  # Makes Bash put a / behind folders. Bash 3.2 has no compopt.
+  # Offer folders only for the commands that take one. Bash 3.2 has no compopt,
+  # so there folders are offered whenever nothing else matches.
   case "$command_name" in
 EOF
-  printf '    %s) compopt -o filenames 2>/dev/null || true ;;\n' "$(print_folder_commands)"
+  while IFS='|' read -r group name arguments choices flags summary; do
+    if [[ $choices == folders ]]; then
+      printf '    %s) ;;\n' "$name"
+    fi
+  done < <(print_command_table)
   cat <<'EOF'
+    *) compopt +o dirnames 2>/dev/null || true ;;
   esac
   COMPREPLY=()
   while IFS= read -r choice; do
@@ -97,13 +104,10 @@ EOF
   done < <(_dotyard_list_choices "$command_name" "$current_word")
 }
 
-complete -F _dotyard dotyard
+# dirnames: when COMPREPLY stays empty, Bash offers folders. It also puts a \ in
+# front of the spaces in their names.
+complete -o dirnames -F _dotyard dotyard
 EOF
-}
-
-# Prints the commands that take a folder, as a pattern for case: backup|restore
-print_folder_commands() {
-  print_command_table | awk -F '|' '$4 == "folders" { print $2 }' | paste -sd '|' -
 }
 
 # Prints the flags as items of a zsh list, one per line: '--force:what it does'
