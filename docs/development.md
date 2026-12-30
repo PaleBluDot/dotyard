@@ -77,10 +77,16 @@ the `src/` file when dotyard runs from a clone.
    reading the settings, fits the command.
 
 The groups are Getting started (interactive, and later setup, init and config),
-Tools, Maintenance (also for self-update) and About dotyard.
+Tools, Maintenance and About dotyard.
 
 A new flag goes in `print_flag_table`, in the same file, and in
 `read_command_line`, in `src/core/command-line.sh`.
+
+## Use the files that ship with dotyard
+
+`print_shipped_files_folder` prints the folder that has `manifests/` and `hooks/`,
+for a clone, a release and a package. When they aren't there, it prints an error
+and returns 1, so only call it when a command needs them.
 
 ## The Windows installer
 
@@ -96,6 +102,8 @@ yet, so try a change on a real Windows machine.
 - `--dry-run` changes nothing and never asks for sudo. Use `run_cmd` for
   commands that change something.
 - Keep it simple. Write the plain way, not the short or clever way.
+- Messages from `log` also go to the system's journal, which others may read. Never
+  put a secret or the output of `op` in one. See [Where dotyard logs](logging.md).
 - Give a theme function a name with "theme" in it. dotyard renders the theme again
   when the code of one of those functions changes.
 - `if some_function` and `some_function || ...` make Bash ignore failed commands

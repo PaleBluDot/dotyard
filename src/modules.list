@@ -13,6 +13,7 @@ core/detect-platform.sh
 core/run-command.sh
 core/command-table.sh
 core/command-line.sh
+core/find-dotyard-files.sh
 core/show-version.sh
 core/file-paths.sh
 core/sudo-password.sh
@@ -58,7 +59,10 @@ theme/apply-theme.sh
 theme/render-theme.sh
 
 # Setting up dotyard itself, git signing and SSH keys.
-setup/install-dotyard.sh
+setup/download-release.sh
+setup/install-release.sh
+setup/dotyard-command.sh
+setup/announce-new-version.sh
 setup/git-signing.sh
 setup/check-ssh-agent.sh
 
@@ -93,6 +97,7 @@ commands/find-installed-package.sh
 commands/add.sh
 commands/remove.sh
 commands/update.sh
+commands/self-update.sh
 commands/status.sh
 commands/list.sh
 commands/doctor.sh

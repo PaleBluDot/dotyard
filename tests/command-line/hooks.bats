@@ -197,7 +197,8 @@ create_superfile_release() {
   create_pretend_program "$FAKE_MACHINE/dist/$archive_name/spf" "superfile version v$1"
   tar -czf "$downloads_folder/$archive_name.tar.gz" -C "$FAKE_MACHINE" dist
   (cd "$downloads_folder" && sha256sum "$archive_name.tar.gz" >superfile-v2.0.0-checksums.txt)
-  ln -s "$TESTS_FOLDER/fake-commands/curl" "$FAKE_MACHINE/commands/curl"
+  # -f: takes the place of the pretend curl for dotyard's own releases.
+  ln -sf "$TESTS_FOLDER/fake-commands/curl" "$FAKE_MACHINE/commands/curl"
   create_pretend_program "$FAKE_HOME/.local/bin/spf" "superfile version v1.0.0"
 }
 

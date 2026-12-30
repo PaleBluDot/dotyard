@@ -57,7 +57,7 @@ check_command_exists() {
 }
 
 # Says whether a command only prints. Such a command must not write anything: no
-# settings file, and no log either.
+# settings file, no log, and nothing in the journal.
 #   $1: the command
 command_only_prints() {
   case "$1" in
@@ -77,10 +77,10 @@ prepare_command() {
     return 0
   fi
   case "$command_name" in
-    # These don't use the list of tools either, and must not make a settings
-    # file: it would be newer than the one in the backup, so restore would skip
-    # that one.
-    backup | restore)
+    # These don't use the list of tools either. backup and restore must not make
+    # a settings file: it would be newer than the one in the backup, so restore
+    # would skip that one. self-update has to work when the settings are broken.
+    backup | restore | self-update)
       warn_unused_flags "$command_name"
       return 0
       ;;
@@ -99,7 +99,8 @@ prepare_command() {
     *) load_pacman_packages ;;
   esac
   case "$command_name" in
-    list | update | doctor | add | remove) ;;
+    # status only reads: it shows config.yml as it is.
+    list | status | update | doctor | add | remove) ;;
     *) match_config_to_installed_tools ;;
   esac
   warn_unused_flags "$command_name"
@@ -119,7 +120,7 @@ main() {
   # not even the log, and run no command.
   if [[ $VERSION_FLAG == true ]]; then
     find_dotfiles_repo
-    echo "dotyard $(print_dotfiles_version)"
+    echo "dotyard $(print_dotyard_version)"
     exit 0
   fi
   if [[ $HELP_FLAG == true ]]; then
@@ -133,9 +134,11 @@ main() {
   fi
 
   if ! command_only_prints "$COMMAND_NAME"; then
+    find_journal
     create_log_file
+    write_to_log_file "DEBUG" "──── run start: dotyard, args: $original_command_line"
+    write_to_journal info "run started: dotyard $original_command_line"
   fi
-  write_to_log_file "DEBUG" "──── run start: dotyard, args: $original_command_line"
   log debug "flags: dry-run=$DRY_RUN force=$FORCE verbose=$VERBOSE"
   log debug "log file: ${LOG_FILE:-<none>}"
   log debug "command: $COMMAND_NAME, arguments: ${*:-<none>}"

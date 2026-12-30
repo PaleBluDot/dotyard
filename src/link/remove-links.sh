@@ -1,9 +1,10 @@
 # Removes a tool's links and puts the backed-up files back.
 
-# Removes the link to a config in the repo, and puts the backup back.
+# Removes the link to a config in the repo, or a file filled in from 1Password,
+# and puts the backup back.
 #   $1: the tool
 #   $2: the destination, a path in the home folder
-remove_symlink() {
+remove_link_and_restore_backup() {
   local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
   local backup_path="$destination_path$BACKUP_SUFFIX"
   run_cmd rm "$destination_path"
@@ -35,13 +36,7 @@ remove_link() {
   log debug "$tool: $shown_destination is $LINK_STATE"
 
   case "$LINK_STATE" in
-    injected | symlink)
-      run_cmd rm "$destination_path"
-      if [[ $DRY_RUN != true ]]; then
-        log success "$tool: removed $shown_destination (dotyard link fills it in again)"
-      fi
-      ;;
-    linked) remove_symlink "$tool" "$destination" ;;
+    linked | injected | symlink) remove_link_and_restore_backup "$tool" "$destination" ;;
     linked-parent)
       # Removing this would remove the file in the repo.
       log error "$tool: $shown_destination is linked through the folder $(shorten_home_path "$(nearest_linked_parent "$destination_path")"); unlink that folder instead"

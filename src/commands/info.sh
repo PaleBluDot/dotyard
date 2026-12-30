@@ -1,8 +1,7 @@
 # The info command: shows the version, the platform, where every file is, and the
 # environment variables dotyard reads.
 #
-# It only prints. It writes no file, asks the network nothing, and doesn't show
-# the value of DOTYARD_REPO_URL, because there can be a password in that URL.
+# It only prints. It writes no file and asks the network nothing.
 
 # Prints one line of a section.
 #   $1: what it is
@@ -34,19 +33,13 @@ print_clone_version() {
   git -C "$1" describe --tags --always 2>/dev/null || echo "unknown"
 }
 
-# Prints how dotyard was installed, judged by where its file is.
+# Prints how dotyard was installed: clone, release, package or single-file, as
+# print_installation_kind explains.
 print_install_method() {
-  if [[ $RUNNING_FROM_FILE != true ]]; then
-    echo "not installed (piped into bash)"
-  elif [[ -f $DOTYARD_FOLDER/src/main.sh ]]; then
-    echo "git clone ($(print_clone_version "$DOTYARD_FOLDER"))"
+  if [[ $RUNNING_FROM_FILE == true ]]; then
+    print_installation_kind
   else
-    case "$DOTYARD_FOLDER" in
-      */Cellar/*) echo "Homebrew package" ;;
-      */scoop/*) echo "Scoop package" ;;
-      /usr/bin) echo "system package" ;;
-      *) echo "single file" ;;
-    esac
+    echo "not installed (piped into bash)"
   fi
 }
 
@@ -79,8 +72,7 @@ print_backup_suffix() {
   echo "${suffix:-$BACKUP_SUFFIX}"
 }
 
-# Shows the environment variables dotyard reads, with their values. Of
-# DOTYARD_REPO_URL it only says that it is set.
+# Shows the environment variables dotyard reads, with their values.
 show_environment_variables() {
   local name summary value
   while IFS='|' read -r name summary; do
@@ -90,12 +82,10 @@ show_environment_variables() {
       # find_dotfiles_repo may have changed DOTYARD_REPO itself by now.
       value="$REPO_FROM_ENVIRONMENT"
     fi
-    if [[ -z $value ]]; then
-      printf '  %s  (not set)\n' "$name"
-    elif [[ $name == DOTYARD_REPO_URL ]]; then
-      printf '  %s  (set, not shown)\n' "$name"
-    else
+    if [[ -n $value ]]; then
       printf '  %s=%s\n' "$name" "$value"
+    else
+      printf '  %s  (not set)\n' "$name"
     fi
   done < <(print_environment_table)
 }
@@ -103,7 +93,7 @@ show_environment_variables() {
 # Shows dotyard itself, and the platform it runs on.
 show_program_and_platform() {
   echo "dotyard"
-  print_info_line "version" "$DOTYARD_VERSION"
+  print_info_line "version" "$(print_dotyard_version)"
   print_info_line "installed as" "$(print_install_method)"
   print_info_path "program" "$SELF_FILE"
 
@@ -128,6 +118,7 @@ show_file_locations() {
   printf '\nThis machine\n'
   print_info_path "settings" "$DOTYARD_CONFIG"
   print_info_path "log" "$(print_log_path)"
+  print_info_line "journal" "journalctl -t dotyard  (on Linux with systemd)"
   print_info_path "state" "$INSTALLED_TOOLS_FILE"
   print_info_line "backups" "next to the original, as <name>$(print_backup_suffix)"
   print_info_path "system backups" "$SYSTEM_BACKUP_DIR"

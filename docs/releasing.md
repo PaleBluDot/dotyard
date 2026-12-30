@@ -88,8 +88,12 @@ scripts/release-notes
 The changelog isn't kept in the repo: `main` only takes pull requests, so the
 workflow can't commit to it.
 
-While the repo is private, download links need a login. Use
-`gh release download --repo PaleBluDot/dotyard`.
+The curl install and `dotyard self-update` download `dotyard.tar.gz` and
+`SHA256SUMS`, and expect one folder `dotyard-X.Y.Z` in the archive. Renaming any
+of these breaks updates for everyone who already has dotyard.
+
+While the repo is private, download links give a 404. dotyard then uses
+`gh release download`, when `gh` is installed and logged in.
 
 To build the same files yourself on Linux, run
 `scripts/package --version X.Y.Z`. They land in `dist/`.
@@ -159,6 +163,9 @@ Never delete a tag or use a version number twice: people may already have it.
    ```bash
    gh release edit vX.Y.Z --prerelease --repo PaleBluDot/dotyard
    ```
+
+   People who already have the bad version can go back with
+   `dotyard self-update --version X.Y.Z`.
 
 2. Fix it, or take the change back, in a `fix:` pull request into `dev`, then
    release as usual. That makes the next patch version.

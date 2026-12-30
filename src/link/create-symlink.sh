@@ -64,11 +64,11 @@ show_link_details() {
 report_already_linked() {
   local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2" linked_folder
   if [[ $3 == linked ]]; then
-    log success "$tool: already linked: $shown_destination"
+    log unchanged "$tool: already linked: $shown_destination"
     show_link_details "$destination_path"
   else
     linked_folder="$(nearest_linked_parent "$destination_path")"
-    log success "$tool: already linked: $shown_destination (through the linked folder $(shorten_home_path "$linked_folder"))"
+    log unchanged "$tool: already linked: $shown_destination (through the linked folder $(shorten_home_path "$linked_folder"))"
     show_link_details "$linked_folder"
   fi
 }
@@ -91,7 +91,7 @@ clear_the_way_for_link() {
 # backup.
 #   $1: the tool
 #   $2: the destination, a path in the home folder
-# Exit code: 1 when it was left alone.
+# Exit code: 1 when it was left alone, also because the backup failed.
 clear_away_file() {
   local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
   local backup_path="$destination_path$BACKUP_SUFFIX" shown_backup="$shown_destination$BACKUP_SUFFIX"
@@ -107,12 +107,15 @@ clear_away_file() {
     return 1
   fi
   if [[ $DRY_RUN == true ]]; then
-    log info "dry run, would ask: back up $shown_destination to $shown_backup and link it?"
-  elif ! ask_yes_or_no "$tool: $shown_destination is a real file. Back it up to $shown_backup and link it?"; then
+    log info "dry run, would ask: back up $shown_destination to $shown_backup and replace it?"
+  elif ! ask_yes_or_no "$tool: $shown_destination is a real file. Back it up to $shown_backup and replace it?"; then
     log warn "$tool: left $shown_destination alone"
     return 1
   fi
-  run_cmd mv "$destination_path" "$backup_path"
+  if ! run_cmd mv "$destination_path" "$backup_path"; then
+    log error "$tool: couldn't back up $shown_destination to $shown_backup; left it alone"
+    return 1
+  fi
   if [[ $DRY_RUN != true ]]; then
     log warn "$tool: backup made: $shown_backup (delete it once you're sure)"
   fi

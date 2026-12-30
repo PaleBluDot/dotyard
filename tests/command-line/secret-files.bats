@@ -1,0 +1,126 @@
+#!/usr/bin/env bats
+#
+# Configs with op:// references, which dotyard fills in from 1Password. The op
+# command is a pretend one. ~/.config/git/ignore is the file with a secret.
+
+load ../fake-machine
+
+setup() {
+  create_fake_machine
+  ln -s "$TESTS_FOLDER/fake-commands/op" "$FAKE_MACHINE/commands/op"
+  echo "value: op://vault/item/field" >"$DOTFILES_REPO/config/git/ignore"
+  SECRET_FILE="$FAKE_HOME/.config/git/ignore"
+}
+
+# Makes a file of the user's own where the filled-in file has to go.
+create_own_file() {
+  mkdir -p "$(dirname "$SECRET_FILE")"
+  echo "my own" >"$SECRET_FILE"
+}
+
+@test "link fills in the file, and unlink removes it" {
+  dotyard link git
+  assert_contains "$(cat "$SECRET_FILE")" "value: pretend-secret"
+  local files_before
+  files_before="$(describe_home_and_repo)"
+  dotyard link git
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+  dotyard unlink git
+  assert_nothing_at "$SECRET_FILE"
+}
+
+@test "a real file, no terminal to ask on: leaves it alone" {
+  create_own_file
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_file_text "$SECRET_FILE" "my own"
+}
+
+@test "a real file, answer yes: keeps it as .bak, and unlink puts it back" {
+  skip_without_terminal_support
+  create_own_file
+  run dotyard_with_answer y link git
+  assert_exit_code 0
+  assert_contains "$(cat "$SECRET_FILE")" "value: pretend-secret"
+  assert_file_text "$SECRET_FILE.bak" "my own"
+  dotyard unlink git
+  assert_file_text "$SECRET_FILE" "my own"
+}
+
+@test "unlink leaves a real file alone" {
+  create_own_file
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_contains "$stderr" "left it alone"
+  assert_file_text "$SECRET_FILE" "my own"
+}
+
+@test "a dry run with a real file in the way changes nothing" {
+  create_own_file
+  local files_before
+  files_before="$(describe_home_and_repo)"
+  run --separate-stderr dotyard link --dry-run git
+  assert_contains "$output" "would ask"
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+}
+
+@test "a backup that fails leaves the real file alone" {
+  skip_without_terminal_support
+  create_own_file
+  # A pretend mv that can't make a backup.
+  printf '#!/bin/sh\ncase "$*" in *.bak) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$FAKE_MACHINE/commands/mv"
+  chmod 755 "$FAKE_MACHINE/commands/mv"
+  run dotyard_with_answer y link git
+  assert_exit_code 1
+  assert_contains "$output" "couldn't back up"
+  assert_file_text "$SECRET_FILE" "my own"
+}
+
+# Makes a link of the user's own where the filled-in file has to go.
+create_own_link() {
+  mkdir -p "$(dirname "$SECRET_FILE")"
+  echo "my own" >"$FAKE_HOME/synced-file"
+  ln -s "$FAKE_HOME/synced-file" "$SECRET_FILE"
+}
+
+@test "a link of your own, no terminal to ask on: leaves it alone" {
+  create_own_link
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_same_text "$FAKE_HOME/synced-file" "$(readlink "$SECRET_FILE")"
+}
+
+@test "a broken link of your own, no terminal to ask on: leaves it alone" {
+  create_own_link
+  rm "$FAKE_HOME/synced-file"
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_same_text "$FAKE_HOME/synced-file" "$(readlink "$SECRET_FILE")"
+}
+
+@test "a link of your own, answer yes: replaces only the link" {
+  skip_without_terminal_support
+  create_own_link
+  run dotyard_with_answer y link git
+  assert_exit_code 0
+  assert_contains "$output" "Replace it?"
+  assert_contains "$(cat "$SECRET_FILE")" "value: pretend-secret"
+  assert_file_text "$FAKE_HOME/synced-file" "my own"
+}
+
+@test "unlink leaves a link of your own alone" {
+  create_own_link
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_contains "$stderr" "left it alone"
+  assert_same_text "$FAKE_HOME/synced-file" "$(readlink "$SECRET_FILE")"
+}
+
+@test "an old link to the repo is replaced without asking" {
+  mkdir -p "$(dirname "$SECRET_FILE")"
+  ln -s "$DOTFILES_REPO/config/git/ignore" "$SECRET_FILE"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_contains "$(cat "$SECRET_FILE")" "value: pretend-secret"
+  assert_file_text "$DOTFILES_REPO/config/git/ignore" "value: op://vault/item/field"
+}

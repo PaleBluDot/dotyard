@@ -11,8 +11,9 @@
 # Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"
 
-# The theme for machines without Omarchy.
-THEME="starburst"
+# The theme for machines without Omarchy. Empty: no theme is applied until the
+# user picks one, on the setup screen or in config.yml.
+THEME=""
 
 # Prints the answer to a question about a YAML file. Uses mikefarah's yq.
 #   $1: the question, in yq's language
@@ -38,8 +39,9 @@ load_settings() {
   load_manifest
   # Asked once here, so that every $(...) after this has the answer already.
   has_graphical_interface || true
-  # A command that only prints doesn't make a config.yml.
-  if ! command_only_prints "$COMMAND_NAME"; then
+  # A command that only prints doesn't make a config.yml, and status doesn't
+  # either: it only reads, but it does write a log.
+  if ! command_only_prints "$COMMAND_NAME" && [[ $COMMAND_NAME != status ]]; then
     create_first_config
   fi
   load_machine_config

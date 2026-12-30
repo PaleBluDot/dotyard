@@ -55,8 +55,9 @@ skip_without_shell() {
   assert_contains "$output" "~/.config/dotyard/config.yml  (not there)"
   assert_contains "$output" "~/.local/state/dotyard/dotyard.log  (not there)"
   assert_contains "$output" "DOTYARD_REPO=$DOTFILES_REPO"
-  assert_contains "$output" "DOTYARD_REPO_URL  (not set)"
+  assert_contains "$output" "DOTYARD_THEME_NO_RELOAD  (not set)"
   assert_same_text "$files_before" "$(find "$FAKE_HOME" "$DOTFILES_REPO")"
+  assert_file_text "$JOURNAL" ""
 }
 
 @test "info works without a dotfiles repo" {
@@ -82,15 +83,6 @@ skip_without_shell() {
   run --separate-stderr dotyard info
   assert_exit_code 0
   assert_same_text "[WARN] ~/.config/dotyard/config.yml can't be read; run: dotyard doctor" "$stderr"
-}
-
-@test "info doesn't show the URL of the repo, which can have a password in it" {
-  EXTRA_ENVIRONMENT=(DOTYARD_REPO_URL=https://someone:very-secret@example.com/dotfiles.git)
-  run --separate-stderr dotyard info
-  assert_exit_code 0
-  assert_contains "$output" "DOTYARD_REPO_URL  (set, not shown)"
-  assert_not_contains "$output" "very-secret"
-  assert_not_contains "$output" "example.com"
 }
 
 @test "gen-completions refuses other shells" {

@@ -30,6 +30,7 @@ Tools|remove|<tool...>|tools|--dry-run --force|undo add: put the old config back
 Tools|list|<type>|aliases functions tools||print only names: aliases, functions or tools
 Tools|status|[tool]|tools||show what is installed and linked
 Maintenance|update||none|--dry-run --force --no-color|get the latest dotfiles and show what changed
+Maintenance|self-update||none|--dry-run --check|update dotyard itself
 Maintenance|doctor|[tool]|tools|--dry-run|check what dotyard needs, and fix what it can
 Maintenance|backup|<folder>|folders|--dry-run|copy the files listed in backup.yml to a folder
 Maintenance|restore|<folder>|folders|--dry-run|put the files of a backup back
@@ -47,9 +48,10 @@ print_flag_table() {
 |--force|no questions, no backups; unlink: also required tools
 |--required|link: also mark the tools as required
 |--no-color|show the banner without colour
+|--check|self-update: only say whether there is a newer version
 -v|--verbose|show every step
 -h|--help|explain dotyard, or the command on the same line
--V|--version|print the version
+-V|--version|print the version; self-update: the version to install
 EOF
 }
 
@@ -58,7 +60,6 @@ EOF
 print_environment_table() {
   cat <<'EOF'
 DOTYARD_REPO|the folder of your dotfiles repo
-DOTYARD_REPO_URL|the URL of your dotfiles repo, to find its version when there is no clone
 DOTYARD_THEME_NO_RELOAD|passed on to the hooks, which then don't reload programs for a new theme
 EOF
 }
