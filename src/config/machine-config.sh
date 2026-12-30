@@ -101,11 +101,15 @@ print_config_mistakes() {
   done <<<"$(read_conf_file "$DOTYARD_CONFIG" settings 2>&1 >/dev/null || true)"
 }
 
-# Prints one mistake in the form of print_config_mistakes.
+# Prints one mistake in the form of print_config_mistakes. A mistyped address of a repo
+# can have a password in it, so everything before an @ is left out of the line.
 #   $1: the line number
 #   $2: what is wrong
 print_config_line_mistake() {
   trim_text "$(sed -n "$1p" "$DOTYARD_CONFIG")"
+  if [[ $TRIMMED_TEXT == *@* ]]; then
+    TRIMMED_TEXT="***@${TRIMMED_TEXT##*@}"
+  fi
   printf '%s:%s: "%s": %s\n' "$(shorten_home_path "$DOTYARD_CONFIG")" "$1" "$TRIMMED_TEXT" "$2"
 }
 

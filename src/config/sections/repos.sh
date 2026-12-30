@@ -26,5 +26,9 @@ find_own_repo_mistake() {
   elif [[ $LINE_KEY == *::* ]] ||
     [[ ! $LINE_KEY =~ $github_name_pattern && ! $LINE_KEY =~ $url_pattern && ! $LINE_KEY =~ $ssh_address_pattern ]]; then
     LINE_MISTAKE="\"$LINE_KEY\" must be owner/repo or a git address, such as git@example.com:owner/repo.git"
+    # A mistyped address can have a password in it, before the @.
+    if [[ $LINE_KEY == *@* ]]; then
+      LINE_MISTAKE="the address must be owner/repo or a git address, such as git@example.com:owner/repo.git, without a password"
+    fi
   fi
 }

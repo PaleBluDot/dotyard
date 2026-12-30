@@ -223,6 +223,9 @@ https://example.com/repo.git = ~/example
 
 `owner/repo` is on GitHub. Anything else needs its full address.
 
+`dotyard unlink` removes these clones. One with something of yours in it stays: another git
+repo, a file you added or changed, or a commit that isn't on the server.
+
 ### platforms
 
 `manifests/tmux.conf`. tmux has the same package name everywhere, but doesn't run
@@ -386,12 +389,17 @@ The lines are the same as in the [`[[clone]]`](#clone) of a manifest, and any gi
 works. dotyard clones each repo that isn't there yet, with all its commits.
 
 - `owner/repo` is on GitHub. For a private one, log in with `gh auth login` first. Other
-  addresses use the login that git or SSH has. dotyard doesn't ask for a password, and
-  an address with one in it is a mistake.
+  addresses use the login that git or SSH has. git doesn't ask for a password, and an
+  address with one in it is a mistake. SSH can still ask for the passphrase of your key,
+  or whether you trust a server it doesn't know.
 - A folder that is there is never changed, moved, pulled or deleted. When it is
   something else than the repo, dotyard names it and goes on.
 - It counts as the repo when one of its remotes has the same owner and name.
-- When one can't be cloned, the others still are.
+- When one can't be cloned, the others still are. Only when a server can't be reached,
+  dotyard doesn't try the ones after it: without a network, each one can take minutes.
+- When cloning was stopped halfway, for example by a power cut, dotyard names the folder.
+  Delete it and run `dotyard link` again.
+- Each repo needs a folder of its own.
 - `dotyard unlink` and `dotyard wipe` never delete these repos. A line you take out
   leaves the folder where it is.
 
