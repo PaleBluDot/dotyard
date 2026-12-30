@@ -30,15 +30,13 @@ problem_count=0
 
 # ─── Small checks that every field uses ──────────────────────────────────
 
-# Prints problem $1 for the file being checked, and counts it.
+# Prints a problem in the file being checked, and counts it.
+# Argument 1: what is wrong. Argument 2: the number of the line it is on. Left
+# out when the problem is about the whole file.
 report_problem() {
-  printf '%s: %s\n' "$checked_file" "$1"
-  problem_count=$((problem_count + 1))
-}
-
-# Reports problem $1 in the line of the manifest that is being checked.
-report_line_problem() {
-  printf '%s:%s: %s\n' "$checked_file" "$line_number" "$1"
+  local problem="$1" problem_line_number="${2:-}"
+  # The :+ part adds the line number only when there is one.
+  printf '%s: %s\n' "$checked_file${problem_line_number:+:$problem_line_number}" "$problem"
   problem_count=$((problem_count + 1))
 }
 
@@ -48,7 +46,7 @@ check_destination() {
   # shellcheck disable=SC2016,SC2088
   case "$value" in
     '$HOME/'?* | '~/'?* | /?*) ;;
-    *) report_line_problem "\"$value\" must start with ~/, \$HOME/ or /" ;;
+    *) report_problem "\"$value\" must start with ~/, \$HOME/ or /" "$line_number" ;;
   esac
 }
 
@@ -64,15 +62,19 @@ check_destination() {
 # [[tool]]: platforms, priority, gui and command.
 check_tool_line() {
   local platform_name
+  local -a platform_names
   case "$key" in
     platforms)
-      for platform_name in $value; do
-        list_has_word "$CONF_PLATFORMS" "$platform_name" || report_line_problem "unknown platform $platform_name"
+      # One array item per word. "read" leaves a * as it is; without it, Bash
+      # would turn that into file names.
+      read -r -a platform_names <<<"$value"
+      for platform_name in "${platform_names[@]}"; do
+        list_has_word "$CONF_PLATFORMS" "$platform_name" || report_problem "unknown platform $platform_name" "$line_number"
       done
       listed_platforms="$value"
       ;;
-    priority) [[ $value == high ]] || report_line_problem "priority: only high exists" ;;
-    gui) [[ $value == true ]] || report_line_problem "gui: must be true, or left out" ;;
+    priority) [[ $value == high ]] || report_problem "priority: only high exists" "$line_number" ;;
+    gui) [[ $value == true ]] || report_problem "gui: must be true, or left out" "$line_number" ;;
     command)
       command_for_all=true
       check_command_name
@@ -83,6 +85,7 @@ check_tool_line() {
 # [[package]]: package manager = one or more names, or - for part of the OS.
 check_package_line() {
   local package_name
+  local -a package_names
   package_manager_count=$((package_manager_count + 1))
   if [[ $value == "$tool_name" ]] && list_has_word "$SYSTEM_MANAGERS" "$key"; then
     default_package_count=$((default_package_count + 1))
@@ -90,11 +93,13 @@ check_package_line() {
   if [[ $value == - ]]; then
     return 0
   fi
-  for package_name in $value; do
+  # One array item per word, as in check_tool_line.
+  read -r -a package_names <<<"$value"
+  for package_name in "${package_names[@]}"; do
     if [[ $package_name == - ]]; then
-      report_line_problem "- can't be used together with package names"
+      report_problem "- can't be used together with package names" "$line_number"
     elif [[ $package_name == aur/* ]]; then
-      report_line_problem "put AUR packages under yay, without aur/"
+      report_problem "put AUR packages under yay, without aur/" "$line_number"
     fi
   done
 }
@@ -102,9 +107,9 @@ check_package_line() {
 # The value of a command line, in [[tool]] or [[command]].
 check_command_name() {
   if [[ $value == *[[:space:]]* ]]; then
-    report_line_problem "\"$value\" isn't one command name"
+    report_problem "\"$value\" isn't one command name" "$line_number"
   elif [[ $value == "$tool_name" ]]; then
-    report_line_problem "command: $value is the default"
+    report_problem "command: $value is the default" "$line_number"
   fi
 }
 
@@ -124,14 +129,14 @@ check_link_line() {
   # another folder in config/.
   path_between_slashes="/${key#../}/"
   case "$path_between_slashes" in
-    *//* | */./* | */../*) report_line_problem "\"$key\" must be folder, a path in the tool's folder, or ../<folder>/<path>" ;;
+    *//* | */./* | */../*) report_problem "\"$key\" must be folder, a path in the tool's folder, or ../<folder>/<path>" "$line_number" ;;
   esac
 }
 
 # [[clone]]: repo = destination.
 check_clone_line() {
   if [[ ! $key =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && $key != *://?* ]]; then
-    report_line_problem "\"$key\" must be owner/repo or a full URL"
+    report_problem "\"$key\" must be owner/repo or a full URL" "$line_number"
   fi
   check_destination
 }
@@ -170,7 +175,8 @@ report_reading_mistakes() {
   done <<<"$mistakes"
 }
 
-# Checks the manifest at checked_file, one line at a time.
+# Checks the manifest at checked_file. When it has lines that can't be read,
+# only those are reported: its values are checked once they are corrected.
 check_manifest() {
   local tool_name conf_lines line_number tool section platform key value
   local has_fields=false listed_platforms="" command_for_all=false command_per_manager=false
@@ -178,9 +184,10 @@ check_manifest() {
   tool_name="${checked_file##*/}"
   tool_name="${tool_name%.conf}"
 
-  report_reading_mistakes
-  # The lines without a mistake are still checked.
-  conf_lines="$(read_conf_file "$checked_file" manifest 2>/dev/null)" || true
+  if ! conf_lines="$(read_conf_file "$checked_file" manifest 2>/dev/null)"; then
+    report_reading_mistakes
+    return 0
+  fi
 
   # tool is always empty in a manifest: the file name says it.
   while IFS="$CONF_SEPARATOR" read -r line_number tool section platform key value; do
