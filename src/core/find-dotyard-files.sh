@@ -57,17 +57,28 @@ print_package_update_command() {
 
 # Prints the folder with the files that ship with dotyard, manifests/ and
 # hooks/. In a clone, a release and Scoop they are next to the dotyard file. The
-# other packages have them in ../share/dotyard.
-# Exit code: 1, after an error message, when they aren't there. Call this only
-# when the files are needed: a dotyard file on its own works without them.
-print_shipped_files_folder() {
-  if [[ -n $DOTYARD_FOLDER && -d $DOTYARD_FOLDER/manifests ]]; then
+# other packages have them in ../share/dotyard. Prints nothing when they aren't
+# there: a dotyard file on its own works without them.
+find_shipped_files_folder() {
+  if [[ -z $DOTYARD_FOLDER ]]; then
+    return 0
+  fi
+  if [[ -d $DOTYARD_FOLDER/manifests ]]; then
     echo "$DOTYARD_FOLDER"
-  elif [[ -n $DOTYARD_FOLDER && -d $DOTYARD_FOLDER/../share/dotyard/manifests ]]; then
+  elif [[ -d $DOTYARD_FOLDER/../share/dotyard/manifests ]]; then
     # Through cd, so the path has no .. in it.
     (cd "$DOTYARD_FOLDER/../share/dotyard" && pwd -P)
-  else
+  fi
+}
+
+# Prints the same folder, for a command that can't do without the files.
+# Exit code: 1, after an error message, when they aren't there.
+print_shipped_files_folder() {
+  local shipped_files_folder
+  shipped_files_folder="$(find_shipped_files_folder)"
+  if [[ -z $shipped_files_folder ]]; then
     log error "dotyard's own manifests/ and hooks/ aren't next to ${DOTYARD_FOLDER:-it} or in ../share/dotyard; install dotyard again (see the README)"
     return 1
   fi
+  echo "$shipped_files_folder"
 }

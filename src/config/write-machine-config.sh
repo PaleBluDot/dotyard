@@ -29,7 +29,8 @@ print_new_config() {
 # This machine's dotfiles setup: never in the repo. dotyard rewrites
 # required: and tools: (alphabetical); everything else here, and your own
 # edits, are kept. link, unlink, doctor and the setup screen also put a tool
-# installed here into tools: and take off one removed outside dotyard; one
+# installed here into tools: and take off one removed outside dotyard. A tool
+# with a hook only goes in when you pick it, as in: dotyard link bash. One
 # you add by hand stays until link installs it.
 
 settings:

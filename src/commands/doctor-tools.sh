@@ -42,7 +42,7 @@ check_one_tool_quickly() {
     if [[ -z $HOOK_PATH || $HOOK_STATE == off ]]; then
       continue
     fi
-    set_hook_mistake "$whose" "$HOOK_PATH"
+    check_hook_contents "$whose" "$HOOK_PATH"
     if [[ -n $HOOK_PROBLEM ]]; then
       log error "$tool: hook $(shorten_home_path "$HOOK_PATH"): $HOOK_PROBLEM"
       problem_count=$((problem_count + 1))
@@ -129,13 +129,13 @@ check_one_tool_in_detail() {
 }
 
 # Puts in HOOK_PROBLEM what is wrong with a hook. Empty when it is fine. Also
-# looks for what set_hook_problem leaves out: mistakes inside the file.
+# looks for what check_hook_can_run leaves out: mistakes inside the file.
 #   $1: whose hook: GENERAL or PERSONAL
 #   $2: the path of the hook
-set_hook_mistake() {
+check_hook_contents() {
   local whose="$1" hook_path="$2" platform_name
   local -a platform_names=()
-  set_hook_problem "$whose" "$hook_path"
+  check_hook_can_run "$whose" "$hook_path"
   if [[ -n $HOOK_PROBLEM ]]; then
     return 0
   fi
@@ -165,7 +165,7 @@ check_hooks_of_tool() {
       continue
     fi
     shown_path="$(shorten_home_path "$hook_path")"
-    set_hook_mistake "$whose" "$hook_path"
+    check_hook_contents "$whose" "$hook_path"
     if [[ $hook_state == off ]]; then
       log info "$tool: general hook $shown_path is $(explain_hook_state off)"
     elif [[ -n $HOOK_PROBLEM ]]; then

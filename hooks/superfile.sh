@@ -13,6 +13,7 @@
 # there is nothing to do; "next: ..." lines go to dotyard's Next steps.
 #
 # platforms: debian fedora
+# dry-run: yes
 
 set -euo pipefail
 

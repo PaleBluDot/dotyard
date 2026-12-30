@@ -87,6 +87,8 @@ A new flag goes in `print_flag_table`, in the same file, and in
 `print_shipped_files_folder` prints the folder that has `manifests/` and `hooks/`,
 for a clone, a release and a package. When they aren't there, it prints an error
 and returns 1, so only call it when a command needs them.
+`find_shipped_files_folder` prints the same folder, and nothing when it isn't
+there.
 
 ## The Windows installer
 

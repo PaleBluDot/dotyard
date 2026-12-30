@@ -12,6 +12,7 @@
 # there is nothing to do; "next: ..." lines go to dotyard's Next steps.
 #
 # platforms: all
+# dry-run: yes
 
 set -euo pipefail
 

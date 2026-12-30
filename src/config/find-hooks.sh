@@ -13,8 +13,8 @@
 #   MANIFEST_tool_<tool>_IS_ONLY_HOOK         "1" when nothing but a hook makes
 #                                             it a tool
 
-# The folder with the general hooks. Empty when there is none next to this
-# dotyard. Set by load_hook_names.
+# The folder with the general hooks. Empty when this dotyard has none, or when
+# they can't be trusted. Set by set_general_hooks_folder.
 GENERAL_HOOKS_DIR=""
 
 # The tools whose general hook is turned off in dotyard.conf, one per line.
@@ -34,22 +34,12 @@ HOOK_PLATFORMS=""
 HOOK_PATH=""
 HOOK_STATE=""
 
-# How a platforms line looks: a comment mark (#, //, -- or ;), "platforms:" and
-# the names. scripts/check-manifests has the same pattern.
-readonly HOOK_PLATFORMS_PATTERN='^[[:space:]]*(#|//|--|;)+[[:space:]]*platforms:(.*)$'
-
 # ─── Finding them ───────────────────────────────────────────────────────
 
 # Finds all hooks and keeps them in the variables of their tools. load_manifest
 # calls this after it has read the tools.
 load_hook_names() {
-  GENERAL_HOOKS_DIR=""
-  # A dotyard file on its own has no general hooks, and that is no mistake. So
-  # look first: print_shipped_files_folder shows an error when there are none.
-  if [[ -n $DOTYARD_FOLDER ]] &&
-    [[ -d $DOTYARD_FOLDER/manifests || -d $DOTYARD_FOLDER/../share/dotyard/manifests ]]; then
-    GENERAL_HOOKS_DIR="$(print_shipped_files_folder)/hooks"
-  fi
+  set_general_hooks_folder
   load_turned_off_hooks
   load_hooks_in_folder GENERAL "$GENERAL_HOOKS_DIR"
   # In an old setup the whole settings folder can be a link to config/dotfiles
@@ -59,21 +49,38 @@ load_hook_names() {
   fi
 }
 
+# Puts the folder with the general hooks in GENERAL_HOOKS_DIR. A dotyard file on
+# its own has none, and that is no mistake.
+set_general_hooks_folder() {
+  local shipped_files_folder
+  GENERAL_HOOKS_DIR=""
+  shipped_files_folder="$(find_shipped_files_folder)"
+  if [[ -z $shipped_files_folder || ! -d $shipped_files_folder/hooks ]]; then
+    return 0
+  fi
+  # When dotyard was downloaded to a folder such as /tmp, someone else can have
+  # put these hooks there. A folder that only a group can write to is fine: a
+  # clone for working on dotyard can be shared.
+  if everyone_can_write "$DOTYARD_FOLDER"; then
+    log warn "dotyard's own hooks don't run: everyone can write to $(shorten_home_path "$DOTYARD_FOLDER"), so anyone could have put them there"
+    return 0
+  fi
+  GENERAL_HOOKS_DIR="$shipped_files_folder/hooks"
+}
+
 # Reads which general hooks are turned off, from [[hooks]] in dotyard.conf, and
 # puts them in TURNED_OFF_HOOKS. Shows every mistake in the file.
 load_turned_off_hooks() {
-  local conf_lines mistake line_number conf_tool section platform key value
+  local conf_lines line_number conf_tool section platform key value
   TURNED_OFF_HOOKS=""
   HOOK_SETTINGS_ARE_WRONG=false
   if [[ ! -f $DOTYARD_CONF_FILE ]]; then
     return 0
   fi
-  if ! conf_lines="$(read_conf_file "$DOTYARD_CONF_FILE" settings 2>/dev/null)"; then
+  # The reader prints the mistakes themselves, on standard error.
+  if ! conf_lines="$(read_conf_file "$DOTYARD_CONF_FILE" settings)"; then
     HOOK_SETTINGS_ARE_WRONG=true
-    # Read it again for the mistakes alone, which are on standard error.
-    while IFS= read -r mistake; do
-      log error "$mistake"
-    done < <(read_conf_file "$DOTYARD_CONF_FILE" settings 2>&1 >/dev/null || true)
+    log error "$(shorten_home_path "$DOTYARD_CONF_FILE") has mistakes, so dotyard's own hooks don't run"
   fi
   while IFS="$CONF_SEPARATOR" read -r line_number conf_tool section platform key value; do
     # The line of the section itself has no key.
@@ -133,7 +140,8 @@ load_hooks_in_folder() {
 }
 
 # Puts the tool a hook file is for in HOOK_TOOL: its name, without .sh, .py and
-# so on. Empty when the file isn't a hook, such as a backup or a README.
+# so on. A file is a hook when it is named exactly like a tool, ends in .sh, or is
+# executable. For any other file, such as a backup or notes, HOOK_TOOL is empty.
 #   $1: the path of the file
 set_hook_tool() {
   local file_name="${1##*/}" name_without_ending
@@ -146,32 +154,24 @@ set_hook_tool() {
     # A hook without an ending. Checked first, because the name of a tool can
     # have a dot in it, such as chromium-flags.conf.
     HOOK_TOOL="$file_name"
-  elif [[ $file_name == *.sh || -x $1 ]] || tool_exists "$name_without_ending"; then
-    # A file that isn't executable yet also counts when its tool exists. Then
-    # running it says what is wrong.
+  elif [[ $file_name == *.sh || -x $1 ]]; then
     HOOK_TOOL="$name_without_ending"
+  elif tool_exists "$name_without_ending"; then
+    # Notes such as git.md, or a hook such as git.py that can't run yet.
+    log warn "$name_without_ending: skipped $(shorten_home_path "$1"), because it isn't executable. If it is a hook: chmod +x $(shorten_home_path "$1")"
   fi
 }
 
-# Puts the names on the platforms line of a hook in HOOK_PLATFORMS. The line has
-# to be one of the first 30. Without it, the hook is for all platforms.
+# Puts the names on the platforms line of a hook in HOOK_PLATFORMS. Without that
+# line, the hook is for all platforms.
 #   $1: the path of the hook
 set_hook_platforms() {
-  local line line_number=0
   HOOK_PLATFORMS=all
-  # check-hook-file.sh reports a hook that can't be read, before it would run.
-  if [[ ! -r $1 ]]; then
-    return 0
+  # A hook that can't be read counts as one without the line. check-hook-file.sh
+  # reports it before it would run.
+  if set_hook_header_value platforms "$1"; then
+    HOOK_PLATFORMS="$HOOK_HEADER_VALUE"
   fi
-  # The || part reads a last line that has no line break after it.
-  while [[ $line_number -lt 30 ]] && { IFS= read -r line || [[ -n $line ]]; }; do
-    line_number=$((line_number + 1))
-    if [[ $line =~ $HOOK_PLATFORMS_PATTERN ]]; then
-      # Without the \r that Windows editors put at the end of a line.
-      HOOK_PLATFORMS="${BASH_REMATCH[2]%$'\r'}"
-      return 0
-    fi
-  done <"$1"
 }
 
 # Says whether a hook runs on this platform.
@@ -207,9 +207,9 @@ set_tool_hook() {
   HOOK_STATE="${!state_variable:-}"
 }
 
-# Prints which hooks a tool has, for the lists: "general", "personal", "both", or
-# "-" for none. A hook that doesn't run here has the reason after it, such as
-# "general (off), personal".
+# Prints which hooks a tool has, for the lists: "general", "personal",
+# "general, personal", or "-" for none. A hook that doesn't run here has the
+# reason after it, such as "general (off), personal".
 #   $1: the tool
 print_tool_hooks() {
   local tool="$1" general_hook="" personal_hook=""
@@ -224,9 +224,7 @@ print_tool_hooks() {
     runs) personal_hook="personal" ;;
     other-platform) personal_hook="personal (not here)" ;;
   esac
-  if [[ $general_hook == general && $personal_hook == personal ]]; then
-    echo both
-  elif [[ -n $general_hook && -n $personal_hook ]]; then
+  if [[ -n $general_hook && -n $personal_hook ]]; then
     echo "$general_hook, $personal_hook"
   elif [[ -n $general_hook$personal_hook ]]; then
     echo "$general_hook$personal_hook"

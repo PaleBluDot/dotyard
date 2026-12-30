@@ -2,8 +2,8 @@
 #
 # Checks every manifests/<tool>.conf and hooks/<tool>.<language> for mistakes:
 # unknown sections, keys, package managers or platforms, wrong values, fields
-# that only repeat a default, and hooks without a platforms line. The rules are
-# explained in docs/manifest.md and docs/hooks.md.
+# that only repeat a default, and hooks without a platforms or dry-run line. The
+# rules are explained in docs/manifest.md and docs/hooks.md.
 #
 #   scripts/check-manifests [folder]
 #
@@ -16,13 +16,11 @@ set -euo pipefail
 # The reader of .conf files. It also knows every section, key, package manager
 # and platform, and has list_has_word.
 source "$(dirname "${BASH_SOURCE[0]}")/../src/config/read-conf-file.sh"
+# The reader of the lines at the top of a hook.
+source "$(dirname "${BASH_SOURCE[0]}")/../src/config/read-hook-header.sh"
 
 # The package managers that install a tool by its own name without a manifest.
 SYSTEM_MANAGERS="pacman apt dnf brew winget"
-
-# A comment holding "platforms:", in any language's comment style. Kept in a
-# variable because Bash 3.2 treats a quoted pattern after =~ as plain text.
-PLATFORMS_LINE_PATTERN='^[[:space:]]*(#|//|--|;)+[[:space:]]*platforms:(.*)$'
 
 checked_folder="${1:-$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 checked_file="" # the file being checked, as shown in problems
@@ -220,32 +218,26 @@ check_manifest() {
 
 # ─── Hooks ───────────────────────────────────────────────────────────────
 
-# Checks that the hook at checked_file has a line such as
-# "# platforms: debian fedora" near its top, with only known platforms.
+# Checks the lines at the top of the hook at checked_file: "# platforms: ..."
+# with only known platforms, and "# dry-run: yes".
 check_hook() {
-  local line line_number=0 platforms_text platform_name
+  local platform_name
   local -a platform_names
-  while IFS= read -r line || [[ -n $line ]]; do
-    line_number=$((line_number + 1))
-    if [[ $line_number -gt 30 ]]; then
-      break
-    fi
-    if [[ ! $line =~ $PLATFORMS_LINE_PATTERN ]]; then
-      continue
-    fi
-    platforms_text="${BASH_REMATCH[2]}"
-    if [[ -z ${platforms_text//[[:space:]]/} ]]; then
-      report_problem "platforms: is empty"
-      return 0
-    fi
+  if ! set_hook_header_value platforms "$checked_file"; then
+    report_problem "has no \"# platforms: ...\" line in its first 30 lines"
+  elif [[ -z $HOOK_HEADER_VALUE ]]; then
+    report_problem "platforms: is empty"
+  else
     # One array item per word.
-    read -r -a platform_names <<<"$platforms_text"
+    read -r -a platform_names <<<"$HOOK_HEADER_VALUE"
     for platform_name in "${platform_names[@]}"; do
       list_has_word "$CONF_PLATFORMS all" "$platform_name" || report_problem "platforms: unknown platform $platform_name"
     done
-    return 0
-  done <"$checked_file"
-  report_problem "has no \"# platforms: ...\" line in its first 30 lines"
+  fi
+  # Without it, a dry run wouldn't show what the hook would do.
+  if ! set_hook_header_value dry-run "$checked_file" || [[ $HOOK_HEADER_VALUE != yes ]]; then
+    report_problem "has no \"# dry-run: yes\" line in its first 30 lines"
+  fi
 }
 
 # ─── Check everything ────────────────────────────────────────────────────

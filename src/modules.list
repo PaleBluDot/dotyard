@@ -20,6 +20,7 @@ core/sudo-password.sh
 
 # manifest.yml and config.yml.
 config/read-conf-file.sh
+config/read-hook-header.sh
 config/load-settings.sh
 config/load-manifest.sh
 config/find-hooks.sh

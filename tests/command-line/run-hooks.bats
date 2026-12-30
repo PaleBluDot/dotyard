@@ -94,6 +94,20 @@ personal ran"
   assert_not_contains " $(tools_in_config tools) " " sh "
 }
 
+@test "an installed tool with a manifest and a hook has to be picked" {
+  # git has a manifest and is installed on every test machine.
+  create_hook "$GENERAL_HOOKS/git.sh" '# platforms: all' 'echo "general ran"'
+  dotyard link fd
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_not_contains "$output" "general ran"
+  assert_not_contains " $(tools_in_config tools) " " git "
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_contains "$output" "general ran"
+  assert_contains " $(tools_in_config tools) " " git "
+}
+
 # ─── Turning one off ────────────────────────────────────────────────────
 
 @test "off in dotyard.conf turns off the general hook, not the personal one" {
@@ -166,15 +180,45 @@ personal ran"
   assert_contains "$stderr" "others can write to ~/.config/dotyard/hooks,"
 }
 
+@test "a personal hook that its group can write to doesn't run" {
+  create_both_git_hooks
+  # Also when the group has the user's own name, as in the test images.
+  chmod 775 "$PERSONAL_HOOKS/git.sh"
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_not_contains "$output" "personal ran"
+  assert_contains "$stderr" "chmod go-w ~/.config/dotyard/hooks/git.sh"
+}
+
+@test "a personal hook doesn't run when others can write to the settings folder" {
+  create_both_git_hooks
+  chmod 777 "$FAKE_HOME/.config/dotyard"
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_not_contains "$output" "personal ran"
+  assert_contains "$stderr" "others can write to ~/.config/dotyard,"
+}
+
+@test "notes next to a hook don't replace it" {
+  create_both_git_hooks
+  echo "what my hook does" >"$PERSONAL_HOOKS/git.md"
+  chmod 644 "$PERSONAL_HOOKS/git.md"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_contains "$output" "personal ran"
+  assert_contains "$stderr" "skipped ~/.config/dotyard/hooks/git.md, because it isn't executable"
+}
+
 # ─── What a hook gets and gives back ────────────────────────────────────
 
-@test "a dry run only calls hooks that know --dry-run, and changes nothing" {
+@test "a dry run only calls hooks with a dry-run line, and changes nothing" {
   dotyard link git
   # Single quotes: the hooks have to fill these in, not this test.
-  create_hook "$GENERAL_HOOKS/git.sh" '# platforms: all' \
+  create_hook "$GENERAL_HOOKS/git.sh" '# platforms: all' '# dry-run: yes' \
     'if [[ $1 == --dry-run ]]; then echo "would make a file"; exit 0; fi' \
     'touch "$HOME/made-by-general"'
-  create_hook "$PERSONAL_HOOKS/git.sh" '# This hook has no --dry-run.' \
+  # Has the text --dry-run in its code, but not the line.
+  create_hook "$PERSONAL_HOOKS/git.sh" 'echo "this ignores --dry-run"' \
     'touch "$HOME/made-by-personal"'
   local state_before
   state_before="$(describe_home_and_repo)"

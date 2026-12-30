@@ -5,9 +5,9 @@
 # run it after the tool's package and links. docs/hooks.md is the interface for
 # people who write one. A hook gets:
 # - --dry-run, --verbose and --force, when dotyard got them;
-# - in its environment: DOTYARD_REPO, DOTYARD_OS, DOTYARD_PLATFORM,
-#   DOTYARD_TOOL, DOTYARD_COMMAND (link, update or interactive) and PKG_MANAGER,
-#   and the old DOTFILES_* names.
+# - in its environment: DOTYARD_REPO, DOTYARD_PLATFORM, DOTYARD_TOOL,
+#   DOTYARD_COMMAND (link, update or interactive) and PKG_MANAGER, and the old
+#   DOTFILES_* names.
 # It prints nothing when there was nothing to do. Anything it prints counts as a
 # change, except a line "next: <text>": that is something for the user to do,
 # and goes in the list at the end of the run.
@@ -21,9 +21,7 @@ NEXT_STEPS=""
 # Exit code: the command's.
 run_with_old_variable_names() {
   DOTFILES="$DOTYARD_REPO" DOTFILES_PLATFORM="${DOTYARD_PLATFORM:-}" \
-    DOTFILES_TOOL="${DOTYARD_TOOL:-}" DOTFILES_COMMAND="${DOTYARD_COMMAND:-}" \
-    DOTFILES_THEME_SET="${DOTYARD_THEME_SET:-}" \
-    DOTFILES_THEME_NO_RELOAD="${DOTYARD_THEME_NO_RELOAD:-}" "$@"
+    DOTFILES_TOOL="${DOTYARD_TOOL:-}" DOTFILES_COMMAND="${DOTYARD_COMMAND:-}" "$@"
 }
 
 # Handles one line that a hook printed: keeps a next step, and shows the rest.
@@ -75,14 +73,14 @@ run_hook() {
     log error "$tool: didn't run $shown_path: correct the mistakes in $(shorten_home_path "$DOTYARD_CONF_FILE") first. It may turn this hook off"
     return 1
   fi
-  set_hook_problem "$whose" "$hook_path"
+  check_hook_can_run "$whose" "$hook_path"
   if [[ -n $HOOK_PROBLEM ]]; then
     log error "$tool: didn't run $shown_path: $HOOK_PROBLEM"
     return 1
   fi
   if [[ $DRY_RUN == true ]] && ! hook_knows_dry_run "$hook_path"; then
     SOMETHING_CHANGED=true
-    log info "dry run, would run: $shown_path (it doesn't know --dry-run, so what it would do isn't known)"
+    log info "dry run, would run: $shown_path (it has no \"# dry-run: yes\" line, so what it would do isn't known)"
     return 0
   fi
   start_hook "$tool" "$hook_path"

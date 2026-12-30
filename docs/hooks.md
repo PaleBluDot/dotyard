@@ -13,21 +13,30 @@ interactive setup.
 | `~/.config/dotyard/hooks/` | Yours |
 
 The file is named after its tool: `hooks/<tool>.sh`, `<tool>.py`, `<tool>`, and so
-on. Keep one per tool in each folder. When a tool has both, dotyard's runs first
+on. A file with an ending other than `.sh` has to be executable, or dotyard skips
+it. Keep one per tool in each folder. When a tool has both, dotyard's runs first
 and then yours. If dotyard's fails, yours doesn't run.
 
 Hooks only run for tools you picked: named on the command line, chosen on the
 setup screen, or in `config.yml`. `dotyard status` and `dotyard doctor` show
 which hooks each tool has.
 
-A tool can be only a hook, with no manifest and no config folder. Such a tool is
-never added to `config.yml` by itself, also not when it is installed already.
+A tool with a hook that runs on this machine is never added to `config.yml` by
+itself, also not when it is installed already: its hook would then run without you
+picking the tool. Name it once to add it, as in `dotyard link bash`.
+
+A tool can be only a hook, with no manifest and no config folder.
 
 ### Only you may be able to change your hooks
 
-dotyard doesn't run a hook of yours when someone else can write to it, or to its
-folder: they would decide what runs as you. The tool then fails, and the message
-says which file or folder it is. Fix it with `chmod go-w`.
+dotyard doesn't run a hook of yours when someone else can write to it, to its
+folder, or to the settings folder `~/.config/dotyard`: they would decide what runs
+as you. Any group that can write counts, also the one with your own name that
+many Linux systems make. The tool then fails, and the message says which file or
+folder it is and gives the `chmod go-w` command that fixes it.
+
+For the same reason, dotyard's own hooks don't run when everyone can write to the
+folder dotyard is in, such as `/tmp`.
 
 ### Turn off a general hook
 
@@ -53,7 +62,7 @@ it:
 ```bash
 mkdir -p ~/.config/dotyard/hooks
 cp ~/path/to/dotfiles/config/dotfiles/hooks/ssh.sh ~/.config/dotyard/hooks/
-chmod go-w ~/.config/dotyard/hooks ~/.config/dotyard/hooks/ssh.sh
+chmod go-w ~/.config/dotyard ~/.config/dotyard/hooks ~/.config/dotyard/hooks/ssh.sh
 ```
 
 - Leave out the ones that [come with dotyard](#hooks-that-come-with-dotyard), or
@@ -61,6 +70,7 @@ chmod go-w ~/.config/dotyard/hooks ~/.config/dotyard/hooks/ssh.sh
 - The old variable names still work: `DOTFILES` (the repo), `DOTFILES_PLATFORM`,
   `DOTFILES_COMMAND` and `DOTFILES_TOOL`. Only hooks get them. Use the
   `DOTYARD_` names below in new hooks.
+- Add [the dry-run line](#the-dry-run-line) when the hook handles `--dry-run`.
 - A `PRIORITY=high` line does nothing any more.
 - `dotyard doctor <tool>` says whether the hook is found and can run.
 
@@ -85,6 +95,18 @@ A comment in the first 30 lines says where the hook runs:
   `apt` line in its manifest, but its hook lists `debian`.
 - dotyard's own hooks must have this line. In yours, leaving it out means `all`.
 
+## The dry-run line
+
+A comment in the first 30 lines says that the hook handles `--dry-run`:
+
+```bash
+# dry-run: yes
+```
+
+Add it only when the hook changes nothing with `--dry-run`. Without the line,
+`dotyard --dry-run` doesn't start the hook and only says that it would run.
+dotyard's own hooks must have it.
+
 ## What a hook gets
 
 **Arguments**, only the ones given to dotyard:
@@ -96,10 +118,6 @@ A comment in the first 30 lines says where the hook runs:
 | `--force` | Don't ask, and don't keep backups |
 
 Ignore arguments you don't know, so a newer dotyard can add some.
-
-With `dotyard --dry-run`, a hook only runs when it knows `--dry-run`: when that
-text is in its code, outside a comment line. For any other hook dotyard only
-says that it would run.
 
 **Environment variables:**
 
@@ -139,6 +157,7 @@ nothing to do.
 # My hook for bat: rebuilds its theme cache when a theme changed.
 #
 # platforms: linux mac
+# dry-run: yes
 
 set -euo pipefail
 

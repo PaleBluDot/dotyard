@@ -298,4 +298,4 @@ scripts/check-manifests
 
 It needs only Bash. It reports lines, sections, keys, package managers and
 platforms that it doesn't know, wrong values, fields that only repeat a default,
-and hooks without a platforms line.
+and hooks without a platforms or dry-run line.
