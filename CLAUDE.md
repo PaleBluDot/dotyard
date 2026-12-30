@@ -82,9 +82,11 @@ docs say what works today.
   `--dry-run`. It can write settings and a log. Use a container.
 - Each agent runs one Debian container at a time, for a quick check of what it
   changed. Name it `dyt-` and your task, and start it with `--rm`.
-- GitHub Actions runs `lint`, `current-bash` and `debian` on every pull request. Don't
-  run those yourself. Bash 3.2, Fedora, Arch and macOS are not tested: say so when
-  your change could matter there.
+- Before every push, run shellcheck and the test files that use what you changed. GitHub
+  Actions only runs `lint` on a pull request into `dev`. All tests run on the one from
+  `dev` into `main`, after every change that goes into `dev`: don't run them all yourself.
+  Bash 3.2, Fedora, Arch and macOS are not tested: say so when your change could matter
+  there.
 - Remove only containers and images you made. Never use a Docker prune command.
 - All agents share one scratchpad. Make your own folder in it with
   `mktemp -d -p <scratchpad>`, and delete nothing outside it.
@@ -115,7 +117,8 @@ docs say what works today.
    `security-reviewer`, `code-reviewer` and `experience-reviewer`. It writes one report. None of
    them changes anything.
 3. **`refactorer`** fixes and simplifies from that report, on the same branch.
-4. It is squashed into `dev`, once the checks pass.
+4. It is squashed into `dev`, once the checks pass. Then the full tests run on the pull
+   request into `main`. When one fails, fixing it comes first.
 
 The refactorer never runs without a report from the reviewer, and neither starts
 while the pull request is still being built.
