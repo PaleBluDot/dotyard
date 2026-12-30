@@ -298,6 +298,19 @@ create_files_with_new_secrets() {
   assert_nothing_at "$FAKE_MACHINE/op-calls"
 }
 
+@test "a reference with an arrow or a character that changes the direction of text is refused" {
+  local character
+  for character in ' -> ' $'\xe2\x80\xae' $'\xe2\x81\xa6' $'\xe2\x80\x8f' $'\xd8\x9c'; do
+    echo "{{ secret://vault/item/a${character}b }}" >"$SECRET_SOURCE"
+    run --separate-stderr dotyard link --force git
+    assert_exit_code 1
+    assert_contains "$stderr" "a reference to a secret has a"
+    assert_not_contains "$output$stderr" "vault/item"
+    assert_nothing_at "$SECRET_FILE"
+  done
+  assert_nothing_at "$FAKE_MACHINE/op-calls"
+}
+
 @test "op:// without {{ }} in a file that op may not fill in at once" {
   create_value vault/item/field "first-value"
   # The $ and the op:// that is a part of another word stay as they are.
@@ -358,13 +371,50 @@ prepare_sign_in() {
   echo "keep_password_session = true" >>"$DOTYARD_CONFIG_FILE"
   run dotyard_with_answer "" link git
   assert_exit_code 0
-  assert_same_text "-rw-------" "$(ls -l "$FAKE_MACHINE/memory/op-session" | cut -c1-10)"
+  assert_same_text "-rw-------" "$(ls -l "$FAKE_MACHINE/memory/dotyard-op-session" | cut -c1-10)"
   # Without a terminal, dotyard can't ask for the password.
   run --separate-stderr dotyard link --force git
   # The background process of the first run.
-  kill "$(cat "$FAKE_MACHINE/memory/op-session.keepalive")"
+  kill "$(cat "$FAKE_MACHINE/memory/dotyard-op-session.keepalive")"
   assert_exit_code 0
   assert_same_text 1 "$(grep -c "^signin" "$FAKE_MACHINE/op-calls")"
+}
+
+# Makes a session that dotyard kept, and one that the user saved with a script.
+create_kept_sessions() {
+  prepare_sign_in
+  echo 'export OP_SESSION_test="pretend-session"' >"$FAKE_MACHINE/memory/dotyard-op-session"
+  cp "$FAKE_MACHINE/memory/dotyard-op-session" "$FAKE_MACHINE/memory/op-session"
+}
+
+@test "1Password: without keep_password_session, dotyard ends its own session and no other" {
+  create_kept_sessions
+  run --separate-stderr dotyard link git
+  # Without a terminal, dotyard can't ask for the password, and it uses neither session.
+  assert_exit_code 1
+  assert_same_text "op-session" "$(ls -A "$FAKE_MACHINE/memory")"
+  assert_nothing_at "$SECRET_FILE"
+}
+
+@test "1Password: the background process ends the session when the setting is gone" {
+  create_kept_sessions
+  EXTRA_ENVIRONMENT+=("OPSIGNIN_INTERVAL=1")
+  echo "keep_password_session = true" >>"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  choose_password_manager 1password
+  # At most 10 seconds.
+  for _ in {1..50}; do
+    if [[ ! -e $FAKE_MACHINE/memory/dotyard-op-session ]]; then
+      break
+    fi
+    sleep 0.2
+  done
+  local files_left
+  files_left="$(ls -A "$FAKE_MACHINE/memory")"
+  # A process that is still there stops without this file. bats would wait for it.
+  rm -f "$FAKE_MACHINE/memory/dotyard-op-session"
+  assert_same_text $'dotyard-op-session.keepalive\nop-session' "$files_left"
 }
 
 # ─── SSH keys ───────────────────────────────────────────────────────────

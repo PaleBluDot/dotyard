@@ -99,7 +99,7 @@ teardown() {
   # The user has to see it, and the log file has everything the user sees.
   assert_contains "$stderr" "private-name"
   assert_contains "$(cat "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "private-name"
-  assert_contains "$(cat "$JOURNAL")" "op inject failed"
+  assert_contains "$(cat "$JOURNAL")" "couldn't get the secrets"
   assert_not_contains "$(cat "$JOURNAL")" "private-name"
 }
 

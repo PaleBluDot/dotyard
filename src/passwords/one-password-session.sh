@@ -4,16 +4,20 @@
 # only op gets it: not the hooks, package managers and other programs that dotyard
 # starts. Nothing stays behind when the run ends.
 #
-# With the setting keep_password_session, the sign-in counts for every shell until
-# shutdown. op's own sign-in ends after 30 minutes without use, and only counts in the
-# shell that asked. So the session is then saved in a file that all shells of this user
-# can load: $XDG_RUNTIME_DIR/op-session. Only the user can read it, it is in memory and
-# not on disk, and it is gone at shutdown. A background process uses the session every
-# 20 minutes, so that it doesn't end. The other side of that: until shutdown, everything
-# that runs as this user can read the user's vaults without the password.
+# With the setting keep_password_session, the sign-in counts for every run until shutdown.
+# op's own sign-in ends after 30 minutes without use, and only counts in the shell that
+# asked. So the session is then saved in $XDG_RUNTIME_DIR/dotyard-op-session. Only the user
+# can read that file, it is in memory and not on disk, and it is gone at shutdown. A
+# background process uses the session every 20 minutes, so that it doesn't end. The other
+# side of that: until shutdown, everything that runs as this user can read the user's
+# vaults without the password.
 #
-# The opsignin function in the dotfiles repo does the same with the same file, so with
-# that setting, signing in with one of them counts for both.
+# When the setting isn't true any more, dotyard ends that session. The name of the file
+# says that it is dotyard's own: one that the user saved with a script, such as op-session
+# in the same folder, isn't used or deleted.
+
+# Where the session is saved with keep_password_session.
+ONE_PASSWORD_SESSION_FILE="${XDG_RUNTIME_DIR:-}/dotyard-op-session"
 
 # true once this run has asked for the password. It asks only once.
 ONE_PASSWORD_SIGN_IN_TRIED=false
@@ -71,19 +75,18 @@ load_one_password_session() {
 # anything.
 # Exit code: 1 when op still isn't signed in.
 use_one_password_session() {
-  local session_file="${XDG_RUNTIME_DIR:-}/op-session"
   if ! one_password_is_signed_in; then
-    if ! one_password_session_is_kept || [[ ! -r $session_file ]]; then
+    if ! one_password_session_is_kept || [[ ! -r $ONE_PASSWORD_SESSION_FILE ]]; then
       return 1
     fi
-    load_one_password_session "$(cat "$session_file")"
+    load_one_password_session "$(cat "$ONE_PASSWORD_SESSION_FILE")"
     one_password_is_signed_in || return 1
   fi
   keep_one_password_session_alive
 }
 
-# Asks for the 1Password password. When sessions are kept, saves this one for the other
-# shells.
+# Asks for the 1Password password. When sessions are kept, saves this one for the next
+# runs.
 # Its messages start with "opsignin", the name users know it by.
 # Exit code: 1 when signing in failed.
 ask_one_password_sign_in() {
@@ -100,7 +103,7 @@ ask_one_password_sign_in() {
   if one_password_session_is_kept; then
     # umask 077: only the user can read the file. In a subshell, so that it
     # doesn't count for other files.
-    (umask 077 && printf '%s\n' "$session" >"$XDG_RUNTIME_DIR/op-session")
+    (umask 077 && printf '%s\n' "$session" >"$ONE_PASSWORD_SESSION_FILE")
   fi
   keep_one_password_session_alive
 }
@@ -109,9 +112,8 @@ ask_one_password_sign_in() {
 # (OPSIGNIN_INTERVAL in the environment changes that, in seconds). Does nothing when
 # sessions aren't kept, when there is no saved session or when the process already runs.
 keep_one_password_session_alive() {
-  local session_file="${XDG_RUNTIME_DIR:-}/op-session"
-  local process_id_file="$session_file.keepalive" process_id=""
-  if ! one_password_session_is_kept || [[ ! -r $session_file ]]; then
+  local process_id_file="$ONE_PASSWORD_SESSION_FILE.keepalive" process_id=""
+  if ! one_password_session_is_kept || [[ ! -r $ONE_PASSWORD_SESSION_FILE ]]; then
     return 0
   fi
   if [[ -r $process_id_file ]]; then
@@ -122,30 +124,44 @@ keep_one_password_session_alive() {
     return 0
   fi
 
-  # The process stops when the file is gone. When 1Password refuses the session,
-  # it removes the file and stops too. nohup and the subshell keep it running
-  # after dotyard has ended.
+  # The process stops when the file is gone. When keep_password_session isn't true any
+  # more, or 1Password refuses the session, it removes the file and stops too. nohup and
+  # the subshell keep it running after dotyard has ended.
   (
     nohup bash -c '
       session_file=$1
       seconds_between_calls=$2
+      config_file=$3
       while sleep "$seconds_between_calls"; do
         [[ -r $session_file ]] || exit 0
+        if ! grep -q "^[[:space:]]*keep_password_session[[:space:]]*=[[:space:]]*true" "$config_file"; then
+          rm -f "$session_file"
+          exit 0
+        fi
         while IFS= read -r line; do
           [[ $line =~ ^export\ (OP_SESSION_[A-Za-z0-9_]+)=\"?([A-Za-z0-9_-]+)\"?$ ]] &&
             export "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"
         done <"$session_file"
         op vault list >/dev/null 2>&1 || { rm -f "$session_file"; exit 0; }
       done
-    ' keep-op-session "$session_file" "${OPSIGNIN_INTERVAL:-1200}" >/dev/null 2>&1 &
+    ' keep-op-session "$ONE_PASSWORD_SESSION_FILE" "${OPSIGNIN_INTERVAL:-1200}" "$DOTYARD_CONFIG" >/dev/null 2>&1 &
     echo $! >"$process_id_file"
   )
+}
+
+# Ends the session that dotyard saved, when keep_password_session isn't true any more.
+end_unwanted_one_password_session() {
+  if ! one_password_session_is_kept && [[ -e $ONE_PASSWORD_SESSION_FILE ]] &&
+    rm -f "$ONE_PASSWORD_SESSION_FILE"; then
+    log info "1Password: ended the session that dotyard kept, because keep_password_session isn't true any more"
+  fi
 }
 
 # Makes sure op is signed in: with the session it has, with a saved one, or by
 # asking for the password on the terminal. It asks at most once per run.
 # Exit code: 1 when op isn't signed in afterwards.
 sign_in_to_1password() {
+  end_unwanted_one_password_session
   if use_one_password_session; then
     return 0
   fi

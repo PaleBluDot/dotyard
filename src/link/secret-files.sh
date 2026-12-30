@@ -31,21 +31,32 @@ remove_new_secret_file() {
   return 1
 }
 
-# Says whether a file is one that dotyard filled in, and not the user's own.
+# Says whether a file is one that dotyard filled in, and not the user's own. dotyard may
+# replace such a file without asking, so a file that somebody changed at the top is the
+# user's own.
 #   $1: the full path of the file
 file_is_filled_in_by_dotyard() {
-  [[ ! -L $1 ]] && file_has_real_secrets "$1"
-}
-
-# Says whether the content of a file comes from dotyard filling it in, also when the file
-# is a link or has another name now, such as a backup.
-#   $1: the full path of the file
-file_has_real_secrets() {
   local file_path="$1" first_line=""
-  [[ -f $file_path && -r $file_path ]] || return 1
+  [[ ! -L $file_path && -f $file_path && -r $file_path ]] || return 1
   # read fails on a last line without a newline, but still reads it.
   IFS= read -r first_line <"$file_path" || true
   [[ $first_line == "$GENERATED_FILE_LINE" ]]
+}
+
+# Says whether a file has something of the header that dotyard puts above real secrets.
+# Also when the file is a link, has another name now, or was changed at the top.
+#   $1: the full path of the file
+file_has_header_of_secret_file() {
+  local file_path="$1" line="" line_count=0
+  [[ -f $file_path && -r $file_path ]] || return 1
+  # The header is 5 lines. The rest is for lines that somebody put above it.
+  while [[ $line_count -lt 20 ]] && { IFS= read -r line || [[ -n $line ]]; }; do
+    if [[ $line == *"$GENERATED_FILE_LINE"* || $line == *"# Source-SHA256: "* ]]; then
+      return 0
+    fi
+    line_count=$((line_count + 1))
+  done <"$file_path"
+  return 1
 }
 
 # Says whether a file was filled in from this version of its source.
@@ -156,7 +167,7 @@ create_file_with_secrets() {
   SOMETHING_CHANGED=true
   if [[ $DRY_RUN == true ]]; then
     clear_the_way_for_secret_file "$tool" "$source_path" "$3" || return 1
-    log info "dry run, would fill $shown_destination from $shown_source with $(print_way_to_fill_in "$source_path") (owner-only)"
+    log info "dry run, would fill $shown_destination from $shown_source with its secrets (owner-only)"
     return 0
   fi
 
@@ -179,7 +190,7 @@ create_file_with_secrets() {
 #   $4: the SHA-256 of the source
 # Exit code: 1 when the file isn't in place afterwards.
 replace_secret_file() {
-  local tool="$1" source_path="$2" source_checksum="$4" error_text way_to_fill_in
+  local tool="$1" source_path="$2" source_checksum="$4" error_text
   local destination_path="$HOME/$3" shown_destination="~/$3"
   local shown_source="${source_path#"$DOTYARD_REPO"/}"
   undo_replacement_when_stopped
@@ -189,11 +200,10 @@ replace_secret_file() {
     log error "$tool: couldn't make a file in $(shorten_home_path "$(dirname "$destination_path")")"
     return 1
   fi
-  way_to_fill_in="$(print_way_to_fill_in "$source_path")"
-  log info "running: $way_to_fill_in, from $shown_source to $shown_destination"
+  log info "$tool: getting the secrets for $shown_destination"
   # Keeps only the errors: stderr goes to the variable, stdout nowhere.
   if ! error_text="$(fill_in_secrets "$source_path" "$NEW_SECRET_FILE" 2>&1 >/dev/null)"; then
-    log error "$tool: $way_to_fill_in failed for $shown_destination (is your password manager unlocked?)"
+    log error "$tool: couldn't get the secrets for $shown_destination (is your password manager unlocked?)"
     # Not in the message above: that also goes to the system's journal, and the reason
     # can have the names of vaults and items.
     printf '%s\n' "$error_text" >&2

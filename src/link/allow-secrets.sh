@@ -19,6 +19,11 @@ NEW_SECRETS=""
 # The secrets that weren't allowed in this run, so that there is no second question.
 REFUSED_SECRETS=""
 
+# The files that can't be filled in as long as no password manager is chosen, such as
+# ~/.config/gh/hosts.yml. One per line. Set by the two add_new_secrets_ functions, for the
+# summary of setup.
+FILES_WAITING_FOR_MANAGER=""
+
 # Reads the file into USED_SECRETS, once in a run.
 load_used_secrets() {
   if [[ -z $USED_SECRETS && -r $USED_SECRETS_FILE ]]; then
@@ -26,8 +31,32 @@ load_used_secrets() {
   fi
 }
 
+# Prints the full path of every file that dotyard fills in with secrets on this machine,
+# or did before, one per line. A path can be in it twice, and the file can be gone.
+list_places_with_secrets() {
+  local secret_line tool source destination
+  # What was filled in before, also when the link or its source is gone now.
+  load_used_secrets
+  while IFS= read -r secret_line; do
+    if [[ $secret_line == *" -> ~/"* ]]; then
+      # A reference can't have an arrow in it, so the first one is the right one.
+      printf '%s\n' "$HOME/${secret_line#*" -> ~/"}"
+    fi
+  done <<<"$USED_SECRETS"
+  # The links of today: an older dotyard didn't keep the list above.
+  while IFS= read -r tool; do
+    while IFS=$'\t' read -r source destination; do
+      set_link_kind "$source" "$destination"
+      if [[ $LINK_HAS_SECRETS == true ]]; then
+        printf '%s\n' "$HOME/$destination"
+      fi
+    done < <(list_tool_links "$tool")
+  done < <(list_manifest_tools)
+}
+
 # Adds the new secrets of one file to NEW_SECRETS. None when dotyard isn't going to fill
-# in the file: it is up to date, or it needs a password manager that isn't chosen.
+# in the file: it is up to date, or it needs a password manager that isn't chosen. In that
+# last case the file goes in FILES_WAITING_FOR_MANAGER.
 #   $1: the full path of the source
 #   $2: the destination, a path in the home folder
 add_new_secrets_of_file() {
@@ -36,7 +65,8 @@ add_new_secrets_of_file() {
     filled_file_has_source "$HOME/$destination" "$(calculate_sha256 <"$source_path")"; then
     return 0
   fi
-  if file_has_secret_references "$source_path" && [[ $(print_password_manager) == none ]]; then
+  if file_waits_for_password_manager "$source_path"; then
+    FILES_WAITING_FOR_MANAGER+="~/$destination"$'\n'
     return 0
   fi
   # A file with a mistake in it isn't filled in. create_file_with_secrets says why.

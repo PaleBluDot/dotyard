@@ -22,13 +22,33 @@ OP_CAN_FILL_IN_FILE=false
 # What is wrong with a reference in that file, for a message. Never has the reference.
 REFERENCE_PROBLEM=""
 
+# The characters that change the direction of text, in UTF-8. A terminal then shows a
+# reference in another order than it is. Written as bytes, because Bash 3.2 has no \u.
+TEXT_DIRECTION_CHARACTERS=(
+  $'\xd8\x9c' $'\xe2\x80\x8e' $'\xe2\x80\x8f'
+  $'\xe2\x80\xaa' $'\xe2\x80\xab' $'\xe2\x80\xac' $'\xe2\x80\xad' $'\xe2\x80\xae'
+  $'\xe2\x81\xa6' $'\xe2\x81\xa7' $'\xe2\x81\xa8' $'\xe2\x81\xa9'
+)
+
 # Checks one reference.
 #   $1: the reference without its start: vault/item/field
 # Exit code: 1 when dotyard doesn't use it. REFERENCE_PROBLEM then says why.
 check_reference() {
+  local direction_character
   if [[ $1 == *[[:cntrl:]]* ]]; then
     # The terminal would act on them, and they could hide what is asked for.
     REFERENCE_PROBLEM="a reference to a secret has control characters in it"
+    return 1
+  fi
+  for direction_character in "${TEXT_DIRECTION_CHARACTERS[@]}"; do
+    if [[ $1 == *"$direction_character"* ]]; then
+      REFERENCE_PROBLEM="a reference to a secret has a character in it that changes the direction of text"
+      return 1
+    fi
+  done
+  # The list of used secrets has an arrow between a reference and its file.
+  if [[ $1 == *" -> "* ]]; then
+    REFERENCE_PROBLEM="a reference to a secret has an arrow (->) in it"
     return 1
   fi
   if [[ $1 != ?*/?*/?* || $1 == */ ]]; then
@@ -141,6 +161,12 @@ file_has_secret_references() {
   grep -q 'secret://' "$1" 2>/dev/null
 }
 
+# Says whether a file can't be filled in because the setting password_manager is none.
+#   $1: the full path of the file with the references
+file_waits_for_password_manager() {
+  file_has_secret_references "$1" && [[ $(print_password_manager) == none ]]
+}
+
 # Prints the managers that a file needs, one per line. The manager of this machine can
 # be none.
 #   $1: the full path of the file
@@ -176,16 +202,6 @@ sign_in_to_managers_for_file() {
   for manager in $(list_managers_for_file "$1"); do
     sign_in_to_password_manager "$manager" || true
   done
-}
-
-# Prints how a file is filled in, for messages.
-#   $1: the full path of the file with the references
-print_way_to_fill_in() {
-  if read_file_with_references "$1" && [[ $OP_CAN_FILL_IN_FILE == true ]]; then
-    echo "op inject"
-  else
-    echo "getting its secrets"
-  fi
 }
 
 # Writes a copy of a file with the real values in it.

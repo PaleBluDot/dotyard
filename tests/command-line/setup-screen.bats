@@ -646,3 +646,16 @@ make_pretend_chsh() {
   assert_contains "$output" "    op://vault/item/other -> ~/.config/git/ignore"
   assert_not_contains "$output" "op://vault/item/field"
 }
+
+@test "the summary names a file that waits for the setting password_manager" {
+  echo "{{ secret://vault/item/field }}" >"$DOTFILES_REPO/config/git/ignore"
+  mkdir "$FAKE_HOME/.config/git"
+  echo "my own" >"$FAKE_HOME/.config/git/ignore"
+  use_pretend_gum "git" "keep" "keep"
+  run dotyard_with_answer n
+  assert_exit_code 0
+  assert_contains "$output" "  not filled in until you set password_manager in dotyard.conf:"
+  assert_contains "$output" "    ~/.config/git/ignore"
+  # It stays as it is, so it isn't in the part with backups.
+  assert_not_contains "$output" "move to .bak"
+}

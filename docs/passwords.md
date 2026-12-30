@@ -38,13 +38,16 @@ The three parts are the vault, the item and the field.
 - The value goes in exactly as it is, also with quotes, a `$` or a line break in it. Your
   config has to accept that.
 - When a secret can't be found, the old file stays as it was.
-- A reference can't have a `?`, a `$` or control characters in it, and can't ask for the
+- A reference can't have a `?`, a `$`, an arrow (`->` with spaces around it), control
+  characters or characters that change the direction of text in it, and can't ask for the
   field `private key`. A private key never goes in a config file.
 - The file is filled in again when its source in the repo changes. After you change a
   value in your password manager, or choose another one, run
   `dotyard link --force <tool>`.
-- `dotyard add` refuses a config that has a filled-in file in it, also with `--force`.
-  Otherwise the real value would end up in your repo.
+- `dotyard add` refuses a config that has a filled-in file or its backup in it, also with
+  `--force`. Otherwise the real value would end up in your repo. It goes by the place of
+  the file, so also when a program changed what is in it. If you don't use secrets in that
+  file any more, take its lines out of `~/.local/state/dotyard/used-secrets`.
 
 ## You see which secrets your repo asks for
 
@@ -60,7 +63,8 @@ Get these secrets and put them in these files? [y/N]
 - After a yes, dotyard asks again only for a secret that is new, or that goes in another
   file. It remembers the references, not the values, in `~/.local/state/dotyard/used-secrets`.
 - After a no, those files are left alone.
-- In `dotyard setup` they are in the summary, and its yes counts for them.
+- In `dotyard setup` they are in the summary, and its yes counts for them. A file that
+  can't be filled in until you choose a password manager is there too.
 - `--dry-run` shows them without asking. `--force` shows them and goes on.
 - Without a terminal, a file with a new secret is left alone, with a message.
 
@@ -77,17 +81,24 @@ To stay signed in until shutdown on Linux, add this under `[[settings]]`:
 keep_password_session = true
 ```
 
-dotyard then keeps the session in `$XDG_RUNTIME_DIR/op-session`, for your other shells and
+dotyard then keeps the session in `$XDG_RUNTIME_DIR/dotyard-op-session`, for its next
 runs, and a background process keeps it from ending. That file is in memory, and only you
 can read it. Until shutdown, every program that runs as you can read your vaults.
+
+After you take the setting away or make it `false`, that session ends the next time dotyard
+needs 1Password, and otherwise within 20 minutes. dotyard never touches a session that you
+saved yourself.
 
 ## Add a password manager to dotyard
 
 This is for work on dotyard itself. dotyard never loads a password manager from your own
 folders or your dotfiles repo.
 
-1. Add one word to `PASSWORD_MANAGERS` in `src/config/sections/settings.sh`.
+1. Add one word to `PASSWORD_MANAGERS` in `src/config/sections/settings.sh`. It can have
+   only letters, numbers and `_` in it.
 2. Write `src/passwords/<word>.sh`, and add it to `src/modules.list`.
+3. Name it in the text for a new `dotyard.conf`, in `src/config/write-machine-config.sh`,
+   and in the table under "Choose one" on this page.
 
 The comment at the top of `password-manager.sh` lists the five functions that the new file
 needs. `src/passwords/1password.sh` is an example.

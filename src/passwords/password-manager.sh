@@ -6,9 +6,10 @@
 #
 # To add a manager:
 #   1. Add one word to PASSWORD_MANAGERS in src/config/sections/settings.sh, such as
-#      bitwarden. That is also the value of the setting.
+#      bitwarden. That is also the value of the setting. It can have only letters,
+#      numbers and _ in it, because it is a part of the names below.
 #   2. Write src/passwords/<word>.sh and add it to src/modules.list. It has these
-#      functions, with the word at the end. A - in the word becomes _ there:
+#      functions, with the word at the end:
 #        print_program_for_<word>
 #            Prints the name of its command line program.
 #        sign_in_to_<word>
@@ -27,6 +28,8 @@
 #            Makes a new Ed25519 key inside the manager, and prints nothing.
 #            Exit code: 1 when it can't, with the reason on stderr.
 #      A manager that can't hold SSH keys returns 1 in the last two, after saying so.
+#   3. Name it in the two texts for the user that name the managers: the text for a new
+#      dotyard.conf in src/config/write-machine-config.sh, and docs/passwords.md.
 #
 # A secret may never be an argument of a program: everybody on the machine can see
 # those. It may not go to log either, and a private key never goes to a file.
@@ -55,7 +58,7 @@ check_password_manager_is_chosen() {
 # Exit code: 1 when it isn't, after saying so.
 check_password_program_is_installed() {
   local program_name
-  program_name="$("print_program_for_${1//-/_}")"
+  program_name="$("print_program_for_$1")"
   if ! command -v "$program_name" >/dev/null 2>&1; then
     log warn "$2 needs $program_name, the command line program of $1, which isn't installed; skipped"
     return 1
@@ -66,7 +69,7 @@ check_password_program_is_installed() {
 #   $1: the manager
 # Exit code: 1 when it isn't signed in afterwards.
 sign_in_to_password_manager() {
-  "sign_in_to_${1//-/_}"
+  "sign_in_to_$1"
 }
 
 # Prints one secret exactly as it is. Send the output straight to a file that only the
@@ -77,7 +80,7 @@ sign_in_to_password_manager() {
 #   $4: the field
 # Exit code: 1 when it can't, with the reason on stderr.
 print_secret() {
-  "print_secret_from_${1//-/_}" "$2" "$3" "$4"
+  "print_secret_from_$1" "$2" "$3" "$4"
 }
 
 # Makes the manager of this machine ready for a question about SSH keys.
@@ -102,7 +105,7 @@ list_ssh_keys() {
   local manager
   prepare_password_manager_for_ssh || return 1
   manager="$(print_password_manager)"
-  "list_ssh_keys_in_${manager//-/_}" "$1"
+  "list_ssh_keys_in_$manager" "$1"
 }
 
 # Prints the public key of one SSH key in the manager of this machine.
@@ -152,7 +155,7 @@ make_ssh_key() {
     fi
   done <<<"$ssh_keys"
   manager="$(print_password_manager)"
-  if ! "make_ssh_key_in_${manager//-/_}" "$vault" "$new_name"; then
+  if ! "make_ssh_key_in_$manager" "$vault" "$new_name"; then
     log error "couldn't make the SSH key $new_name in $manager"
     return 1
   fi
