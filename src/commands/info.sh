@@ -141,7 +141,9 @@ cmd_info() {
   # Read here once. Below, print_setting runs inside $(...), a separate process:
   # each one would read the file again.
   load_machine_config
-  warn_about_config_mistakes
+  if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
+    show_config_error
+  fi
   show_program_and_platform
   show_file_locations
   printf '\nEnvironment\n'

@@ -70,6 +70,7 @@ EOF
       *) printf '    %s) %s ;;\n' "$name" "$(print_choices_command "$choices")" ;;
     esac
   done < <(print_command_table)
+  printf '    config-setting) %s ;;\n' "$(print_choices_command "$CONF_SETTINGS")"
   cat <<'EOF'
   esac
 }
@@ -77,6 +78,11 @@ EOF
 # Fills COMPREPLY. Bash calls this when Tab is pressed.
 _dotyard() {
   local current_word="${COMP_WORDS[COMP_CWORD]}" command_name="" position choice
+  COMPREPLY=()
+  # A folder comes after --path. With nothing in COMPREPLY, Bash offers folders.
+  if [[ ${COMP_WORDS[COMP_CWORD - 1]} == --path ]]; then
+    return
+  fi
   # The first word that isn't a flag is the command.
   for ((position = 1; position < COMP_CWORD; position++)); do
     if [[ ${COMP_WORDS[position]} != -* ]]; then
@@ -84,6 +90,10 @@ _dotyard() {
       break
     fi
   done
+  # After "config get" and "config set" comes the name of a setting.
+  if [[ $command_name == config && ${COMP_WORDS[COMP_CWORD - 1]} == [gs]et && $current_word != -* ]]; then
+    command_name="config-setting"
+  fi
   # Offer folders only for the commands that take one. Bash 3.2 has no compopt,
   # so there folders are offered whenever nothing else matches.
   case "$command_name" in
@@ -96,7 +106,6 @@ EOF
   cat <<'EOF'
     *) compopt +o dirnames 2>/dev/null || true ;;
   esac
-  COMPREPLY=()
   while IFS= read -r choice; do
     if [[ $choice == "$current_word"* ]]; then
       COMPREPLY+=("$choice")
@@ -140,6 +149,11 @@ _dotyard() {
     fi
   done
 
+  # After "config get" and "config set" comes the name of a setting.
+  if [[ $command_name == config && ${words[CURRENT-1]} == [gs]et && $PREFIX != -* ]]; then
+    command_name="config-setting"
+  fi
+
   if [[ $PREFIX == -* ]]; then
     case "$command_name" in
 EOF
@@ -176,6 +190,7 @@ EOF
       *) printf '    %s) choices=(${(f)"$(%s)"}) ;;\n' "$name" "$(print_choices_command "$choices")" ;;
     esac
   done < <(print_command_table)
+  printf '    config-setting) choices=(${(f)"$(%s)"}) ;;\n' "$(print_choices_command "$CONF_SETTINGS")"
   cat <<'EOF'
   esac
   compadd -a choices
@@ -225,6 +240,12 @@ function __dotyard_command_is
     test "$command_name" = "$argv[1]"
 end
 
+# Says whether the name of a setting comes next: after "config get" and "config set".
+function __dotyard_needs_setting_name
+    __dotyard_command_is config
+    and string match -qr '^(get|set)$' -- (commandline -opc)[-1]
+end
+
 # Offer no files, unless a line below does.
 complete -c dotyard -f
 EOF
@@ -238,6 +259,12 @@ EOF
     for flag in $flags; do
       print_fish_flag "$flag" "$condition"
     done
+    # config is the only command with something else to offer for its second word.
+    if [[ $name == config ]]; then
+      printf "complete -c dotyard -n '%s; and not __dotyard_needs_setting_name' -a '%s'\n" "$condition" "$choices"
+      printf "complete -c dotyard -n '__dotyard_needs_setting_name' -a '%s'\n" "$CONF_SETTINGS"
+      continue
+    fi
     case "$choices" in
       none) ;;
       folders) printf "complete -c dotyard -n '%s' -a '(__fish_complete_directories)'\n" "$condition" ;;

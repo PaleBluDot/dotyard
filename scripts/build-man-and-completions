@@ -23,6 +23,9 @@ source "$REPO_ROOT/scripts/lib/conventional-commits.sh"
 # These only define functions. Loading them does nothing else.
 # shellcheck source=src/core/command-table.sh
 source "$REPO_ROOT/src/core/command-table.sh"
+# For CONF_SETTINGS, which the completions offer.
+# shellcheck source=src/config/read-conf-file.sh
+source "$REPO_ROOT/src/config/read-conf-file.sh"
 # shellcheck source=src/commands/help-texts.sh
 source "$REPO_ROOT/src/commands/help-texts.sh"
 # shellcheck source=src/commands/gen-completions.sh
@@ -62,8 +65,8 @@ dotyard \- install, link and manage the tools in your dotfiles repo
 .RI [ flags ]
 .SH DESCRIPTION
 dotyard installs tools with the package manager of your system and links their
-configs from your dotfiles repo. Without a command it starts the interactive
-setup.
+configs from your dotfiles repo. Without a command it starts the setup
+screen.
 EOF
 }
 

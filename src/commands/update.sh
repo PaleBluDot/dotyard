@@ -39,7 +39,7 @@ print_changelog() {
 
 # Shows the version and the changes when the pull brought a new release.
 print_new_release() {
-  local old_release new_release
+  local old_release new_release changelog
   if [[ $NEW_COMMITS_PULLED != true || $DRY_RUN == true || -z $COMMIT_BEFORE_PULL ]]; then
     return 0
   fi
@@ -50,7 +50,10 @@ print_new_release() {
   fi
   print_always ""
   print_always "dotfiles repo: ${old_release:-?} → $new_release"
-  print_changelog "$COMMIT_BEFORE_PULL" HEAD
+  changelog="$(print_changelog "$COMMIT_BEFORE_PULL" HEAD)"
+  if [[ -n $changelog ]]; then
+    print_always "$changelog"
+  fi
 }
 
 # Gets the newest commits of the dotfiles repo and shows them. A dry run also
@@ -112,8 +115,9 @@ cmd_update() {
     log error "git isn't installed; run: dotyard doctor"
     exit 1
   fi
-  if [[ -z $DOTYARD_REPO ]] || ! git -C "$DOTYARD_REPO" rev-parse --git-dir >/dev/null 2>&1; then
-    log error "${DOTYARD_REPO:-the dotfiles repo} isn't a git repo; nothing to pull"
+  require_dotfiles_repo
+  if ! git -C "$DOTYARD_REPO" rev-parse --git-dir >/dev/null 2>&1; then
+    log error "$DOTYARD_REPO isn't a git repo; nothing to pull"
     exit 1
   fi
   # Runs in the background, next to the pull.

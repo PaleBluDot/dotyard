@@ -95,7 +95,9 @@ commands/help.sh
 commands/help-texts.sh
 commands/info.sh
 commands/gen-completions.sh
-commands/interactive.sh
+commands/init.sh
+commands/setup.sh
+commands/config.sh
 commands/link.sh
 commands/unlink.sh
 commands/unlink-picked-tools.sh

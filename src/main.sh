@@ -29,6 +29,17 @@ add_command_folder_to_path() {
   esac
 }
 
+# Unsets the variables that tell git which repo to use, such as GIT_DIR. A git hook
+# has them, for example. With them, git would work in that other repo and not in the
+# one that dotyard names.
+forget_other_git_repo() {
+  local variable_name
+  # git knows the list. Without git there is nothing to do.
+  for variable_name in $(git rev-parse --local-env-vars 2>/dev/null || true); do
+    unset "$variable_name"
+  done
+}
+
 # Stops the run with exit code 2 when a command doesn't exist, before anything
 # is written.
 #   $1: the command
@@ -41,12 +52,16 @@ check_command_exists() {
       log error "there is no help command: use 'dotyard --help' or 'dotyard <command> --help'"
       exit 2
       ;;
+    interactive)
+      log error "'interactive' is now called setup: use 'dotyard setup', or just 'dotyard'"
+      exit 2
+      ;;
     install | uninstall)
       log error "'$1' is gone: use 'dotyard link' (installs and links) or 'dotyard unlink' (removes and unlinks)"
       exit 2
       ;;
     default)
-      log error "'default' is gone (#51): pick the tools for this machine with 'dotyard' or 'dotyard link <tool>'"
+      log error "'default' is gone: pick the tools for this machine with 'dotyard' or 'dotyard link <tool>'"
       exit 2
       ;;
     *)
@@ -61,9 +76,39 @@ check_command_exists() {
 #   $1: the command
 command_only_prints() {
   case "$1" in
+    config) [[ $COMMAND_FIRST_ARGUMENT != set ]] ;;
     info | list | gen-completions) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# Says whether a command works with a mistake in dotyard.conf. These don't use the
+# settings, or they help to find the mistake. backup and restore only need the place
+# of the repo, see check_config_mistakes_for_backup.
+#   $1: the command
+command_works_with_config_mistakes() {
+  case "$1" in
+    config) [[ $COMMAND_FIRST_ARGUMENT == path ]] ;;
+    doctor | info | self-update | gen-completions | backup | restore) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Looks for mistakes in dotyard.conf before backup and restore. A mistake is no
+# reason to be without a backup, so there is only a warning, unless the place of the
+# repo isn't known. The mistake can be in the line that says it, and in the default
+# folder can be another repo: backup would copy the wrong files, and restore would
+# not know which files are in the repo and must stay as they are.
+# Exit code: stops the run with 1 when the place of the repo isn't known.
+check_config_mistakes_for_backup() {
+  if [[ -z $MACHINE_CONFIG_MISTAKES ]]; then
+    return 0
+  fi
+  if [[ -z $REPO_FROM_ENVIRONMENT && -z $(print_setting repo) ]]; then
+    log error "dotyard.conf has a mistake in it and no repo setting that can be read, so dotyard doesn't know where your dotfiles repo is; run dotyard doctor to see what is wrong"
+    exit 1
+  fi
+  log warn "dotyard.conf has a mistake in it; run dotyard doctor to see what is wrong"
 }
 
 # Does what has to happen before a command: shows its title, reads the settings,
@@ -80,13 +125,15 @@ prepare_command() {
     # These don't use the list of tools either. backup and restore must not make
     # a settings file: it would be newer than the one in the backup, so restore
     # would skip that one. self-update has to work when the settings are broken.
-    backup | restore | self-update)
+    # init and config read the settings when they need them, and work without a
+    # dotfiles repo.
+    backup | restore | self-update | init | config)
       warn_unused_flags "$command_name"
       return 0
       ;;
   esac
   case "$command_name" in
-    interactive | update) print_banner ;;
+    setup | update) print_banner ;;
     status | doctor) print_version_title ;;
   esac
   # doctor first has to check that the tools can be read. It does the next
@@ -112,7 +159,7 @@ main() {
   restart_without_sudo "$@"
   add_command_folder_to_path
   read_command_line "$@"
-  local original_command_line="$*"
+  local logged_command_line="$*"
   # From here on, $1 is the command and the rest are its arguments. The + form
   # is for Bash 3.2, where an empty list counts as a variable that isn't set.
   set -- ${COMMAND_ARGUMENTS[@]+"${COMMAND_ARGUMENTS[@]}"}
@@ -127,21 +174,28 @@ main() {
     show_help "${1:-}"
     exit 0
   fi
-  COMMAND_NAME="${1:-interactive}"
+  COMMAND_NAME="${1:-setup}"
   check_command_exists "$COMMAND_NAME"
   if [[ $# -gt 0 ]]; then
     shift
   fi
 
+  COMMAND_FIRST_ARGUMENT="${1:-}"
+  forget_other_git_repo
+  # The address for init can have a password in it, and it isn't checked yet.
+  if [[ $COMMAND_NAME == init ]]; then
+    logged_command_line=init
+  fi
+
   if ! command_only_prints "$COMMAND_NAME"; then
     find_journal
     create_log_file
-    write_to_log_file "DEBUG" "──── run start: dotyard, args: $original_command_line"
-    write_to_journal info "run started: dotyard $original_command_line"
+    write_to_log_file "DEBUG" "──── run start: dotyard, args: $logged_command_line"
+    write_to_journal info "run started: dotyard $logged_command_line"
   fi
   log debug "flags: dry-run=$DRY_RUN force=$FORCE verbose=$VERBOSE"
   log debug "log file: ${LOG_FILE:-<none>}"
-  log debug "command: $COMMAND_NAME, arguments: ${*:-<none>}"
+  log debug "command line: dotyard $logged_command_line"
 
   find_dotfiles_repo
   detect_platform
@@ -151,6 +205,12 @@ main() {
     install_dotyard
     exit 0
   fi
+  if ! command_works_with_config_mistakes "$COMMAND_NAME"; then
+    stop_at_config_mistakes
+  fi
+  case "$COMMAND_NAME" in
+    backup | restore) check_config_mistakes_for_backup ;;
+  esac
   prepare_command "$COMMAND_NAME"
   # Every command has a function: cmd_link, cmd_gen_completions, ...
   # check_command_exists has made sure that this is one of them.
