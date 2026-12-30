@@ -15,6 +15,22 @@ create_new_commit_on_origin() {
   echo "*.log" >>"$origin_folder/config/git/ignore"
   git -C "$origin_folder" add .
   commit_in_repo "$origin_folder" "feat: a new commit on origin"
+  connect_to_origin
+}
+
+# Gives the dotfiles repo an origin where another machine has archived fd.
+archive_fd_on_origin() {
+  local origin_folder="$FAKE_MACHINE/origin"
+  cp -R "$DOTFILES_REPO" "$origin_folder"
+  mkdir "$origin_folder/archive"
+  git -C "$origin_folder" mv config/fd archive/fd
+  commit_in_repo "$origin_folder" "chore: archive fd"
+  connect_to_origin
+}
+
+# Makes the origin folder the place that the dotfiles repo pulls from.
+connect_to_origin() {
+  local origin_folder="$FAKE_MACHINE/origin"
   git -C "$DOTFILES_REPO" remote add origin "$origin_folder"
   git -C "$DOTFILES_REPO" fetch --quiet origin
   git -C "$DOTFILES_REPO" branch --quiet --set-upstream-to \
@@ -59,4 +75,39 @@ create_new_commit_on_origin() {
   run --separate-stderr dotyard update
   assert_exit_code 1
   assert_contains "$stderr" "no upstream"
+}
+@test "update removes the links of a tool that was archived on another machine" {
+  dotyard link --required fd
+  dotyard link git
+  archive_fd_on_origin
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_contains "$output" "fd is archived in the new commits"
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+  assert_nothing_at "$DOTFILES_REPO/config/fd"
+  assert_same_text "" "$(tools_in_config required)"
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
+}
+
+@test "update --dry-run leaves the links of a tool that was archived elsewhere" {
+  dotyard link fd
+  archive_fd_on_origin
+  run --separate-stderr dotyard update --dry-run
+  assert_exit_code 0
+  assert_contains "$output" "dry run, fd is archived in the new commits"
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
+  assert_contains "$(tools_in_config tools)" "fd"
+}
+
+@test "update doesn't pull when it can't remove the links of an archived tool" {
+  dotyard link fd
+  archive_fd_on_origin
+  # A pretend rm that can't remove the link.
+  printf '#!/bin/sh\ncase "$*" in *.config/fd) exit 1 ;; esac\nexec /bin/rm "$@"\n' >"$FAKE_MACHINE/commands/rm"
+  chmod 755 "$FAKE_MACHINE/commands/rm"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "didn't pull"
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
+  assert_contains "$(tools_in_config tools)" "fd"
 }

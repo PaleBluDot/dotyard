@@ -45,6 +45,17 @@ create_config_folder() {
   assert_contains "$output" "app-10, app-11"
 }
 
+@test "status leaves out backups and archived tools" {
+  create_config_folder bat
+  create_config_folder bat.bak
+  create_config_folder foot
+  mkdir -p "$DOTFILES_REPO/archive/foot"
+  run --separate-stderr dotyard status
+  assert_contains "$output" "doesn't manage: 1
+  bat
+"
+}
+
 @test "status says nothing when there are no such folders" {
   run --separate-stderr dotyard status
   assert_exit_code 0
