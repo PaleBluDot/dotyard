@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 #
 # dotyard and the old dotfiles script can be used next to each other: dotyard
-# doesn't read that script's DOTFILES_* variables or pass them on. Hooks from
-# the dotfiles repo are the one exception.
+# doesn't read that script's DOTFILES_* variables or pass them on, and doesn't
+# run its hooks. Only dotyard's own hooks still get the old names.
 
 load ../fake-machine
 
@@ -28,13 +28,23 @@ setup() {
 }
 
 @test "a hook still gets the old names" {
-  mkdir "$DOTFILES_REPO/config/dotfiles/hooks"
+  mkdir -p "$FAKE_HOME/.config/dotyard/hooks"
+  chmod 755 "$FAKE_HOME/.config/dotyard/hooks"
   # Single quotes: the hook has to fill these in, not this test.
   echo 'echo "hook of $DOTFILES_TOOL in $DOTFILES during $DOTFILES_COMMAND"' \
-    >"$DOTFILES_REPO/config/dotfiles/hooks/git.sh"
+    >"$FAKE_HOME/.config/dotyard/hooks/git.sh"
+  chmod 644 "$FAKE_HOME/.config/dotyard/hooks/git.sh"
   run --separate-stderr dotyard link git
   assert_exit_code 0
   assert_contains "$output" "hook of git in $DOTFILES_REPO during link"
+}
+
+@test "the old script's hooks in the dotfiles repo don't run" {
+  mkdir "$DOTFILES_REPO/config/dotfiles/hooks"
+  echo 'echo "the old hook ran"' >"$DOTFILES_REPO/config/dotfiles/hooks/git.sh"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_not_contains "$output" "the old hook ran"
 }
 
 @test "dotyard writes nothing in the old script's folders" {

@@ -40,7 +40,7 @@ report_tool_already_installed() {
 report_nothing_to_install() {
   local tool="$1" tool_command_name
   if tool_has_hook "$tool"; then
-    log debug "$tool: not installed yet; nothing to install here, hooks/$tool.sh handles it"
+    log debug "$tool: not installed yet; nothing to install here, its hook handles it"
     return 0
   fi
   tool_command_name="$(print_tool_command "$tool")"

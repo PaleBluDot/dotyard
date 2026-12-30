@@ -59,7 +59,7 @@ dotyard link [tool...] [--required] [-d] [-v] [--force]
 
 Install tools and link their configs: install the package if it's missing
 (neither its command nor the package manager finds it), link every config,
-clone its repos, run its hook, and add it to config.yml (tools:).
+clone its repos, run its hooks, and add it to config.yml (tools:).
 No tool = every tool in config.yml. --required adds the named tools to
 required: instead (unlink and the interactive screen keep those).
 
@@ -68,7 +68,8 @@ A tool with nothing to install here (~ in manifest.yml, or no package:) is
 still linked, and dotyard checks that its command is there. A tool that
 isn't used on this platform is skipped. Repos under clone: are cloned once
 the links are in place, only when missing (an existing clone is never
-touched). Then config/dotfiles/hooks/<tool>.sh runs, if there is one.
+touched). Then the tool's hooks run: dotyard's own, and yours in
+~/.config/dotyard/hooks/.
 
 A tool that used to link its whole folder and now links files inside it:
 the old folder link becomes a real folder, and clones that were made
@@ -258,9 +259,10 @@ show_help_for_status() {
 dotyard status [tool] [-v]
 
   dotyard status          every tool used here: CONFIG (required, tools
-                           or - for not in config.yml), INSTALLED, LINKED
+                           or - for not in config.yml), INSTALLED, LINKED,
+                           HOOKS (general is dotyard's, personal is yours)
   dotyard status nvim   one tool: package, command, where it's installed,
-                           version, its hook, and each link (source,
+                           version, its hooks, and each link (source,
                            symlink, problem)
 
 Changes nothing, not even config.yml: a tool installed or removed outside
@@ -286,7 +288,7 @@ Check that everything dotyard needs is in place, and fix what it can:
   dotyard doctor          everything above
   dotyard doctor nvim     one tool: OS, yq and manifest.yml (git too when
                            it clones a repo), then its manifest.yml
-                           problems, package and command here, its hook,
+                           problems, package and command here, its hooks,
                            and each link (source there, linked or not)
 
 Exit code 1 when a check fails.

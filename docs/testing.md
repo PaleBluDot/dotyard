@@ -29,7 +29,7 @@ exists in their own images, or for a GitHub-hosted runner.
 
 | Path | What it holds |
 |---|---|
-| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo. `hooks.bats` runs the hooks on their own, `check-manifests.bats` runs that script, and `read-conf-file.bats` tests the reader of `.conf` files |
+| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo. `hooks.bats` runs the hooks on their own, `run-hooks.bats` tests which hooks dotyard runs, `check-manifests.bats` runs that script, and `read-conf-file.bats` tests the reader of `.conf` files |
 | `tests/real-packages/` | One machine from new to wiped, with the real ones |
 | `tests/fake-machine.bash` | Makes the fake home, runs dotyard on it, and has the `assert_` checks |
 | `tests/fake-release.bash` | Makes pretend releases of dotyard, to install and update from |
@@ -62,7 +62,8 @@ setup() {
 
 - Test through the command line, and check files, output and exit codes. Don't
   call dotyard's own functions: then its code can change without the tests.
-  Only `read-conf-file.bats` does, because no command uses that reader yet.
+  Only `read-conf-file.bats` does, because `scripts/check-manifests` uses that
+  reader too.
 - Use the `assert_` functions, not `[[ ... ]]`. In Bash 3.2 a `[[ ... ]]` that is
   false doesn't stop a test, unless it is the last line.
 - `dotyard` runs without a terminal. `dotyard_with_answer y link git` runs it on

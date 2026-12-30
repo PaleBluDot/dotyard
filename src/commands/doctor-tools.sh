@@ -27,23 +27,27 @@ list_manifest_problems() {
 #   $1: the tool
 # Exit code: the number of problems.
 check_one_tool_quickly() {
-  local tool="$1" hook_path="$HOOKS_DIR/$1.sh" package hook_note="" source destination
+  local tool="$1" package source destination whose
   local problem_count=0 link_count=0
   if ! tool_is_used_here "$tool"; then
     log debug "$tool: not used on ${PLATFORM:-this platform}"
     return 0
   fi
   package="$(print_tool_package "$tool")"
-  if tool_has_hook "$tool"; then
-    hook_note=" hook=hooks/$tool.sh"
-  fi
-  log debug "$tool: package=${package:-<none>} command=$(print_tool_command "$tool")$hook_note"
+  log debug "$tool: package=${package:-<none>} command=$(print_tool_command "$tool") hooks=$(print_tool_hooks "$tool")"
 
-  # bash -n reads the hook without running it.
-  if [[ -f $hook_path ]] && ! bash -n "$hook_path" 2>/dev/null; then
-    log error "$tool: hooks/$tool.sh has a syntax error (bash -n $hook_path)"
-    problem_count=$((problem_count + 1))
-  fi
+  for whose in GENERAL PERSONAL; do
+    set_tool_hook "$tool" "$whose"
+    # A hook that is turned off can't do any harm.
+    if [[ -z $HOOK_PATH || $HOOK_STATE == off ]]; then
+      continue
+    fi
+    set_hook_mistake "$whose" "$HOOK_PATH"
+    if [[ -n $HOOK_PROBLEM ]]; then
+      log error "$tool: hook $(shorten_home_path "$HOOK_PATH"): $HOOK_PROBLEM"
+      problem_count=$((problem_count + 1))
+    fi
+  done
   while IFS=$'\t' read -r source destination; do
     link_count=$((link_count + 1))
     log debug "$tool: link config/${source:-?} -> $(shown_destination_path "${destination:-?}")"
@@ -106,7 +110,8 @@ check_one_tool_in_detail() {
     fi
   done < <(list_manifest_problems || true)
   if ! tool_is_used_here "$tool"; then
-    log info "$tool: not used on ${PLATFORM:-this platform} (manifest.yml has no package for it here)"
+    log info "$tool: not used on ${PLATFORM:-this platform} ($(explain_why_not_used "$tool"))"
+    check_hooks_of_tool "$tool"
     return 0
   fi
 
@@ -119,22 +124,60 @@ check_one_tool_in_detail() {
   else
     report_passed_check "$tool: no package here (only checks that $tool_command_name is there)"
   fi
-  check_hook_of_tool "$tool"
+  check_hooks_of_tool "$tool"
   check_links_of_tool "$tool"
 }
 
-# Checks that the hook of a tool, when it has one, is valid Bash.
-#   $1: the tool
-check_hook_of_tool() {
-  local tool="$1" hook_path="$HOOKS_DIR/$1.sh"
-  if [[ ! -f $hook_path ]]; then
+# Puts in HOOK_PROBLEM what is wrong with a hook. Empty when it is fine. Also
+# looks for what set_hook_problem leaves out: mistakes inside the file.
+#   $1: whose hook: GENERAL or PERSONAL
+#   $2: the path of the hook
+set_hook_mistake() {
+  local whose="$1" hook_path="$2" platform_name
+  local -a platform_names=()
+  set_hook_problem "$whose" "$hook_path"
+  if [[ -n $HOOK_PROBLEM ]]; then
     return 0
   fi
-  if bash -n "$hook_path" 2>/dev/null; then
-    report_passed_check "$tool: hooks/$tool.sh is valid bash"
-  else
-    report_failed_check "$tool: hooks/$tool.sh has a syntax error (bash -n $hook_path)"
+  # bash -n reads the hook without running it.
+  if [[ $hook_path == *.sh ]] && ! bash -n "$hook_path" 2>/dev/null; then
+    HOOK_PROBLEM="it has a syntax error (bash -n $hook_path)"
+    return 0
   fi
+  set_hook_platforms "$hook_path"
+  read -r -a platform_names <<<"$HOOK_PLATFORMS"
+  for platform_name in ${platform_names[@]+"${platform_names[@]}"}; do
+    if ! list_has_word "$CONF_PLATFORMS all" "$platform_name"; then
+      HOOK_PROBLEM="its platforms line has an unknown name: $platform_name"
+    fi
+  done
+}
+
+# Checks the hooks of a tool and shows each one.
+#   $1: the tool
+check_hooks_of_tool() {
+  local tool="$1" whose hook_path hook_state shown_path
+  for whose in GENERAL PERSONAL; do
+    set_tool_hook "$tool" "$whose"
+    hook_path="$HOOK_PATH"
+    hook_state="$HOOK_STATE"
+    if [[ -z $hook_path ]]; then
+      continue
+    fi
+    shown_path="$(shorten_home_path "$hook_path")"
+    set_hook_mistake "$whose" "$hook_path"
+    if [[ $hook_state == off ]]; then
+      log info "$tool: general hook $shown_path is $(explain_hook_state off)"
+    elif [[ -n $HOOK_PROBLEM ]]; then
+      report_failed_check "$tool: hook $shown_path: $HOOK_PROBLEM"
+    elif [[ $hook_state != runs ]]; then
+      log info "$tool: hook $shown_path is $(explain_hook_state "$hook_state")"
+    elif [[ $whose == GENERAL ]]; then
+      report_passed_check "$tool: general hook $shown_path"
+    else
+      report_passed_check "$tool: personal hook $shown_path"
+    fi
+  done
 }
 
 # Checks all links of a tool. A link that isn't in place is only a warning,

@@ -57,6 +57,19 @@ print_lines_not_in_list() {
   done <<<"$1"
 }
 
+# Prints a list of tools without the ones that are only a hook. Such a tool is
+# never added to config.yml by itself: its hook would then run although the user
+# didn't pick the tool.
+#   $1: the tools, one per line
+leave_out_hook_only_tools() {
+  local tool
+  while IFS= read -r tool; do
+    if [[ -n $tool ]] && ! tool_field_is_set "$tool" IS_ONLY_HOOK; then
+      printf '%s\n' "$tool"
+    fi
+  done <<<"$1"
+}
+
 # Adds the tools that are installed to config.yml, and takes off the ones that
 # were removed. Does nothing when the config files weren't read.
 match_config_to_installed_tools() {
@@ -75,6 +88,7 @@ match_config_to_installed_tools() {
   required_tools="$(print_lines_not_in_list "$REQUIRED_TOOL_NAMES" "$removed_tools")"$'\n'
   other_tools="$(print_lines_not_in_list "$OTHER_TOOL_NAMES" "$removed_tools")"$'\n'
   new_tools="$(print_lines_not_in_list "$installed_now" "$required_tools$other_tools")"
+  new_tools="$(leave_out_hook_only_tools "$new_tools")"
   other_tools+="$new_tools"$'\n'
 
   if [[ -n $new_tools || -n $removed_tools ]]; then

@@ -71,7 +71,7 @@ colours. help, status and doctor start with "dotyard <version>".
 
 Files:
   tools:   ${DOTYARD_TOOLS:-<not found>}
-  hooks:   ${HOOKS_DIR:-<not found>}
+  hooks:   ${PERSONAL_HOOKS_DIR:-<not found>}  (yours; dotyard has its own too)
   config:  ${DOTYARD_CONFIG:-<not found>}  (this machine)
   log:     ${LOG_FILE:-<not available>}
   journal: journalctl -t dotyard   (Linux with systemd: each run's start,

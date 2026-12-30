@@ -23,14 +23,15 @@ show_all_tools() {
     fi
   done < <(list_manifest_tools)
 
-  print_result "$(printf '%-*s  %-9s %-10s %s' "$name_width" TOOL CONFIG INSTALLED LINKED)"
+  print_result "$(printf '%-*s  %-9s %-10s %-7s %s' "$name_width" TOOL CONFIG INSTALLED LINKED HOOKS)"
   while IFS= read -r tool; do
     if ! tool_is_used_here "$tool"; then
       unused_count=$((unused_count + 1))
       continue
     fi
-    print_result "$(printf '%-*s  %-9s %-10s %s' "$name_width" "$tool" "$(print_config_list_of_tool "$tool")" \
-      "$(print_true_or_false tool_is_installed "$tool")" "$(print_true_or_false tool_is_linked "$tool")")"
+    print_result "$(printf '%-*s  %-9s %-10s %-7s %s' "$name_width" "$tool" "$(print_config_list_of_tool "$tool")" \
+      "$(print_true_or_false tool_is_installed "$tool")" "$(print_true_or_false tool_is_linked "$tool")" \
+      "$(print_tool_hooks "$tool")")"
   done < <(list_manifest_tools)
 
   if [[ $unused_count -gt 0 ]]; then
@@ -53,16 +54,32 @@ show_one_tool() {
   print_result "$tool"
   if ! tool_is_used_here "$tool"; then
     print_result "  not used on ${PLATFORM:-this platform} ($(explain_why_not_used "$tool"))"
+    show_tool_hooks "$tool"
     return 0
   fi
   show_tool_package "$tool"
-  if tool_has_hook "$tool"; then
-    print_result "  hook:       config/dotfiles/hooks/$tool.sh"
-  fi
+  show_tool_hooks "$tool"
   if tool_has_high_priority "$tool"; then
     print_result "  priority:   high (installed before the others)"
   fi
   show_tool_links "$tool"
+}
+
+# Shows the hooks of a tool in the order they run, and why one doesn't run here.
+#   $1: the tool
+show_tool_hooks() {
+  local tool="$1" whose label reason
+  for whose in GENERAL PERSONAL; do
+    label="general"
+    if [[ $whose == PERSONAL ]]; then
+      label="personal"
+    fi
+    set_tool_hook "$tool" "$whose"
+    if [[ -n $HOOK_PATH ]]; then
+      reason="$(explain_hook_state "$HOOK_STATE")"
+      print_result "  hook:       $label, $(shorten_home_path "$HOOK_PATH")${reason:+ ($reason)}"
+    fi
+  done
 }
 
 # Shows where a tool is in config.yml, its package, its command, and what is

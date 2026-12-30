@@ -79,7 +79,7 @@ tool_field_is_set() {
   [[ -n ${!variable_name:-} ]]
 }
 
-# Says whether a tool has a hook.
+# Says whether a tool has a hook that runs on this machine.
 #   $1: the tool
 tool_has_hook() {
   tool_field_is_set "$1" HAS_HOOK
@@ -107,6 +107,10 @@ tool_is_used_here() {
   if tool_has_hook "$1"; then
     return 0
   fi
+  # A tool that is only a hook has nothing left when that hook doesn't run here.
+  if tool_field_is_set "$1" IS_ONLY_HOOK; then
+    return 1
+  fi
   # Without package: a tool only has links, and those work everywhere.
   if ! tool_field_is_set "$1" HAS_PACKAGE; then
     return 0
@@ -121,6 +125,8 @@ tool_is_used_here() {
 explain_why_not_used() {
   if tool_misses_graphical_interface "$1"; then
     echo "gui: true, and this machine has no graphical interface"
+  elif tool_field_is_set "$1" IS_ONLY_HOOK; then
+    echo "it is only a hook, and that doesn't run here"
   else
     echo "manifest.yml has no package for it here"
   fi

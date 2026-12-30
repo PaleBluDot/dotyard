@@ -5,9 +5,6 @@ repo, install from a GitHub release, or start a service. It runs after its tool'
 package and links, on every `dotyard link` and `dotyard update`, and in the
 interactive setup.
 
-> The `dotyard` script doesn't run hooks from these two folders yet, or read
-> their platforms line. This page is the interface it will follow.
-
 ## Where hooks live
 
 | Folder | Whose |
@@ -19,12 +16,20 @@ The file is named after its tool: `hooks/<tool>.sh`, `<tool>.py`, `<tool>`, and 
 on. Keep one per tool in each folder. When a tool has both, dotyard's runs first
 and then yours. If dotyard's fails, yours doesn't run.
 
-A tool can be only a hook, with no manifest and no config folder.
+Hooks only run for tools you picked: named on the command line, chosen on the
+setup screen, or in `config.yml`. `dotyard status` and `dotyard doctor` show
+which hooks each tool has.
+
+A tool can be only a hook, with no manifest and no config folder. Such a tool is
+never added to `config.yml` by itself, also not when it is installed already.
+
+### Only you may be able to change your hooks
+
+dotyard doesn't run a hook of yours when someone else can write to it, or to its
+folder: they would decide what runs as you. The tool then fails, and the message
+says which file or folder it is. Fix it with `chmod go-w`.
 
 ### Turn off a general hook
-
-> The `dotyard` script doesn't read `dotyard.conf` yet. It still uses
-> `~/.config/dotyard/config.yml`.
 
 In `~/.config/dotyard/dotyard.conf`:
 
@@ -35,6 +40,29 @@ bash = off
 
 `off` is the only value. Your own hook for that tool still runs. To replace a
 general hook, turn it off and write your own.
+
+While `dotyard.conf` has a mistake in it, dotyard can't be sure which hooks are
+off. Tools with a general hook then fail until you correct the file.
+
+### Move hooks from your dotfiles repo
+
+The hooks in `config/dotfiles/hooks` in your dotfiles repo belong to the old
+`dotfiles` script. dotyard doesn't run them. To keep using one of your own, copy
+it:
+
+```bash
+mkdir -p ~/.config/dotyard/hooks
+cp ~/path/to/dotfiles/config/dotfiles/hooks/ssh.sh ~/.config/dotyard/hooks/
+chmod go-w ~/.config/dotyard/hooks ~/.config/dotyard/hooks/ssh.sh
+```
+
+- Leave out the ones that [come with dotyard](#hooks-that-come-with-dotyard), or
+  both versions run.
+- The old variable names still work: `DOTFILES` (the repo), `DOTFILES_PLATFORM`,
+  `DOTFILES_COMMAND` and `DOTFILES_TOOL`. Only hooks get them. Use the
+  `DOTYARD_` names below in new hooks.
+- A `PRIORITY=high` line does nothing any more.
+- `dotyard doctor <tool>` says whether the hook is found and can run.
 
 ## Any language
 
@@ -68,6 +96,10 @@ A comment in the first 30 lines says where the hook runs:
 | `--force` | Don't ask, and don't keep backups |
 
 Ignore arguments you don't know, so a newer dotyard can add some.
+
+With `dotyard --dry-run`, a hook only runs when it knows `--dry-run`: when that
+text is in its code, outside a comment line. For any other hook dotyard only
+says that it would run.
 
 **Environment variables:**
 

@@ -3,10 +3,11 @@
 # There are two config files, and the hooks:
 #   config/dotfiles/manifest.yml      in the dotfiles repo: every tool, with its
 #                                     package, links and clones
-#   config/dotfiles/hooks/<tool>.sh   in the dotfiles repo: extra steps for one
-#                                     tool (optional)
 #   ~/.config/dotyard/config.yml      what this machine uses: its settings and
 #                                     tools
+#   ~/.config/dotyard/hooks/          the user's own extra steps for a tool
+#                                     (optional). find-hooks.sh finds them, and
+#                                     the general ones that ship with dotyard.
 
 # Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"

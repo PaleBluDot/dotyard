@@ -129,7 +129,7 @@ cmd_update() {
   # of a program that they installed.
   choose_tools update
   for tool in ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}; do
-    if ! run_tool_hook "$tool"; then
+    if ! run_tool_hooks "$tool"; then
       failed_tools="${failed_tools:+$failed_tools, }$tool"
     fi
   done

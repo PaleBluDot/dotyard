@@ -37,21 +37,27 @@ check_manifest() {
     return 0
   fi
   MANIFEST_IS_VALID=true
-  report_passed_check "manifest.yml: valid YAML, $(grep -c . <<<"$MANIFEST_TOOL_NAMES") tools, $(count_hooks) hooks ($DOTYARD_TOOLS)"
+  report_passed_check "manifest.yml: valid YAML, $(grep -c . <<<"$MANIFEST_TOOL_NAMES") tools ($DOTYARD_TOOLS)"
+  check_hook_settings
   if [[ -f $DOTYARD_REPO/config/dotfiles/config.yaml ]]; then
     log warn "config/dotfiles/config.yaml is the old layout; manifest.yml replaced it (#51). Delete it once config.yml is written"
   fi
 }
 
-# Prints how many hooks the dotfiles repo has.
-count_hooks() {
-  local hook_path hook_count=0
-  for hook_path in "$HOOKS_DIR"/*.sh; do
-    if [[ -f $hook_path ]]; then
-      hook_count=$((hook_count + 1))
+# Shows how many hooks there are, and warns about a hook that dotyard.conf turns
+# off but that doesn't exist. Mistakes in that file were shown when it was read.
+check_hook_settings() {
+  local tool
+  while IFS= read -r tool; do
+    if [[ -n $tool ]]; then
+      log warn "dotyard.conf: [[hooks]] turns off $tool, but dotyard has no general hook for it"
     fi
-  done
-  echo "$hook_count"
+  done < <(list_turned_off_hooks_without_a_file)
+  if [[ $HOOK_SETTINGS_ARE_WRONG == true ]]; then
+    report_failed_check "hooks: dotyard.conf has mistakes, so no general hook runs until they are corrected"
+  else
+    report_passed_check "hooks: $(count_hooks GENERAL) general, $(count_hooks PERSONAL) personal"
+  fi
 }
 
 # Checks that config.yml is there and can be read, and that its tools exist.
@@ -119,7 +125,7 @@ warn_about_tools_in_config() {
     fi
   done <<<"$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES"
   if [[ -n $unknown_tools ]]; then
-    log warn "config.yml: not tools (not in manifest.yml or hooks/): $unknown_tools"
+    log warn "config.yml: not tools (not in manifest.yml, and no hook has the name): $unknown_tools"
   fi
   if [[ -n $unused_tools ]]; then
     log warn "config.yml: not used on ${PLATFORM:-this platform}, skipped: $unused_tools"
