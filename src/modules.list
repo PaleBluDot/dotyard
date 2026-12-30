@@ -1,0 +1,75 @@
+# The files dotyard is made of, in the order they are loaded.
+# The dotyard launcher and scripts/build both read this list.
+# One path per line, starting from src/. Empty lines and lines that start
+# with # are skipped. core/global-settings.sh has to stay first.
+
+# What every other file uses: settings, logging, paths, running commands.
+core/global-settings.sh
+core/logging.sh
+core/find-dotfiles-repo.sh
+core/detect-platform.sh
+core/run-command.sh
+core/command-line.sh
+core/show-version.sh
+core/file-paths.sh
+core/sudo-password.sh
+
+# manifest.yml and config.yml.
+config/load-settings.sh
+config/read-manifest.sh
+config/tool-manifest-fields.sh
+config/machine-config.sh
+config/login-shell.sh
+config/migrate-old-config.sh
+config/follow-installed-tools.sh
+config/choose-tools.sh
+
+# Installing and removing packages.
+packages/package-versions.sh
+packages/package-manager.sh
+packages/tool-package.sh
+packages/install-prerequisites.sh
+
+# Linking configs, and setting up one tool.
+link/link-state.sh
+link/tool-state.sh
+link/system-files.sh
+link/one-password-secrets.sh
+link/create-links.sh
+link/clone-repos.sh
+link/replace-folder-links.sh
+link/remove-links.sh
+link/run-hooks.sh
+link/set-up-tool.sh
+
+# Colour themes on machines without Omarchy.
+theme/theme-set.sh
+theme/render-theme.sh
+
+# Setting up dotyard itself, git signing and SSH keys.
+setup/install-dotyard.sh
+setup/git-signing.sh
+setup/ssh-keys.sh
+
+# What the user sees and answers.
+ui/ask-questions.sh
+ui/run-summary.sh
+ui/banner.sh
+ui/gum-lists.sh
+ui/setup-screen.sh
+
+# One file per command.
+commands/help.sh
+commands/interactive.sh
+commands/link.sh
+commands/unlink.sh
+commands/add.sh
+commands/remove.sh
+commands/update.sh
+commands/status.sh
+commands/list.sh
+commands/doctor.sh
+commands/wipe.sh
+
+# Runs the command. Keep this one last.
+main.sh

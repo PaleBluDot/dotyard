@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+#
+# Combines the files in src/ into one standalone dotyard file, in the order
+# of src/modules.list. The same files and version always give the same result.
+# This script isn't part of what users get.
+#
+# Usage: scripts/build [--version X.Y.Z] [--output FILE]
+#
+# Exits with 1, and leaves an earlier output file alone, when something is
+# wrong. Written for Bash 3.2 and up.
+
+set -euo pipefail
+
+repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+modules_list="$repo_dir/src/modules.list"
+version="0.0.0-dev"
+output_file="$repo_dir/dist/dotyard"
+
+# Prints how to use this script.
+show_usage() {
+  cat <<'EOF'
+Usage: scripts/build [--version X.Y.Z] [--output FILE]
+
+  --version X.Y.Z   the version to put in the file (default: 0.0.0-dev)
+  --output FILE     where to write it (default: dist/dotyard)
+EOF
+}
+
+# Prints an error and ends the build with exit code 1.
+#   $1: the message
+stop_with_error() {
+  echo "[ERROR] build: $1" >&2
+  exit 1
+}
+
+# Sets version and output_file from the command line. Stops on anything it
+# doesn't know.
+#   $@: the arguments of this script
+read_arguments() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -h | --help)
+        show_usage
+        exit 0
+        ;;
+      --version | --output)
+        if [[ -z ${2:-} ]]; then
+          stop_with_error "$1 needs a value"
+        fi
+        if [[ $1 == --version ]]; then
+          version="$2"
+        else
+          output_file="$2"
+        fi
+        shift 2
+        ;;
+      *)
+        show_usage >&2
+        stop_with_error "unknown argument: $1"
+        ;;
+    esac
+  done
+
+  # Three numbers, with an optional ending such as -dev or -rc.1. The version
+  # goes into the code, so nothing else may get through. The pattern is in a
+  # variable because Bash versions disagree on quotes after =~.
+  local version_pattern='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+  if [[ ! $version =~ $version_pattern ]]; then
+    stop_with_error "not a version like 1.2.3: $version"
+  fi
+}
+
+# Stops when a file in src/ isn't in modules.list: it would be left out
+# without anyone noticing.
+check_all_files_are_listed() {
+  local source_file module_path
+  while IFS= read -r source_file; do
+    module_path="${source_file#"$repo_dir"/src/}"
+    if ! grep -qxF "$module_path" "$modules_list"; then
+      stop_with_error "src/$module_path isn't in src/modules.list"
+    fi
+  done < <(find "$repo_dir/src" -type f -name '*.sh')
+}
+
+# Prints the combined file: a header, every file from modules.list, and the
+# call to main.
+print_combined_file() {
+  cat <<'EOF'
+#!/usr/bin/env bash
+#
+# dotyard: install, link and manage the tools in your dotfiles repo.
+# Made by scripts/build from the files in src/. Change those, not this file.
+# Written for Bash 3.2 (macOS /bin/bash) and up.
+
+# The file the user started. Empty from curl | bash.
+SELF_FILE="${BASH_SOURCE[0]:-}"
+EOF
+
+  local module_path
+  # The || part keeps the last line when the list doesn't end with a newline.
+  while IFS= read -r module_path || [[ -n $module_path ]]; do
+    case "$module_path" in
+      "" | "#"*) continue ;;
+    esac
+    if [[ ! -f $repo_dir/src/$module_path ]]; then
+      stop_with_error "src/modules.list names a file that doesn't exist: $module_path"
+    fi
+    printf '\n# ════ src/%s ════\n' "$module_path"
+    # Copies the file, with the version filled in where it is set.
+    sed "s/^DOTYARD_VERSION=.*/DOTYARD_VERSION=\"$version\"/" "$repo_dir/src/$module_path"
+  done <"$modules_list"
+
+  # On the last line, so a download that was cut off runs nothing.
+  printf '\nmain "$@"\n'
+}
+
+read_arguments "$@"
+check_all_files_are_listed
+
+# Build next to the output file and move it into place only when it is right.
+# The trap removes the unfinished file when the build stops halfway.
+mkdir -p "$(dirname "$output_file")"
+unfinished_file="$output_file.unfinished"
+trap 'rm -f "$unfinished_file"' EXIT
+print_combined_file >"$unfinished_file"
+
+if ! grep -qxF "DOTYARD_VERSION=\"$version\"" "$unfinished_file"; then
+  stop_with_error "no file in src/ sets DOTYARD_VERSION, so the version is missing"
+fi
+if ! bash -n "$unfinished_file"; then
+  stop_with_error "the combined file has a syntax error"
+fi
+
+chmod 755 "$unfinished_file"
+mv -f "$unfinished_file" "$output_file"
+echo "built $output_file (version $version)"

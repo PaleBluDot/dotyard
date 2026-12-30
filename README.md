@@ -1,6 +1,6 @@
 # dotyard
 
-A dotfiles manager in one Bash script. It installs your tools and links their
+A dotfiles manager written in Bash. It installs your tools and links their
 configs into place, from a dotfiles repo you own.
 
 > **Status: early.** This is a port of `dotfiles.sh` from
@@ -10,29 +10,23 @@ configs into place, from a dotfiles repo you own.
 
 ## Install
 
-Linux and macOS:
+Linux and macOS. dotyard runs from a clone of this repo, until there are releases
+to download:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/PaleBluDot/dotyard/main/dotyard | bash
+git clone https://github.com/PaleBluDot/dotyard.git ~/.local/share/dotyard
+mkdir -p ~/.local/bin
+ln -s ~/.local/share/dotyard/dotyard ~/.local/bin/dotyard
 ```
 
-This puts dotyard in `~/.local/share/dotyard` and links the command at
-`~/.local/bin/dotyard`. It installs git first if it's missing. Run it again to
-update dotyard.
-
-To see what it would do first:
+`~/.local/bin` has to be on your `PATH`. To update dotyard later:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/PaleBluDot/dotyard/main/dotyard | bash -s -- --dry-run
+git -C ~/.local/share/dotyard pull --ff-only
 ```
 
-**While this repo is private**, the commands above return a 404. With the
-[GitHub CLI](https://cli.github.com) logged in, use this instead:
-
-```bash
-gh auth setup-git
-gh api -H "Accept: application/vnd.github.raw" repos/PaleBluDot/dotyard/contents/dotyard | bash
-```
+**While this repo is private**, log in with the
+[GitHub CLI](https://cli.github.com) and run `gh auth setup-git` first.
 
 ## First run
 
@@ -71,6 +65,11 @@ questions and the backups. `dotyard help <command>` has the details.
 | Your settings and tools | `~/.config/dotyard/config.yml` |
 | Log | `~/.local/state/dotyard/dotyard.log` |
 | Backups of system files | `/var/lib/dotyard/backup` |
+
+## Development
+
+The code is in `src/`, as small files that are combined into one for releases. See
+[docs/development.md](docs/development.md).
 
 ## License
 
