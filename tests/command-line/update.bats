@@ -77,6 +77,113 @@ connect_to_origin() {
   assert_contains "$stderr" "no upstream"
 }
 
+@test "update hides a login in the message of a git fetch that fails" {
+  create_new_commit_on_origin
+  cat >"$FAKE_MACHINE/commands/git" <<'EOF'
+#!/bin/sh
+# A pretend git that can't fetch. Anything else goes to the real one.
+if [ "$3" = fetch ]; then
+  echo "fatal: unable to access 'https://me:very-secret@example.com/dotfiles.git/'" >&2
+  exit 128
+fi
+exec /usr/bin/git "$@"
+EOF
+  chmod 755 "$FAKE_MACHINE/commands/git"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "unable to access 'https://example.com/dotfiles.git/'"
+  assert_not_contains "$output$stderr" "very-secret"
+}
+
+@test "update needs the server only once, so git can't print its address again" {
+  create_new_commit_on_origin
+  # A pretend git that takes the origin away once it was fetched.
+  cat >"$FAKE_MACHINE/commands/git" <<EOF
+#!/bin/sh
+if [ "\$3" = fetch ]; then
+  /usr/bin/git "\$@" || exit
+  exec mv "$FAKE_MACHINE/origin" "$FAKE_MACHINE/origin-away"
+fi
+exec /usr/bin/git "\$@"
+EOF
+  chmod 755 "$FAKE_MACHINE/commands/git"
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_contains "$output" "pulled 1 commit(s)"
+  assert_contains "$(cat "$DOTFILES_REPO/config/git/ignore")" "*.log"
+  # Nothing to do the second time.
+  mv "$FAKE_MACHINE/origin-away" "$FAKE_MACHINE/origin"
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_contains "$output" "up to date"
+}
+
+@test "update puts your own commits on top of the new ones and keeps other changes" {
+  # git needs a name for a commit that it makes again.
+  EXTRA_ENVIRONMENT+=("GIT_COMMITTER_NAME=Tester" "GIT_COMMITTER_EMAIL=tester@example.com")
+  create_new_commit_on_origin
+  echo "my own" >"$DOTFILES_REPO/config/fd/ignore"
+  git -C "$DOTFILES_REPO" add .
+  commit_in_repo "$DOTFILES_REPO" "feat: my own commit"
+  echo "not committed" >>"$DOTFILES_REPO/config/starship/starship.toml"
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_same_text "feat: my own commit
+feat: a new commit on origin" "$(git -C "$DOTFILES_REPO" log -2 --format=%s)"
+  assert_contains "$(cat "$DOTFILES_REPO/config/starship/starship.toml")" "not committed"
+}
+
+@test "update says how to go on after a conflict" {
+  EXTRA_ENVIRONMENT+=("GIT_COMMITTER_NAME=Tester" "GIT_COMMITTER_EMAIL=tester@example.com")
+  create_new_commit_on_origin
+  echo "my own" >>"$DOTFILES_REPO/config/git/ignore"
+  git -C "$DOTFILES_REPO" add .
+  commit_in_repo "$DOTFILES_REPO" "feat: my own commit"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "git rebase --continue"
+  git -C "$DOTFILES_REPO" rebase --abort
+  assert_contains "$(cat "$DOTFILES_REPO/config/git/ignore")" "my own"
+}
+
+@test "update fails and names the files when uncommitted changes conflict" {
+  create_new_commit_on_origin
+  echo "my own" >>"$DOTFILES_REPO/config/git/ignore"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "your uncommitted changes don't fit"
+  assert_contains "$stderr" "config/git/ignore"
+  assert_contains "$stderr" "stash drop"
+  assert_not_contains "$output" "[SUCCESS] repo:"
+  assert_contains "$(git -C "$DOTFILES_REPO" stash show --patch)" "+my own"
+}
+
+@test "update fails when its branch is gone from the server" {
+  create_new_commit_on_origin
+  dotyard update
+  local branch_name prune
+  branch_name="$(git -C "$DOTFILES_REPO" symbolic-ref --short HEAD)"
+  git -C "$FAKE_MACHINE/origin" branch --quiet --move "$branch_name" new-name
+  # With prune, git also deletes its own copy of the branch.
+  for prune in false true; do
+    git -C "$DOTFILES_REPO" config fetch.prune "$prune"
+    run --separate-stderr dotyard update
+    assert_exit_code 1
+    assert_contains "$stderr" "origin/$branch_name is gone from the server"
+    assert_not_contains "$output" "up to date"
+  done
+}
+
+@test "update fails when git can't list the new commits" {
+  create_new_commit_on_origin
+  printf '#!/bin/sh\nif [ "$3" = log ]; then exit 128; fi\nexec /usr/bin/git "$@"\n' >"$FAKE_MACHINE/commands/git"
+  chmod 755 "$FAKE_MACHINE/commands/git"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't compare your repo with origin/"
+  assert_not_contains "$output" "up to date"
+}
+
 @test "update removes the links of a tool that was archived on another machine" {
   dotyard link --required fd
   dotyard link git

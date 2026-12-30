@@ -292,6 +292,21 @@ EOF
   assert_file_text "$FAKE_HOME/.ssh/keys/my key" "secret key"
 }
 
+@test "restore asks for no password when sudo needs none" {
+  skip_without_terminal_support
+  mkdir "$FAKE_MACHINE/other"
+  echo "outside" >"$FAKE_MACHINE/other/file"
+  printf '[[other]]\npath = %s\n' "$FAKE_MACHINE/other" >>"$BACKUP_LIST"
+  dotyard backup "$BACKUP"
+  rm -r "$FAKE_MACHINE/other"
+  touch "$FAKE_MACHINE/sudo-needs-no-password"
+  run dotyard_with_answer y restore "$BACKUP"
+  assert_exit_code 0
+  assert_file_text "$FAKE_MACHINE/other/file" "outside"
+  assert_not_contains "$output" "password"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "sudo -v"
+}
+
 @test "the output of commands is saved, also with a = in the command" {
   cat >>"$BACKUP_LIST" <<'EOF'
 [[database]]
