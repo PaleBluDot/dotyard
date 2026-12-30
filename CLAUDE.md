@@ -105,7 +105,7 @@ docs say what works today.
 
 1. **`builder`** builds it, fast, and opens the pull request.
 2. **`reviewer`** leads the review. It calls the specialists the change needs:
-   `security-reviewer`, `code-reviewer` and `user-reviewer`. It writes one report. None of
+   `security-reviewer`, `code-reviewer` and `experience-reviewer`. It writes one report. None of
    them changes anything.
 3. **`refactorer`** fixes and simplifies from that report, on the same branch.
 4. It is squashed into `dev`, once the checks pass.
