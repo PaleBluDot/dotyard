@@ -47,5 +47,6 @@ Other users of a machine may be able to read its journal, so:
 
 - What 1Password's `op` prints is never sent to the journal. The values it fills in
   are in no log at all.
-- A user name and password, or a token, in a URL is taken out of both logs.
+- A user name and password, or a token, in a URL is taken out of both logs. So is
+  everything from the `?` in a URL.
 - The output of a hook goes to the log file. A hook must not print secrets.

@@ -150,7 +150,7 @@ create_first_config() {
     write_config_tool_lists "$IMPORTED_REQUIRED_TOOLS" "$IMPORTED_OTHER_TOOLS" || return 0
     log success "wrote $shown_config_file from $OLD_CONFIG_ORIGIN ($(describe_imported_tools))"
   else
-    log info "new machine: wrote $shown_config_file (the tools installed here go in it); pick more with: dotyard (or dotyard link <tool>)"
+    log success "new machine: wrote $shown_config_file (the tools installed here go in it); pick more with: dotyard (or dotyard link <tool>)"
   fi
   use_imported_config
 }
