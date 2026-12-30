@@ -59,7 +59,7 @@ theme/render-theme.sh
 # Setting up dotyard itself, git signing and SSH keys.
 setup/install-dotyard.sh
 setup/git-signing.sh
-setup/ssh-keys.sh
+setup/check-ssh-agent.sh
 
 # What the user sees and answers.
 ui/ask-questions.sh
