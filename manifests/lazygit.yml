@@ -1,7 +1,0 @@
-# lazygit, git in the terminal.
-version: 1
-package:
-  pacman: lazygit
-  apt: lazygit
-  brew: lazygit
-  winget: JesseDuffield.lazygit

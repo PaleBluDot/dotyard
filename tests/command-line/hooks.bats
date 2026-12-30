@@ -33,7 +33,7 @@ create_pretend_program() {
 
 # ─── bash ───────────────────────────────────────────────────────────────
 
-# Links ~/.profile to the repo, as manifests/bash.yml does.
+# Links ~/.profile to the repo, as manifests/bash.conf does.
 link_profile_to_repo() {
   mkdir -p "$DOTFILES_REPO/config/shell"
   echo "# my profile" >"$DOTFILES_REPO/config/shell/profile"
@@ -117,6 +117,62 @@ create_aether_settings() {
   assert_file_text "$REPO_AETHER_FOLDER/settings.json" '{"from": "repo"}'
   assert_file_text "$AETHER_FOLDER/settings.json" '{"from": "machine"}'
   assert_contains "$output" "next: settings.json changed both"
+}
+
+# Puts a blueprint in the repo and a different one, with the same name, on this
+# machine. Sets: MACHINE_BLUEPRINT, the path of the one on this machine.
+create_different_blueprints() {
+  create_aether_settings '{"version": 1}' '{"version": 1}'
+  MACHINE_BLUEPRINT="$AETHER_FOLDER/blueprints/night.json"
+  mkdir -p "$AETHER_FOLDER/blueprints" "$REPO_AETHER_FOLDER/blueprints"
+  echo '{"from": "repo"}' >"$REPO_AETHER_FOLDER/blueprints/night.json"
+  echo '{"from": "machine"}' >"$MACHINE_BLUEPRINT"
+}
+
+@test "aether hook keeps a changed blueprint before replacing it" {
+  create_different_blueprints
+  run --separate-stderr run_hook aether debian link
+  assert_exit_code 0
+  assert_file_text "$MACHINE_BLUEPRINT" '{"from": "repo"}'
+  assert_file_text "$MACHINE_BLUEPRINT.bak" '{"from": "machine"}'
+  assert_file_text "$REPO_AETHER_FOLDER/blueprints/night.json" '{"from": "repo"}'
+}
+
+@test "aether hook leaves a changed blueprint alone when there is an older .bak" {
+  create_different_blueprints
+  echo "older" >"$MACHINE_BLUEPRINT.bak"
+  run --separate-stderr run_hook aether debian link
+  assert_exit_code 0
+  assert_file_text "$MACHINE_BLUEPRINT" '{"from": "machine"}'
+  assert_file_text "$MACHINE_BLUEPRINT.bak" "older"
+  assert_contains "$output" "next: ~/.config/aether/blueprints/night.json"
+}
+
+@test "aether hook stops when a changed blueprint can't be backed up" {
+  create_different_blueprints
+  # A cp that fails for backups only. It comes before the real one in PATH.
+  mkdir -p "$FAKE_HOME/.local/bin"
+  cat >"$FAKE_HOME/.local/bin/cp" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *.bak) echo "cp: no space left" >&2; exit 1 ;;
+esac
+exec /bin/cp "$@"
+EOF
+  chmod 755 "$FAKE_HOME/.local/bin/cp"
+  run --separate-stderr run_hook aether debian link
+  assert_exit_code 1
+  assert_contains "$stderr" "cp: no space left"
+  assert_file_text "$MACHINE_BLUEPRINT" '{"from": "machine"}'
+}
+
+@test "aether hook, dry run: a changed blueprint stays and gets no .bak" {
+  create_different_blueprints
+  run --separate-stderr run_hook aether debian link --dry-run
+  assert_exit_code 0
+  assert_file_text "$MACHINE_BLUEPRINT" '{"from": "machine"}'
+  assert_nothing_at "$MACHINE_BLUEPRINT.bak"
+  assert_contains "$output" "dry run, would copy ~/.config/aether/blueprints/night.json"
 }
 
 # ─── superfile ──────────────────────────────────────────────────────────

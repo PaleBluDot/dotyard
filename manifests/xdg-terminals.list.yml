@@ -1,8 +1,0 @@
-# Which terminal xdg-terminal-exec opens.
-# config/xdg-terminals.list is a single file, not a folder.
-version: 1
-package:
-  pacman: xdg-terminal-exec
-  apt: xdg-terminal-exec
-  dnf: xdg-terminal-exec
-command: xdg-terminal-exec

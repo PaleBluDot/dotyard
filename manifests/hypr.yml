@@ -1,5 +1,0 @@
-# Hyprland, a tiling window manager for Linux.
-version: 1
-package:
-  pacman: hyprland
-command: Hyprland
