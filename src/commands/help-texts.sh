@@ -13,13 +13,14 @@ Adopt an existing tool config from ~/.config/<tool> into the dotfiles repo:
   2. Detects the package that installed the tool on this machine.
   3. Writes the package or the link in ~/.config/dotyard/dotyard.conf, only
      when dotyard's own manifest and the defaults don't fit.
-  4. Backs up ~/.config/<tool> to <tool>.bak (or deletes with --force).
-     An older <tool>.bak is never replaced: add stops before it starts.
+  4. Backs up ~/.config/<tool> to <tool>.bak, also with --force. An older
+     <tool>.bak is never replaced: add stops before it starts.
   5. Links the tool into place and adds it to [[tools]] in dotyard.conf.
 
   -d  show what would happen, change nothing
   -v  show every step
-  --force  overwrite an existing config/<tool> in the repo
+  --force  replace an existing config/<tool> in the repo; the older one is
+           kept as ~/.config/<tool>.repo.bak
 
 Example:
   dotyard add starship
