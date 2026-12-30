@@ -27,10 +27,9 @@ class Dotyard < Formula
     pkgshare.install "manifests", "hooks"
   end
 
-  # "brew test dotyard" runs this. --version writes no files. It doesn't show
-  # the release's own number yet, so only the name is checked.
+  # "brew test dotyard" runs this. --version writes no files.
   test do
-    assert_match "dotyard", shell_output("#{bin}/dotyard --version")
+    assert_match "dotyard #{version}", shell_output("#{bin}/dotyard --version")
     assert_path_exists pkgshare/"manifests"
     assert_path_exists pkgshare/"hooks"
   end

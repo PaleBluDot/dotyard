@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+#
+# A pretend GitHub CLI for the command-line tests. It serves dotyard's releases
+# from the folder releases/ of the fake machine, also when they are private. It
+# is only logged in when the file gh-is-logged-in exists. Every call is written
+# to command-log.
+
+set -euo pipefail
+
+# This file runs through a link in <fake machine>/commands/.
+FAKE_MACHINE="$(cd "$(dirname "$0")/.." && pwd)"
+readonly FAKE_MACHINE
+
+echo "gh $*" >>"$FAKE_MACHINE/command-log"
+
+if [[ ! -f $FAKE_MACHINE/gh-is-logged-in ]]; then
+  echo "pretend gh: not logged in" >&2
+  exit 1
+fi
+
+case "$1 $2" in
+  "auth token") echo "pretend-token" ;;
+  "release view") echo "v$(cat "$FAKE_MACHINE/releases/latest")" ;;
+  "release download")
+    tag="$3"
+    shift 3
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --pattern) file_name="$2"; shift 2 ;;
+        --dir) download_folder="$2"; shift 2 ;;
+        --repo) shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    cp "$FAKE_MACHINE/releases/$tag/$file_name" "$download_folder/$file_name"
+    ;;
+  *) exit 1 ;;
+esac

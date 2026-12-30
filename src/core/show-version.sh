@@ -1,33 +1,43 @@
-# Finds the version to show, and prints the title line with it.
+# Shows dotyard's own version, and compares versions.
 #
-# For now this is the version of the dotfiles repo: its newest git tag.
-# DOTYARD_VERSION, set in global-settings.sh, isn't shown yet.
+# scripts/build puts the version of a release in DOTYARD_VERSION. A clone of the
+# repo has no such version, so there git says which commit it is.
 
-# Prints the newest release tag of the dotfiles repo, such as v2.1.7. Without a
-# clone it asks the repo's URL. Prints "unknown" when neither works.
-print_dotfiles_version() {
-  local newest_tag="" remote_tags
-  if ! command -v git >/dev/null 2>&1; then
-    echo "unknown"
-    return 0
+# Prints dotyard's version, such as 1.2.3. In a clone it is the newest release
+# tag, and how far the clone is past it: 1.2.3-4-gabc1234. Prints 0.0.0-dev when
+# there is no version.
+print_dotyard_version() {
+  local described_commit=""
+  # Only ask git in a real clone of dotyard. Any other folder could be inside a
+  # different repo, and git would then describe that one.
+  if [[ $DOTYARD_VERSION == 0.0.0-dev && -f $DOTYARD_FOLDER/src/modules.list && -e $DOTYARD_FOLDER/.git ]]; then
+    described_commit="$(git -C "$DOTYARD_FOLDER" describe --tags --match 'v[0-9]*' 2>/dev/null)" || described_commit=""
   fi
-  if [[ -n ${DOTYARD_REPO:-} ]]; then
-    newest_tag="$(git -C "$DOTYARD_REPO" describe --tags --abbrev=0 2>/dev/null)" || newest_tag=""
-  fi
-  if [[ -z $newest_tag ]]; then
-    # One line per tag, the newest version first: "<commit>	refs/tags/v2.1.7".
-    # The list isn't piped into head: head stops reading after the first line,
-    # git then fails because nobody reads the rest, and the version was lost.
-    remote_tags="$(git ls-remote --tags --refs --sort=-v:refname "${DOTYARD_REPO_URL:-$DEFAULT_REPO_URL}" 'v*' 2>/dev/null)" || remote_tags=""
-    # Keep the first line, then only what comes after refs/tags/.
-    newest_tag="${remote_tags%%$'\n'*}"
-    newest_tag="${newest_tag##*refs/tags/}"
-  fi
-  echo "${newest_tag:-unknown}"
+  # The tags start with a v, the version doesn't.
+  described_commit="${described_commit#v}"
+  echo "${described_commit:-$DOTYARD_VERSION}"
 }
 
 # Prints the line with the version that help, status and doctor start with, and
 # an empty line.
 print_version_title() {
-  printf 'dotyard %s\n\n' "$(print_dotfiles_version)"
+  printf 'dotyard %s\n\n' "$(print_dotyard_version)"
+}
+
+# Says whether a version is newer than another one. Only the three numbers
+# count: 1.2.3-4-gabc1234 is the same as 1.2.3.
+#   $1: the version that may be newer
+#   $2: the version to compare it with
+is_newer_version() {
+  local first_major first_minor first_patch second_major second_minor second_patch
+  # ${1%%-*} is the part before the first dash.
+  IFS=. read -r first_major first_minor first_patch <<<"${1%%-*}"
+  IFS=. read -r second_major second_minor second_patch <<<"${2%%-*}"
+  if [[ $first_major -ne $second_major ]]; then
+    [[ $first_major -gt $second_major ]]
+  elif [[ $first_minor -ne $second_minor ]]; then
+    [[ $first_minor -gt $second_minor ]]
+  else
+    [[ $first_patch -gt $second_patch ]]
+  fi
 }

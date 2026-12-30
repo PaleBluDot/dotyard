@@ -49,7 +49,7 @@ print_new_release() {
     return 0
   fi
   print_always ""
-  print_always "dotfiles ${old_release:-?} → $new_release"
+  print_always "dotfiles repo: ${old_release:-?} → $new_release"
   print_changelog "$COMMIT_BEFORE_PULL" HEAD
 }
 
@@ -66,7 +66,11 @@ pull_dotfiles_repo() {
 
   log info "fetching $remote_branch"
   if ! fetch_output="$(git -C "$DOTYARD_REPO" fetch 2>&1)"; then
-    log error "git fetch failed: $fetch_output"
+    log error "git fetch failed"
+    # Not in the message above: that also goes to the system's journal, and git's
+    # own words can have private names and addresses.
+    printf '%s\n' "$fetch_output" >&2
+    write_to_log_file "DEBUG" "  > $fetch_output"
     return 1
   fi
   if [[ -n $fetch_output ]]; then
@@ -76,7 +80,7 @@ pull_dotfiles_repo() {
   # The commits that are on the remote branch and not here.
   new_commits="$(git -C "$DOTYARD_REPO" log --oneline 'HEAD..@{u}')"
   if [[ -z $new_commits ]]; then
-    log success "repo: up to date with $remote_branch"
+    log unchanged "repo: up to date with $remote_branch"
     return 0
   fi
   COMMIT_BEFORE_PULL="$(git -C "$DOTYARD_REPO" rev-parse HEAD 2>/dev/null)" || COMMIT_BEFORE_PULL=""
@@ -112,6 +116,8 @@ cmd_update() {
     log error "${DOTYARD_REPO:-the dotfiles repo} isn't a git repo; nothing to pull"
     exit 1
   fi
+  # Runs in the background, next to the pull.
+  start_new_version_check
   pull_dotfiles_repo || exit 1
 
   require_manifest
@@ -134,6 +140,7 @@ cmd_update() {
   render_theme_if_changed
   print_next_steps
   print_new_release
+  announce_new_version
   if [[ -n $failed_tools ]]; then
     exit 1
   fi

@@ -32,7 +32,9 @@ set_package_to_write() {
     return 0
   fi
   if [[ -z $package ]]; then
-    if tool_has_package_here "$tool"; then
+    # Without a manifest, the package would only be a guess: the tool's name. A
+    # later link would try to install that, and fail.
+    if [[ -f $SHIPPED_MANIFESTS_FOLDER/$tool.conf ]] && tool_has_package_here "$tool"; then
       return 0
     fi
     # Installed in a way dotyard doesn't know. A - means: only check the command.

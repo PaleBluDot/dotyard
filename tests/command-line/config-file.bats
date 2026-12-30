@@ -56,13 +56,28 @@ EOF
   assert_same_text "" "$(tools_in_config tools)"
 }
 
-@test "a tool installed or removed without dotyard goes on or off the list" {
+@test "status and list write nothing, also when config.yml is out of date" {
+  local files_before
+  files_before="$(find "$FAKE_HOME" -name config.yml -o -name installed)"
   dotyard status
+  dotyard status git
+  dotyard list tools
+  assert_same_text "$files_before" "$(find "$FAKE_HOME" -name config.yml -o -name installed)"
+  dotyard link git
+  "$FAKE_MACHINE/commands/apt" -o none install -y starship
+  files_before="$(describe_home_and_repo)"
+  run --separate-stderr dotyard status
+  assert_exit_code 0
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+}
+
+@test "a tool installed or removed without dotyard goes on or off the list" {
+  dotyard doctor git
   assert_same_text "git" "$(tools_in_config tools)"
   "$FAKE_MACHINE/commands/apt" -o none install -y starship
-  dotyard status
+  dotyard doctor git
   assert_same_text "git starship" "$(tools_in_config tools)"
   "$FAKE_MACHINE/commands/apt" -o none remove -y starship
-  dotyard status
+  dotyard doctor git
   assert_same_text "git" "$(tools_in_config tools)"
 }

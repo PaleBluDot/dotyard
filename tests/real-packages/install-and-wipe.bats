@@ -66,6 +66,29 @@ is_fd_installed() {
   assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
 }
 
+@test "add saves no package for a tool that isn't installed" {
+  mkdir "$FAKE_HOME/.config/no-such-tool"
+  run --separate-stderr dotyard add no-such-tool
+  # Not the package manager's own words, but a - for: nothing to install.
+  assert_exit_code 0
+  assert_contains "$(grep -A 1 -F '[[no-such-tool.package]]' "$DOTYARD_CONF_FILE")" " = -"
+  dotyard remove no-such-tool
+  assert_nothing_at "$DOTFILES_REPO/config/no-such-tool"
+  assert_not_contains "$(cat "$DOTYARD_CONF_FILE")" "no-such-tool"
+  assert_repo_unchanged
+}
+
+@test "add finds the package a command came from" {
+  mkdir "$FAKE_HOME/.config/bash"
+  run --separate-stderr dotyard add bash
+  assert_exit_code 0
+  assert_contains "$output$stderr" ": bash ("
+  # The default package has the tool's name, so there is nothing to save.
+  assert_not_contains "$(cat "$DOTYARD_CONF_FILE")" "[[bash.package]]"
+  dotyard remove bash
+  assert_repo_unchanged
+}
+
 @test "status shows the tool as installed and linked" {
   run --separate-stderr dotyard status fd
   assert_exit_code 0
@@ -85,7 +108,7 @@ is_fd_installed() {
 
 @test "a package removed without dotyard comes off config.yml" {
   remove_fd_without_dotyard
-  run --separate-stderr dotyard status
+  run --separate-stderr dotyard doctor git
   assert_exit_code 0
   assert_contains "$output" "took off (not installed any more): fd"
   assert_same_text "" "$(tools_in_config tools)"

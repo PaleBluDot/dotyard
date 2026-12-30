@@ -74,6 +74,12 @@ the `src/` file when dotyard runs from a clone.
    overview.
 4. In `src/core/command-line.sh`, add it to the flags it supports.
 
+## Use the files that ship with dotyard
+
+`print_shipped_files_folder` prints the folder that has `manifests/` and `hooks/`,
+for a clone, a release and a package. When they aren't there, it prints an error
+and returns 1, so only call it when a command needs them.
+
 ## The Windows installer
 
 `bootstrap.ps1` has to work in Windows PowerShell 5.1 and PowerShell 7. It is
@@ -88,6 +94,8 @@ yet, so try a change on a real Windows machine.
 - `--dry-run` changes nothing and never asks for sudo. Use `run_cmd` for
   commands that change something.
 - Keep it simple. Write the plain way, not the short or clever way.
+- Messages from `log` also go to the system's journal, which others may read. Never
+  put a secret or the output of `op` in one. See [Where dotyard logs](logging.md).
 - Give a theme function a name with "theme" in it. dotyard renders the theme again
   when the code of one of those functions changes.
 - `if some_function` and `some_function || ...` make Bash ignore failed commands

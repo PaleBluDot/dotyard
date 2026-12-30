@@ -4,7 +4,7 @@
 # is decided by set_tool_package in config/tool-manifest-fields.sh.
 
 # true once this run has refreshed apt's package lists.
-APT_UPDATED="${APT_UPDATED:-false}"
+APT_UPDATED=false
 
 # apt warns that its output may change when it isn't on a terminal. dotyard only
 # shows the output and doesn't read it, so this turns the warning off.

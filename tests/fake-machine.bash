@@ -64,7 +64,7 @@ create_dotfiles_repo() {
   git init --quiet --template= "$repo_folder"
   git -C "$repo_folder" add .
   commit_in_repo "$repo_folder" "feat: first test commit"
-  # dotyard shows the repo's newest tag. Without one it asks GitHub.
+  # dotyard update uses the repo's tags to say which release a pull brought.
   git -C "$repo_folder" tag v1.2.3
 }
 
@@ -77,7 +77,8 @@ commit_in_repo() {
 
 # Works out where everything of the fake machine is. Makes nothing.
 # Sets: FAKE_MACHINE, FAKE_HOME, DOTFILES_REPO, DOTYARD_PROGRAM, COMMAND_LOG,
-#       DOTYARD_CONFIG_FILE, DOTYARD_CONF_FILE, FAKE_PATH and EXTRA_ENVIRONMENT.
+#       JOURNAL, DOTYARD_CONFIG_FILE, DOTYARD_CONF_FILE, FAKE_PATH and
+#       EXTRA_ENVIRONMENT.
 set_fake_machine_paths() {
   # The real path: on macOS the temporary folder is behind a link.
   FAKE_MACHINE="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/fake-machine"
@@ -85,6 +86,8 @@ set_fake_machine_paths() {
   DOTFILES_REPO="$FAKE_MACHINE/dotfiles"
   DOTYARD_PROGRAM="$FAKE_MACHINE/program/dotyard"
   COMMAND_LOG="$FAKE_MACHINE/command-log"
+  # What the pretend logger was called with, one line per call.
+  JOURNAL="$FAKE_MACHINE/journal"
   DOTYARD_CONFIG_FILE="$FAKE_HOME/.config/dotyard/config.yml"
   DOTYARD_CONF_FILE="$FAKE_HOME/.config/dotyard/dotyard.conf"
 
@@ -102,13 +105,17 @@ create_fake_machine() {
   set_fake_machine_paths
   mkdir -p "$FAKE_HOME/.config/dotyard" "$FAKE_HOME/.local/state" "$FAKE_MACHINE/program" \
     "$FAKE_MACHINE/commands" "$FAKE_MACHINE/installed-packages" "$FAKE_MACHINE/installed-programs"
-  touch "$COMMAND_LOG" "$FAKE_MACHINE/old-variables-log"
+  touch "$COMMAND_LOG" "$FAKE_MACHINE/old-variables-log" "$JOURNAL"
 
   local command_name
   for command_name in apt apt-cache dpkg dpkg-query brew; do
     ln -s "$TESTS_FOLDER/fake-commands/package-manager" "$FAKE_MACHINE/commands/$command_name"
   done
   ln -s "$TESTS_FOLDER/fake-commands/sudo" "$FAKE_MACHINE/commands/sudo"
+  # Without a release from fake-release.bash, dotyard has no release yet.
+  ln -s "$TESTS_FOLDER/fake-commands/curl-for-dotyard-releases" "$FAKE_MACHINE/commands/curl"
+  # Every test gets this one, so that none can write to a real journal.
+  ln -s "$TESTS_FOLDER/fake-commands/logger" "$FAKE_MACHINE/commands/logger"
 
   cp "$TESTS_FOLDER/fixtures/dotyard.conf" "$DOTYARD_CONF_FILE"
   chmod u+w "$DOTYARD_CONF_FILE"
@@ -147,6 +154,14 @@ dotyard_with_answer() {
 skip_without_terminal_support() {
   if [[ $(uname -s) == Darwin ]]; then
     skip "typing answers isn't supported on macOS yet"
+  fi
+}
+
+# Skips a test that is about Linux only. macOS runs the same tests with brew,
+# and has no journal.
+skip_on_macos() {
+  if [[ $(uname -s) == Darwin ]]; then
+    skip "this is about Linux only"
   fi
 }
 

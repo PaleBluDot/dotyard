@@ -295,8 +295,9 @@ of `chromium-flags.conf`.
 
 `dotyard add` moves a config folder into your repo. It writes a
 `[[<tool>.package]]` or `[[<tool>.link]]` section only when the manifest and the
-defaults don't fit: another package is installed, no package manager here has the
-tool (it writes `-` then), or the manifest doesn't link the whole folder. `dotyard remove` takes those out again. A package section with
+defaults don't fit: another package is installed, the manifest doesn't link the
+whole folder, or dotyard can't find a package for the tool at all. In that last
+case it writes `-`, so that a later `link` doesn't try to install a guess. `dotyard remove` takes those out again. A package section with
 more than one line, or a link section with other links, is yours and stays.
 
 A mistake in the file, such as an unknown section, stops every command that uses

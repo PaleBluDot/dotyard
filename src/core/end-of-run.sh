@@ -1,8 +1,8 @@
 # What happens when dotyard stops, for any reason.
 #
 # One trap remembers the last command that failed. Another one runs at the end:
-# it says where the run failed when nobody else did, and saves which tools are
-# installed now.
+# it says where the run failed when nobody else did, cleans up after an install
+# of dotyard that was stopped, and saves which tools are installed now.
 
 # The last command that failed, and where. Empty when nothing failed.
 FAILED_COMMAND=""
@@ -34,7 +34,7 @@ print_failed_place() {
 #   $1: the exit code
 #   $2: the last command that ran
 log_run_end() {
-  local exit_code="$1" last_command="$2"
+  local exit_code="$1" last_command="$2" journal_priority=info
   # The run stopped at a command that failed: say which one. Not after an
   # "exit 1" in the code, because then the reason was already printed. The
   # remembered failure only counts when it is also the last command.
@@ -42,12 +42,19 @@ log_run_end() {
     $last_command != exit && $last_command != "exit "* ]]; then
     log error "command failed (exit $exit_code) at $(print_failed_place): $FAILED_COMMAND"
   fi
+  if [[ $DOWNLOAD_FOLDER_IN_USE == true ]]; then
+    remove_download_folder
+  fi
   # The next run compares config.yml with what is installed now. After wipe,
   # the tools it removed are still in config.yml, for link to set up again.
   case "$COMMAND_NAME" in
     link | unlink | update | wipe | interactive | add | remove) save_installed_tools ;;
   esac
   log debug "run finished, exit code $exit_code"
+  if [[ $exit_code -ne 0 ]]; then
+    journal_priority=err
+  fi
+  write_to_journal "$journal_priority" "run finished: $COMMAND_NAME, exit code $exit_code"
 }
 
 trap 'log_run_end $? "$BASH_COMMAND"' EXIT

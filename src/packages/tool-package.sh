@@ -30,9 +30,9 @@ report_tool_already_installed() {
   # The quiet screens don't show this message, so don't look up the version for
   # it: some tools have to be started for that, which can take a second.
   if [[ $QUIET == true && $VERBOSE != true ]]; then
-    log success "$tool: already installed: $location"
+    log unchanged "$tool: already installed: $location"
   else
-    log success "$tool: already installed: $location ($(print_installed_version "$tool"))"
+    log unchanged "$tool: already installed: $location ($(print_installed_version "$tool"))"
   fi
 }
 

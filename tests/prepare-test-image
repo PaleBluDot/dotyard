@@ -19,5 +19,11 @@ mkdir -p /etc/sudoers.d
 echo 'tester ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/tester
 chmod 440 /etc/sudoers.d/tester
 
+# dotyard only calls logger on a system with a journal, which has this folder.
+# There is no journal here: the tests have a pretend logger. The tests' user
+# owns it, so that a test can take it away.
+mkdir -p /run/systemd/journal
+chown -R tester /run/systemd
+
 # tests/require-container.bash looks for this file.
 touch /etc/dotyard-test-container

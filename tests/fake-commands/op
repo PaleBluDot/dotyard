@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#
+# A pretend 1Password CLI, for the tests of files with secrets. It is always
+# signed in. It only knows the calls dotyard makes. Tests that need it link it
+# into <fake machine>/commands/ themselves.
+#
+# When <fake machine>/op-fails exists, "op inject" fails with the text in it.
+
+set -euo pipefail
+
+# This file runs through a link in <fake machine>/commands/.
+FAKE_MACHINE="$(cd "$(dirname "$0")/.." && pwd)"
+readonly FAKE_MACHINE
+
+case "$*" in
+  "vault list") echo "pretend vault" ;;
+  "inject -f -i "*" -o "*)
+    if [[ -f $FAKE_MACHINE/op-fails ]]; then
+      cat "$FAKE_MACHINE/op-fails" >&2
+      exit 1
+    fi
+    # Every reference gets the same value.
+    sed 's|op://[A-Za-z0-9/_-]*|pretend-secret|g' "$4" >"$6"
+    ;;
+  *) exit 1 ;;
+esac

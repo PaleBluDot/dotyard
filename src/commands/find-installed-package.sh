@@ -64,14 +64,28 @@ find_apt_package() {
   local tool="$1" command_path="$2" real_command_path="$3" answer package=""
   if [[ -n $command_path ]]; then
     answer="$(dpkg -S "$real_command_path" 2>/dev/null || dpkg -S "$command_path" 2>/dev/null || true)"
-    # "neovim: /usr/bin/nvim": keep what comes before the first colon.
-    package="${answer%%:*}"
+    # "neovim: /usr/bin/nvim", or "bat, bat-extras: ..." for a file of several
+    # packages: keep the first name. A line that starts with "diversion by" is a
+    # note about a moved file, and has no package.
+    package="$(awk '!/^diversion by / { sub(/[:,].*/, ""); print; exit }' <<<"$answer")"
   fi
   if [[ -z $package ]]; then
     # ii means installed.
     package="$(dpkg -l "$tool" 2>/dev/null | awk '/^ii/ { print $2; exit }' || true)"
   fi
   echo "$package"
+}
+
+# Asks rpm for the name of an installed package. When there is none, rpm prints a
+# message such as "package bat is not installed" where the name should be. So its
+# answer only counts when it succeeds.
+#   $@: what to ask: a package, or -f and a path
+# Exit code: 1 when there is no such package.
+print_rpm_package_name() {
+  local answer
+  answer="$(rpm -q --qf '%{NAME}\n' "$@" 2>/dev/null)" || return 1
+  # One line for each match. The first one is enough.
+  echo "${answer%%$'\n'*}"
 }
 
 # Prints the dnf package of a tool.
@@ -81,14 +95,10 @@ find_apt_package() {
 find_dnf_package() {
   local tool="$1" command_path="$2" real_command_path="$3" package=""
   if [[ -n $command_path ]]; then
-    package="$(rpm -q --qf '%{NAME}' -f "$real_command_path" 2>/dev/null || rpm -q --qf '%{NAME}' -f "$command_path" 2>/dev/null || true)"
+    package="$(print_rpm_package_name -f "$real_command_path" || print_rpm_package_name -f "$command_path" || true)"
   fi
-  # rpm prints this message where the name should be.
-  if [[ -z $package || $package == *"is not owned"* ]]; then
-    package="$(rpm -q --qf '%{NAME}' "$tool" 2>/dev/null || true)"
-  fi
-  if [[ $package == *"is not owned"* ]]; then
-    package=""
+  if [[ -z $package ]]; then
+    package="$(print_rpm_package_name "$tool" || true)"
   fi
   echo "$package"
 }
@@ -105,7 +115,8 @@ find_brew_package() {
 #   $1: the tool
 find_winget_package() {
   if command -v winget >/dev/null 2>&1; then
-    # The first two lines are the titles of the table.
-    winget list -e --name "$1" 2>/dev/null | awk 'NR > 2 { print $2; exit }' || true
+    # A table with the name first and then the Id. Only the line of this tool
+    # counts: winget also prints titles, and messages when it finds nothing.
+    winget list -e --name "$1" 2>/dev/null | awk -v tool="$1" '$1 == tool { print $2; exit }' || true
   fi
 }

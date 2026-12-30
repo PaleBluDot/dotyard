@@ -23,6 +23,18 @@ set_up_tool() {
   move_tool_to_config_list "$tool" "$config_list"
 }
 
+# Checks that a tool may be removed: a required tool may not. With --force the
+# check always passes.
+#   $1: the tool
+#   $2: the command that removes it, for the message: unlink or remove
+# Exit code: 1 when it may not, after saying why.
+check_tool_is_not_required() {
+  if tool_is_required "$1" && [[ $FORCE != true ]]; then
+    log error "$1: required on this machine (config.yml); kept it. dotyard $2 --force $1 removes it"
+    return 1
+  fi
+}
+
 # Removes a tool's package, clones and links, and takes it off config.yml. Stops
 # at the first step that fails, and config.yml then stays as it was. What its
 # hook did is not undone.
@@ -31,10 +43,7 @@ set_up_tool() {
 # isn't given.
 take_down_tool() {
   local tool="$1"
-  if tool_is_required "$tool" && [[ $FORCE != true ]]; then
-    log error "$tool: required on this machine (config.yml); kept it. dotyard unlink --force $tool removes it"
-    return 1
-  fi
+  check_tool_is_not_required "$tool" unlink || return 1
   remove_tool_package "$tool" || return 1
   # The clones go before the links: an old link to a whole folder can be the
   # way to a clone.

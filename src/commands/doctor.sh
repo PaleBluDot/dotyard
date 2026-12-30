@@ -9,7 +9,7 @@ FAILED_CHECKS=0
 # Shows a check that passed.
 #   $1: the message
 report_passed_check() {
-  log success "$1"
+  log unchanged "$1"
 }
 
 # Shows a check that failed, and counts it.
@@ -27,7 +27,7 @@ finish_checks() {
     log error "$1: $FAILED_CHECKS check(s) failed"
     exit 1
   fi
-  log success "$1: all checks passed"
+  log unchanged "$1: all checks passed"
 }
 
 # Checks only what one tool needs.

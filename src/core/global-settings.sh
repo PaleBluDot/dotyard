@@ -19,8 +19,15 @@ DOTYARD_VERSION="0.0.0-dev"
 readonly SUGGESTED_REPO_DIR="$HOME/Projects/github.com/PaleBluDot/dotfiles"
 readonly DEFAULT_REPO_URL="https://github.com/PaleBluDot/dotfiles.git"
 
-# dotyard's own repo, which the piped install clones.
-readonly SELF_REPO_URL="https://github.com/PaleBluDot/dotyard.git"
+# dotyard's own repo on GitHub, its releases, and the folder that the curl
+# install puts a release in.
+readonly DOTYARD_GITHUB_REPO="PaleBluDot/dotyard"
+readonly RELEASES_URL="https://github.com/$DOTYARD_GITHUB_REPO/releases"
+readonly INSTALL_FOLDER="${XDG_DATA_HOME:-$HOME/.local/share}/dotyard"
+
+# true while this run has a folder with a download of a new dotyard. When the run
+# stops, log_run_end then cleans up. Set by create_download_folder.
+DOWNLOAD_FOLDER_IN_USE=false
 
 # PATH as the user has it. main adds ~/.local/bin to PATH for this run, so the
 # check that ~/.local/bin is on PATH has to look at this one.
@@ -36,6 +43,8 @@ FORCE=false           # --force: no questions, no backups
 VERBOSE=false         # -v, --verbose: show every step
 NO_COLOR_FLAG=false   # --no-color: the banner without colour
 REQUIRED_FLAG=false   # --required: link adds the tools to required: in config.yml
+CHECK_ONLY=false      # --check: self-update only says whether there is a newer dotyard
+WANTED_VERSION=""     # --version X.Y.Z after self-update: the version to install
 
 # true on the interactive screens: info and success messages and the output of
 # commands then go to the log only.
@@ -46,6 +55,9 @@ LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotyard"
 
 # Empty until create_log_file has made it, or when that failed.
 LOG_FILE=""
+
+# true when this system has a journal to write to. Set by find_journal.
+JOURNAL_IS_AVAILABLE=false
 
 # The command that is running, such as link. Every log line has it.
 COMMAND_NAME="main"

@@ -71,6 +71,8 @@ add_one_tool() {
     return 0
   fi
 
+  check_backup_can_be_made "$tool" "$config_path" || return 0
+
   if [[ -e $repo_path || -L $repo_path ]]; then
     if [[ $FORCE != true ]]; then
       log error "$tool: config/$tool already exists in the repo; use --force to overwrite"
@@ -95,6 +97,22 @@ add_one_tool() {
   fi
   move_config_aside "$tool" "$config_path"
   link_added_tool "$tool"
+}
+
+# Checks that no older backup is in the way of the one that add will make. That
+# older one can be the only copy of something. --force makes no backup.
+#   $1: the tool
+#   $2: the config
+# Exit code: 1 when there is an older backup, after saying so.
+check_backup_can_be_made() {
+  local tool="$1" config_path="$2" backup_path="$2$BACKUP_SUFFIX"
+  if [[ $FORCE == true ]]; then
+    return 0
+  fi
+  if [[ -e $backup_path || -L $backup_path ]]; then
+    log error "$tool: an old backup $(shorten_home_path "$backup_path") is in the way of a backup of $(shorten_home_path "$config_path"); check it, delete it, then run add again"
+    return 1
+  fi
 }
 
 # Copies a config into the dotfiles repo.
@@ -134,8 +152,9 @@ write_sections_for_new_tool() {
   fi
 }
 
-# Moves the config away, to make room for the link. It becomes a backup, and an
-# older backup is replaced. With --force there is no backup.
+# Moves the config away, to make room for the link. It becomes a backup.
+# check_backup_can_be_made has made sure that there is no older one. With
+# --force there is no backup.
 #   $1: the tool
 #   $2: the config
 move_config_aside() {
@@ -143,9 +162,6 @@ move_config_aside() {
   if [[ $FORCE == true ]]; then
     run_cmd rm -rf "$config_path"
     return 0
-  fi
-  if [[ -e $backup_path || -L $backup_path ]]; then
-    run_cmd rm -rf "$backup_path"
   fi
   run_cmd mv "$config_path" "$backup_path"
   log warn "$tool: backed up $(shorten_home_path "$config_path") to $(shorten_home_path "$backup_path")"

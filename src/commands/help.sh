@@ -16,6 +16,7 @@ cmd_help() {
     interactive) show_help_for_interactive ;;
     wipe) show_help_for_wipe ;;
     update) show_help_for_update ;;
+    self-update) show_help_for_self_update ;;
     status) show_help_for_status ;;
     doctor) show_help_for_doctor ;;
     backup) show_help_for_backup ;;
@@ -43,6 +44,7 @@ Commands:
   link [tool...]        install tools and link their configs (no tool = config.yml)
   unlink [tool...]      remove tools and their links (no tool = pick from a list)
   update                pull the repo, run the hooks, show what changed
+  self-update           update dotyard itself (--check: only look)
   wipe                  undo everything dotyard set up here (for re-testing)
   status [tool]         what's installed and linked
   doctor [tool]         check (and fix) what dotyard needs
@@ -55,12 +57,12 @@ Flags (work anywhere on the line):
   -d, --dry-run         show what would happen, change nothing
   -v, --verbose         show every step
   --force               no questions, no backups (link, update, interactive);
-                        unlink: also required tools
+                        unlink, remove: also required tools
   --required            link: add the tools to required: in config.yml
   --no-color            the banner without colour (interactive, update)
-  --version             print "dotyard <version>" and stop: the latest git
-                        tag (e.g. v2.1.7); before the clone, the newest tag
-                        on GitHub; offline, "unknown"
+  --version             print "dotyard <version>" and stop; in a clone of
+                        dotyard's repo, the version git describes
+  --check               self-update: only say whether there is a newer version
   Short flags combine: -dv
 
 The interactive setup and update start with a "dotyard" banner on a
@@ -73,6 +75,8 @@ Files:
   hooks:   ${HOOKS_DIR:-<not found>}
   config:  ${DOTYARD_CONFIG:-<not found>}  (this machine)
   log:     ${LOG_FILE:-<not available>}
+  journal: journalctl -t dotyard   (Linux with systemd: each run's start,
+           end, changes, warnings and errors)
 
 More: dotyard help <command>
 EOF

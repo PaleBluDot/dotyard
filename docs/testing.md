@@ -32,7 +32,8 @@ exists in their own images, or for a GitHub-hosted runner.
 | `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo. `hooks.bats` runs the hooks on their own, `check-manifests.bats` runs that script, and `read-conf-file.bats` tests the reader of `.conf` files |
 | `tests/real-packages/` | One machine from new to wiped, with the real ones |
 | `tests/fake-machine.bash` | Makes the fake home, runs dotyard on it, and has the `assert_` checks |
-| `tests/fake-commands/` | The pretend package manager, sudo and curl |
+| `tests/fake-release.bash` | Makes pretend releases of dotyard, to install and update from |
+| `tests/fake-commands/` | The pretend package manager, sudo, curl, gh, logger and 1Password's op |
 | `tests/fixtures/dotfiles/` | A dotfiles repo with three tools: git, starship and fd |
 | `tests/fixtures/dotyard.conf` | The user's own links for those tools. `use-manifests.bats` tests without it |
 | `tests/Dockerfile` | The images |

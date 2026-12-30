@@ -53,6 +53,21 @@ folder = ~/.config/mise"
   assert_same_text "$(cat "$TESTS_FOLDER/fixtures/dotyard.conf")" "$(cat "$DOTYARD_CONF_FILE")"
 }
 
+@test "add doesn't leave a guess for a package that link would install" {
+  mkdir "$FAKE_HOME/.config/my-own-tool"
+  echo "my own" >"$FAKE_HOME/.config/my-own-tool/settings"
+  run --separate-stderr dotyard add my-own-tool
+  assert_exit_code 0
+  assert_contains "$(cat "$DOTYARD_CONF_FILE")" "[[my-own-tool.package]]"
+  dotyard link my-own-tool || true
+  assert_not_contains "$(cat "$COMMAND_LOG")" "install -y my-own-tool"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "install my-own-tool"
+  run --separate-stderr dotyard remove my-own-tool
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.config/my-own-tool/settings" "my own"
+  assert_same_text "$(cat "$TESTS_FOLDER/fixtures/dotyard.conf")" "$(cat "$DOTYARD_CONF_FILE")"
+}
+
 @test "add refuses a tool that wouldn't be linked here, and changes nothing" {
   printf '\n[[bat.link]]\nconfig = ~/.batrc\n' >>"$DOTYARD_CONF_FILE"
   create_bat_config
@@ -88,13 +103,88 @@ folder = ~/.config/mise"
   assert_repo_unchanged
 }
 
-@test "add never overwrites an older .bak" {
-  skip "bug: add deletes an existing ~/.config/<tool>.bak before it makes its own"
-  create_bat_config
+# Makes ~/.config/bat.bak, a backup from an earlier time.
+create_older_bat_backup() {
   mkdir "$FAKE_HOME/.config/bat.bak"
   echo "older" >"$FAKE_HOME/.config/bat.bak/config"
+}
+
+@test "add stops at an older .bak and changes nothing" {
+  create_bat_config
+  create_older_bat_backup
+  # The first run writes config.yml. This is about the run after it.
+  dotyard link git
+  local files_before
+  files_before="$(describe_home_and_repo)"
   run --separate-stderr dotyard add bat
+  assert_exit_code 1
+  assert_contains "$stderr" "old backup"
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+  # A dry run says the same.
+  run --separate-stderr dotyard add --dry-run bat
+  assert_exit_code 1
+  assert_contains "$stderr" "old backup"
+}
+
+@test "add --force makes no backup and keeps an older .bak" {
+  create_bat_config
+  create_older_bat_backup
+  run --separate-stderr dotyard add --force bat
+  assert_exit_code 0
+  assert_linked_to_repo "$FAKE_HOME/.config/bat" bat
   assert_file_text "$FAKE_HOME/.config/bat.bak/config" "older"
+}
+
+# Makes bat look like an installed command.
+create_bat_command() {
+  printf '#!/bin/sh\necho "bat 1.0"\n' >"$FAKE_MACHINE/installed-programs/bat"
+  chmod 755 "$FAKE_MACHINE/installed-programs/bat"
+}
+
+# Puts a pretend program in front of the real one.
+# Argument 1: its name. Argument 2: its code.
+replace_command() {
+  rm -f "$FAKE_MACHINE/commands/$1"
+  printf '#!/bin/sh\n%s\n' "$2" >"$FAKE_MACHINE/commands/$1"
+  chmod 755 "$FAKE_MACHINE/commands/$1"
+}
+
+@test "add doesn't take dpkg's note about a diversion for a package" {
+  skip_on_macos
+  create_bat_config
+  create_bat_command
+  # What the real dpkg prints for a file that another package has moved.
+  replace_command dpkg 'if [ "$1" = -S ]; then
+  echo "diversion by other-package from: /usr/bin/bat"
+  echo "diversion by other-package to: /usr/bin/bat.original"
+  echo "bat, bat-extras: /usr/bin/bat"
+fi'
+  run --separate-stderr dotyard add bat
+  assert_exit_code 0
+  assert_contains "$output$stderr" "detected package on debian: bat (apt)"
+  # bat's manifest has that package already.
+  assert_not_contains "$(cat "$DOTYARD_CONF_FILE")" "[[bat.package]]"
+}
+
+@test "add doesn't take winget's message for a package" {
+  create_bat_config
+  replace_command uname 'if [ "$1" = -s ]; then echo MINGW64_NT-10.0; else PATH=/usr/bin:/bin uname "$@"; fi'
+  replace_command winget 'printf "%s\n" "" "" "No installed package found matching input criteria."
+exit 1'
+  run --separate-stderr dotyard add bat
+  assert_exit_code 0
+  assert_not_contains "$output$stderr" "detected package"
+  assert_not_contains "$(cat "$DOTYARD_CONF_FILE")" "[[bat.package]]"
+}
+
+@test "add saves the Id that winget lists" {
+  create_bat_config
+  replace_command uname 'if [ "$1" = -s ]; then echo MINGW64_NT-10.0; else PATH=/usr/bin:/bin uname "$@"; fi'
+  replace_command winget 'printf "%s\n" "Name Id          Version" "------------------------" "bat  someone.bat 1.0"'
+  dotyard add bat
+  # Another package than the one in bat's manifest, so it has to be saved.
+  assert_contains "$(cat "$DOTYARD_CONF_FILE")" "[[bat.package]]
+winget = someone.bat"
 }
 
 @test "remove puts everything back as it was before add" {
@@ -123,8 +213,7 @@ folder = ~/.config/mise"
   assert_nothing_at "$FAKE_HOME/.config/bat"
 }
 
-@test "remove refuses a required tool" {
-  skip "bug: only unlink checks required:, remove takes a required tool away without --force"
+@test "remove refuses a required tool, except with --force" {
   create_bat_config
   dotyard add bat
   dotyard link git
@@ -132,5 +221,9 @@ folder = ~/.config/mise"
   cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard remove bat
   assert_exit_code 1
+  assert_contains "$stderr" "required"
   assert_linked_to_repo "$FAKE_HOME/.config/bat" bat
+  run --separate-stderr dotyard remove --force bat
+  assert_exit_code 0
+  assert_same_text "" "$(tools_in_config required)"
 }

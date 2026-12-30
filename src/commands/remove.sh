@@ -81,6 +81,7 @@ check_tool_can_be_removed() {
   if [[ $FORCE == true ]]; then
     return 0
   fi
+  check_tool_is_not_required "$tool" remove || return 1
   shown_config="$(shorten_home_path "$config_path")"
   backup_path="$config_path$BACKUP_SUFFIX"
   if [[ ! -e $DOTYARD_REPO/config/$tool ]]; then
