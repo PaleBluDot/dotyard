@@ -9,7 +9,7 @@ setup() {
   create_fake_machine
   HOOKS="$FAKE_HOME/.config/dotyard/hooks"
   mkdir -p "$HOOKS"
-  chmod 755 "$FAKE_HOME/.config/dotyard" "$HOOKS"
+  chmod 755 "$FAKE_HOME/.config" "$FAKE_HOME/.config/dotyard" "$HOOKS"
 }
 
 # Writes a hook that only its owner can change, and that may run.
@@ -48,13 +48,65 @@ assert_git_hook_is_refused() {
 @test "a hook in a folder that others can write to doesn't run" {
   create_hook git.sh 'echo "hook ran"'
   chmod 777 "$HOOKS"
-  assert_git_hook_is_refused "others can write to ~/.config/dotyard/hooks,"
+  assert_git_hook_is_refused "chmod go-w ~/.config/dotyard/hooks"
 }
 
 @test "a hook doesn't run when others can write to the settings folder" {
   create_hook git.sh 'echo "hook ran"'
   chmod 777 "$FAKE_HOME/.config/dotyard"
-  assert_git_hook_is_refused "others can write to ~/.config/dotyard,"
+  assert_git_hook_is_refused "chmod go-w ~/.config/dotyard"
+}
+
+@test "the message names every path that others can write to" {
+  create_hook git.sh 'echo "hook ran"'
+  chmod 775 "$HOOKS/git.sh" "$HOOKS" "$FAKE_HOME/.config/dotyard" "$FAKE_HOME/.config"
+  assert_git_hook_is_refused "chmod go-w ~/.config/dotyard/hooks/git.sh ~/.config/dotyard/hooks ~/.config/dotyard ~/.config"
+}
+
+@test "dotyard makes a settings folder that the group can't write to" {
+  rm -r "$FAKE_HOME/.config/dotyard"
+  (umask 002 && dotyard link fd)
+  assert_contains "$(ls -ld "$FAKE_HOME/.config/dotyard")" "drwxr-xr-x"
+}
+
+@test "a hook doesn't run when its permissions can't be read" {
+  # On macOS dotyard uses /bin/ls, which a test can't replace.
+  skip_on_macos
+  create_hook git.sh 'echo "hook ran"'
+  printf '#!/bin/sh\nexit 1\n' >"$FAKE_MACHINE/commands/ls"
+  chmod 755 "$FAKE_MACHINE/commands/ls"
+  assert_git_hook_is_refused "can't find out who can write to ~/.config/dotyard/hooks/git.sh"
+}
+
+# Makes a folder outside the settings folder, with a hook of git in it.
+create_hook_elsewhere() {
+  mkdir "$FAKE_HOME/my-hooks"
+  chmod 755 "$FAKE_HOME/my-hooks"
+  # $0 is the path that dotyard ran.
+  echo 'echo "hook ran from $0"' >"$FAKE_HOME/my-hooks/git.sh"
+  chmod 644 "$FAKE_HOME/my-hooks/git.sh"
+}
+
+@test "a hook that is a link runs by its real path" {
+  create_hook_elsewhere
+  ln -s ../../../my-hooks/git.sh "$HOOKS/git.sh"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_contains "$output" "hook ran from $FAKE_HOME/my-hooks/git.sh"
+}
+
+@test "a link to a hook in a folder that others can write to doesn't run" {
+  create_hook_elsewhere
+  chmod 777 "$FAKE_HOME/my-hooks"
+  ln -s "$FAKE_HOME/my-hooks/git.sh" "$HOOKS/git.sh"
+  assert_git_hook_is_refused "chmod go-w ~/my-hooks"
+}
+
+@test "a hook that is a link to another link doesn't run" {
+  create_hook_elsewhere
+  ln -s "$FAKE_HOME/my-hooks/git.sh" "$FAKE_HOME/second-link"
+  ln -s "$FAKE_HOME/second-link" "$HOOKS/git.sh"
+  assert_git_hook_is_refused "it is a link to another link"
 }
 
 @test "a hook that belongs to someone else doesn't run" {
@@ -106,6 +158,29 @@ assert_git_hook_is_refused() {
   run --separate-stderr dotyard link some-app
   assert_exit_code 2
   assert_contains "$stderr" "docs/hooks.md"
+}
+
+@test "a hook whose name can't be a tool is skipped" {
+  create_hook 'my app.sh' 'echo "hook ran"'
+  run --separate-stderr dotyard list tools
+  assert_exit_code 0
+  assert_not_contains "$output" "my app"
+  assert_contains "$stderr" "my app can't be the name of a tool"
+}
+
+@test "doctor reports a wrong platform name in a hook" {
+  create_hook some-app.sh '# platforms: debain' 'echo "hook ran"'
+  run --separate-stderr dotyard doctor
+  assert_contains "$stderr" "its platforms line has an unknown name: debain"
+}
+
+@test "add reads the hooks again without counting them double" {
+  create_hook git.sh 'echo "hook ran"'
+  mkdir "$FAKE_HOME/.config/bat"
+  echo "--style=plain" >"$FAKE_HOME/.config/bat/config"
+  run --separate-stderr dotyard add bat
+  assert_exit_code 0
+  assert_not_contains "$stderr" "more than one hook"
 }
 
 # ─── The file ───────────────────────────────────────────────────────────

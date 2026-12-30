@@ -60,23 +60,24 @@ run_tool_hook() {
     log error "$tool: didn't run $shown_path: $HOOK_PROBLEM"
     return 1
   fi
-  if [[ $DRY_RUN == true ]] && ! hook_knows_dry_run "$hook_path"; then
+  if [[ $DRY_RUN == true ]] && ! hook_knows_dry_run "$REAL_HOOK_PATH"; then
     SOMETHING_CHANGED=true
     log info "dry run, would run: $shown_path (it has no \"# dry-run: yes\" line, so what it would do isn't known)"
     return 0
   fi
-  start_hook "$tool" "$hook_path"
+  start_hook "$tool" "$hook_path" "$REAL_HOOK_PATH"
 }
 
 # Starts a hook and handles what it prints.
 #   $1: the tool
-#   $2: the path of the hook
+#   $2: the path of the hook, for its name and for messages
+#   $3: its real path, which was checked and is what runs
 # Exit code: 1 when the hook failed.
 start_hook() {
-  local tool="$1" hook_path="$2" shown_path line exit_code_file exit_code
-  local -a hook_command=("$hook_path")
+  local tool="$1" hook_path="$2" real_hook_path="$3" shown_path line exit_code_file exit_code
+  local -a hook_command=("$real_hook_path")
   if [[ $hook_path == *.sh ]]; then
-    hook_command=(bash "$hook_path")
+    hook_command=(bash "$real_hook_path")
   fi
   if [[ $DRY_RUN == true ]]; then
     hook_command+=(--dry-run)

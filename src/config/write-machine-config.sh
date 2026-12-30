@@ -73,7 +73,10 @@ create_config_file() {
   fi
   # Under another name first: a half-written dotyard.conf would count as the real
   # one, and what is imported would be lost.
-  if ! mkdir -p "$CONFIG_DIR" || ! print_new_config "$@" >"$new_config_file"; then
+  # The umask makes a new folder one that only the user can write to. Otherwise
+  # check-hook-file.sh refuses the hooks in it. In a subshell, so that it counts
+  # only for this mkdir.
+  if ! (umask go-w && mkdir -p "$CONFIG_DIR") || ! print_new_config "$@" >"$new_config_file"; then
     rm -f "$new_config_file"
     log error "couldn't write $shown_config_file"
     return 1

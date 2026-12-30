@@ -8,8 +8,14 @@ Never copy one that you haven't read.**
 
 ## Add a hook
 
-Put it in `~/.config/dotyard/hooks/` and name it after the tool, such as
-`yt-dlp.sh`. This one is complete:
+Make the folder for your hooks:
+
+```bash
+mkdir -p ~/.config/dotyard/hooks
+```
+
+Put the hook in it and name it after the tool, such as `yt-dlp.sh`. This one is
+complete:
 
 ```bash
 #!/usr/bin/env bash
@@ -43,7 +49,7 @@ echo "yt-dlp: installed in ~/.local/bin"
 Then make sure only you can change it, and run it:
 
 ```bash
-chmod go-w ~/.config/dotyard ~/.config/dotyard/hooks ~/.config/dotyard/hooks/yt-dlp.sh
+chmod go-w ~/.config ~/.config/dotyard ~/.config/dotyard/hooks ~/.config/dotyard/hooks/yt-dlp.sh
 dotyard link yt-dlp
 ```
 
@@ -60,9 +66,17 @@ package and links. So check first, and do nothing when there is nothing to do.
 
 - **You picked the tool.** You named it, chose it on the setup screen, or it is in
   `dotyard.conf`. dotyard never adds a tool with a hook to that file by itself.
+  A tool that was already in there when you wrote its hook counts as picked, also
+  when dotyard added it.
 - **It is yours.** The file belongs to you, and nobody else can write to it, to its
-  folder or to `~/.config/dotyard`. A group that can write counts too, also the
-  one with your own name.
+  folder, to `~/.config/dotyard` or to `~/.config`. A group that can write counts
+  too, also the one with your own name. On macOS an access list counts as well;
+  `chmod -N` removes it.
+- **It is a file, or a link to one.** A link to another link doesn't run. A hook
+  that you keep in your dotfiles repo can need `chmod go-w` again after a pull.
+
+On Windows you can't rely on the check of who can write: the permissions that
+dotyard sees there aren't the real ones.
 
 When a hook may not run, the tool fails and the message says why.
 `dotyard doctor <tool>` checks a hook without running it.

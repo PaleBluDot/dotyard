@@ -30,12 +30,26 @@ load_hook_names() {
   # In an old setup the whole settings folder can be a link to config/dotfiles
   # in the repo. The hooks in there belong to the old dotfiles script.
   if config_folder_links_into_repo; then
+    warn_about_hooks_in_repo
     return 0
   fi
   for hook_path in "$HOOKS_DIR"/*; do
     # Without any file, the loop gets the pattern itself.
     if [[ -f $hook_path ]]; then
       keep_hook "$hook_path"
+    fi
+  done
+}
+
+# Warns that the hooks don't run when the settings folder links into the repo.
+# Says nothing when there are none.
+warn_about_hooks_in_repo() {
+  local hook_path shown_folder
+  shown_folder="$(shorten_home_path "$CONFIG_DIR")"
+  for hook_path in "$HOOKS_DIR"/*; do
+    if [[ -f $hook_path ]]; then
+      log warn "the hooks in $shown_folder/hooks don't run: $shown_folder links into the dotfiles repo, and the hooks there are the old dotfiles script's. Make $shown_folder a real folder and put your hooks in it"
+      return 0
     fi
   done
 }
@@ -47,6 +61,11 @@ keep_hook() {
   set_hook_tool "$hook_path"
   if [[ -z $HOOK_TOOL ]]; then
     log debug "$(shorten_home_path "$hook_path") isn't a hook; skipped"
+    return 0
+  fi
+  # The name becomes a part of paths and of yq expressions, as in add.
+  if ! tool_name_is_valid "$HOOK_TOOL"; then
+    log warn "skipped the hook $(shorten_home_path "$hook_path"): $HOOK_TOOL can't be the name of a tool (use letters, numbers, ., _ or -)"
     return 0
   fi
   set_tool_variable_prefix "$HOOK_TOOL"
