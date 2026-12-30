@@ -149,7 +149,7 @@ put_back_what_was_moved() {
     # Never replace something that is there by now. Not with run_cmd, which prints
     # something first: the file goes back before any message. A dry run never gets
     # here, because it moves nothing.
-    if [[ -e $moved_from || -L $moved_from ]] || ! mv "$moved_to" "$moved_from" </dev/null; then
+    if [[ -e $moved_from || -L $moved_from ]] || ! mv "$moved_to" "$moved_from"; then
       log error "couldn't put $(shorten_home_path "$moved_from") back; what was there is now at $(shorten_home_path "$moved_to")"
       is_back=false
     else
