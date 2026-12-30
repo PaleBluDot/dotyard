@@ -22,10 +22,24 @@ pacman_repos_have_package() {
   pacman -Si "$1" >/dev/null 2>&1 || pacman -Sg "$1" >/dev/null 2>&1
 }
 
+# Checks that yay is there and may run.
+#   $1: the package, for messages
+# Exit code: 1 when yay can't run.
+check_yay_can_run() {
+  if ! command -v yay >/dev/null 2>&1; then
+    log error "can't install $1: it's an AUR package and yay isn't installed"
+    return 1
+  fi
+  if [[ $EUID -eq 0 ]]; then
+    log error "can't install $1: yay doesn't run as root"
+    return 1
+  fi
+}
+
 # Sets PACKAGE_COMMAND to install a package on Arch: with pacman, or with yay
 # when the package is only in the AUR.
 #   $1: the package. aur/<name> always comes from the AUR.
-# Exit code: 1 when it needs yay and yay isn't there.
+# Exit code: 1 when it needs yay and yay can't run.
 set_arch_install_command() {
   local package="$1"
   if [[ $package != aur/* ]] && ! pacman_repos_have_package "$package"; then
@@ -40,6 +54,7 @@ set_arch_install_command() {
     # In neither: let pacman say that it doesn't exist.
   fi
   if [[ $package == aur/* ]]; then
+    check_yay_can_run "$package" || return 1
     PACKAGE_COMMAND=(yay -S --needed --noconfirm --answerdiff None --answerclean None "${package#aur/}")
   else
     PACKAGE_COMMAND=(pacman -S --needed --noconfirm "$package")
@@ -95,14 +110,6 @@ prepare_package_command() {
 
   # yay has to run as the user. It asks for sudo itself.
   if [[ $program == yay ]]; then
-    if ! command -v yay >/dev/null 2>&1; then
-      log error "can't $action $package: it's an AUR package and yay isn't installed"
-      return 1
-    fi
-    if [[ $EUID -eq 0 ]]; then
-      log error "can't $action $package: yay doesn't run as root"
-      return 1
-    fi
     return 0
   fi
 
