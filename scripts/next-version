@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+#
+# Works out which version the current commit should be released as.
+# Only reads the local git history: it changes nothing and uses no network.
+#
+# Usage: scripts/next-version
+#
+# Prints two lines, in the form GitHub Actions reads as step outputs:
+#   release=true or false   whether this commit should be released
+#   version=X.Y.Z           its version, or the last one when release=false
+#
+# Exits 1 when the version can't be worked out.
+# Not part of the released tool. Written for Bash 3.2 and up.
+
+set -euo pipefail
+
+# shellcheck source=scripts/lib/conventional-commits.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/conventional-commits.sh"
+
+readonly FIRST_VERSION="0.1.0"
+
+# Print the answer.
+# Arguments: 1 true or false: should this commit be released
+#            2 the version
+print_answer() {
+  echo "release=$1"
+  echo "version=$2"
+}
+
+# Raise a version by the biggest change in a list.
+# Arguments: 1 the version to raise
+#            2 the changes, as list_changes prints them
+# Prints:    the new version, or the same one when no change needs a release
+raise_version() {
+  local major minor patch
+  IFS=. read -r major minor patch <<<"$1"
+
+  if grep -q '^breaking' <<<"$2"; then
+    # Before 1.0.0 anything may still change, so a breaking change only
+    # raises the middle number.
+    if [[ $major == 0 ]]; then
+      echo "0.$((minor + 1)).0"
+    else
+      echo "$((major + 1)).0.0"
+    fi
+  elif grep -q '^feat' <<<"$2"; then
+    echo "$major.$((minor + 1)).0"
+  elif grep -qE '^(fix|perf)' <<<"$2"; then
+    echo "$major.$minor.$((patch + 1))"
+  else
+    echo "$1"
+  fi
+}
+
+# Work out the version of the current commit and print it.
+# Arguments: none
+main() {
+  local version_on_this_commit version_including_this_commit
+  local last_version next_version
+  require_full_history
+
+  # Already released: give the same answer again, so a second run of the
+  # release never makes a second version.
+  version_on_this_commit="$(highest_released_version --points-at HEAD)"
+  if [[ -n $version_on_this_commit ]]; then
+    print_answer true "$version_on_this_commit"
+    return 0
+  fi
+
+  # A newer commit was released, and that release has this commit in it.
+  # This happens when an old workflow run is started again.
+  version_including_this_commit="$(highest_released_version --contains HEAD)"
+  if [[ -n $version_including_this_commit ]]; then
+    print_answer false "$version_including_this_commit"
+    return 0
+  fi
+
+  last_version="$(version_released_before HEAD)"
+  if [[ -z $last_version ]]; then
+    print_answer true "$FIRST_VERSION"
+    return 0
+  fi
+
+  next_version="$(raise_version "$last_version" "$(list_changes "v$last_version..HEAD")")"
+  if [[ $next_version == "$last_version" ]]; then
+    print_answer false "$last_version"
+    return 0
+  fi
+
+  # The tag can exist on a commit that isn't in this history. Releasing
+  # would then attach the new files to that other commit.
+  if git rev-parse --verify --quiet "refs/tags/v$next_version" >/dev/null; then
+    exit_with_error "the tag v$next_version already exists on another branch"
+  fi
+  print_answer true "$next_version"
+}
+
+main

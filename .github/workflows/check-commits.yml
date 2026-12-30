@@ -1,0 +1,37 @@
+# Fails a pull request when its title or one of its commits isn't a
+# Conventional Commit. The version number and release notes come from them.
+
+name: Check commits
+
+on:
+  pull_request:
+    # "edited" runs the check again when only the title changes.
+    types: [opened, edited, reopened, synchronize]
+
+# No permissions by default: the job asks for what it needs.
+permissions: {}
+
+jobs:
+  check-commit-messages:
+    name: Check commit messages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # to check out the repo
+    steps:
+      - name: Check out the pull request with its full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The branch itself, not GitHub's trial merge of it.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the title and every commit
+        # The title is somebody's free text. Passed as a variable, it can't
+        # be run as part of the script.
+        env:
+          PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check-commits --title "$PULL_REQUEST_TITLE" --range "$BASE_COMMIT..$HEAD_COMMIT"

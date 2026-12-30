@@ -1,0 +1,129 @@
+# Releases dotyard on every push to main that has something to release.
+#
+# Pull requests run only the first job, as a dry run: it builds the same
+# files and keeps them for a week on the workflow run's page. Publishing
+# happens only from main. How it all works is in docs/releasing.md.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build the files but publish nothing
+        type: boolean
+        default: true
+
+# No permissions by default: each job asks for what it needs.
+permissions: {}
+
+# One release at a time. A dry run started by hand waits in its own line, so
+# it can never take the place of a real release that is waiting.
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.dry_run && 'dry-run' || 'publish' }}
+
+jobs:
+  build-release-files:
+    name: Build release files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # to check out the repo
+    outputs:
+      release: ${{ steps.next-version.outputs.release }}
+      version: ${{ steps.next-version.outputs.version }}
+    steps:
+      - name: Check out the repo with its full history and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Work out the next version
+        id: next-version
+        # bash is named here to get pipefail: without it, a failure in front
+        # of the pipe would go unnoticed.
+        shell: bash
+        run: scripts/next-version | tee -a "$GITHUB_OUTPUT"
+
+      # Until scripts/build is in the repo, the steps below are skipped and
+      # the job still passes.
+      - name: Say that the build is skipped
+        if: hashFiles('scripts/build') == ''
+        run: echo "::notice::scripts/build isn't in the repo yet, so nothing was built."
+
+      - name: Build and package dotyard
+        if: hashFiles('scripts/build') != ''
+        env:
+          VERSION: ${{ steps.next-version.outputs.version }}
+        run: |
+          scripts/package --version "$VERSION"
+          scripts/release-notes >dist/release-notes.md
+          scripts/release-notes "$VERSION" >dist/CHANGELOG.md
+          cat dist/release-notes.md >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the files for the publish job
+        if: hashFiles('scripts/build') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that may write to the repo. It runs no code from the repo,
+  # only GitHub's own command-line tool on the files built above.
+  publish-release:
+    name: Publish release
+    needs: build-release-files
+    # Only from main, only when there is something to release, and never for
+    # a dry run. On a push there are no inputs, so dry_run counts as false.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      !inputs.dry_run &&
+      needs.build-release-files.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # to create the tag and the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build-release-files.outputs.version }}
+      TAG: v${{ needs.build-release-files.outputs.version }}
+    steps:
+      - name: Get the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+
+      - name: Check the files against their checksums
+        run: sha256sum --check --strict SHA256SUMS
+
+      - name: Create the tag and the release
+        run: |
+          # "false" for a published release with this tag, "true" for a
+          # draft, and nothing when there is no release yet.
+          is_draft="$(gh api --paginate "repos/$GH_REPO/releases" \
+            --jq '.[] | select(.tag_name == env.TAG) | .draft')"
+
+          if [[ $is_draft == false ]]; then
+            echo "::notice::$TAG is already released, so there is nothing to do."
+            exit 0
+          fi
+          if [[ $is_draft == true ]]; then
+            echo "Deleting the draft that a failed run left behind."
+            gh release delete "$TAG" --yes
+          fi
+
+          # A draft is hidden and has no tag yet. Publishing it once all
+          # files are uploaded means nobody ever sees half a release.
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            --title "$TAG" --notes-file release-notes.md \
+            dotyard "dotyard-$VERSION.tar.gz" dotyard.tar.gz SHA256SUMS CHANGELOG.md
+          gh release edit "$TAG" --draft=false
