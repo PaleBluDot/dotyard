@@ -11,6 +11,7 @@ core/end-of-run.sh
 core/find-dotfiles-repo.sh
 core/detect-platform.sh
 core/run-command.sh
+core/safe-git.sh
 core/command-table.sh
 core/command-line.sh
 core/find-dotyard-files.sh
@@ -20,6 +21,13 @@ core/sudo-password.sh
 
 # The manifests and dotyard.conf.
 config/read-conf-file.sh
+config/sections/shared-checks.sh
+config/sections/tool.sh
+config/sections/package.sh
+config/sections/link.sh
+config/sections/clone.sh
+config/sections/settings.sh
+config/sections/tool-lists.sh
 config/load-settings.sh
 config/load-manifest.sh
 config/find-hooks.sh

@@ -232,7 +232,7 @@ note_ignored_files_without_backup() {
         example_path="$ignored_path"
       fi
     fi
-  done < <(git -C "$DOTYARD_REPO" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null || printf '\0')
+  done < <(safe_git -C "$DOTYARD_REPO" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null || printf '\0')
   if [[ ${#unprotected_paths[@]} -eq 0 ]]; then
     return 0
   fi

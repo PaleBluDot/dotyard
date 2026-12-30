@@ -117,6 +117,42 @@ it once with `dotyard link theme-set`.
 - It doesn't run when its own tool failed, or when you stop the run with Ctrl-C.
 - When it fails, the tool counts as failed, but it stays in `dotyard.conf`.
 
+## Programs in your git config
+
+These aren't dotyard's hooks, but git runs them too. A gitconfig can name programs, and a
+linked one can come from somebody else's dotfiles repo. So dotyard turns off what it
+doesn't need when it calls git itself:
+
+- **Always off:** git's own hooks (also the ones in `.git/hooks`), `core.fsmonitor`, the
+  pager, checking signatures in `git log`, `core.alternateRefsCommand`,
+  `rebase.instructionFormat`, addresses that start with `ext::`, git's tracing to a file (`trace2`), and cleaning up after a fetch,
+  with its `gc.recentObjectsHook`. Your own git still cleans up.
+- **Commands that only look**, such as `status`, `doctor`, `info` and `archive`, start no
+  program from your git config. The one exception is a repo that you cloned with
+  `--filter`: git can then get a missing file from the server, as described below.
+- **What still runs** in `init`, `update` and a clone of a tool's plugin, because they don't
+  work without it:
+  - To reach the server: your login helper (`credential.helper`, `core.askPass`), SSH command
+    (`core.sshCommand`), `core.gitProxy`, the `uploadpack` of a remote, and a
+    `git-remote-...` program for an address such as `hg::...`. With `http.saveCookies` git
+    also writes the server's cookies to the file in `http.cookieFile`.
+  - When the address is a folder on this computer: `uploadpack.packObjectsHook`.
+  - Filters such as git-crypt, and merge drivers.
+  - To sign your commits: `gpg.program`, the program for another `gpg.format`, and
+    `gpg.ssh.defaultKeyCommand`.
+
+`update --dry-run` gets new commits too, so it can start the programs for reaching a server.
+
+git 2.54 can also have hooks written in the config itself, and can't turn them all off at
+once. There they still run during `init`, `update` and a clone. Newer versions can.
+
+With git older than 2.31, `dotyard init owner/repo` can't turn anything but the tracing off
+when you are logged in to gh, because gh starts git itself. Everything in your git config
+then runs, also hooks.
+
+When you call git yourself, everything in your git config runs as usual. So read a gitconfig
+from somebody else before you link it.
+
 ## Lines at the top
 
 All are comments in the first 30 lines, and you can leave them out. Other

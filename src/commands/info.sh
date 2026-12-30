@@ -30,7 +30,7 @@ print_info_path() {
 # after it. Without tags it is the commit. "unknown" when git can't tell.
 #   $1: the folder of the clone
 print_clone_version() {
-  git -C "$1" describe --tags --always 2>/dev/null || echo "unknown"
+  safe_git -C "$1" describe --tags --always 2>/dev/null || echo "unknown"
 }
 
 # Prints how dotyard was installed: clone, release, package or single-file, as
