@@ -95,6 +95,57 @@ EOF
   assert_not_contains "$output$stderr" "very-secret"
 }
 
+@test "update needs the server only once, so git can't print its address again" {
+  create_new_commit_on_origin
+  # A pretend git that takes the origin away once it was fetched.
+  cat >"$FAKE_MACHINE/commands/git" <<EOF
+#!/bin/sh
+if [ "\$3" = fetch ]; then
+  /usr/bin/git "\$@" || exit
+  exec mv "$FAKE_MACHINE/origin" "$FAKE_MACHINE/origin-away"
+fi
+exec /usr/bin/git "\$@"
+EOF
+  chmod 755 "$FAKE_MACHINE/commands/git"
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_contains "$output" "pulled 1 commit(s)"
+  assert_contains "$(cat "$DOTFILES_REPO/config/git/ignore")" "*.log"
+  # Nothing to do the second time.
+  mv "$FAKE_MACHINE/origin-away" "$FAKE_MACHINE/origin"
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_contains "$output" "up to date"
+}
+
+@test "update puts your own commits on top of the new ones and keeps other changes" {
+  # git needs a name for a commit that it makes again.
+  EXTRA_ENVIRONMENT+=("GIT_COMMITTER_NAME=Tester" "GIT_COMMITTER_EMAIL=tester@example.com")
+  create_new_commit_on_origin
+  echo "my own" >"$DOTFILES_REPO/config/fd/ignore"
+  git -C "$DOTFILES_REPO" add .
+  commit_in_repo "$DOTFILES_REPO" "feat: my own commit"
+  echo "not committed" >>"$DOTFILES_REPO/config/starship/starship.toml"
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_same_text "feat: my own commit
+feat: a new commit on origin" "$(git -C "$DOTFILES_REPO" log -2 --format=%s)"
+  assert_contains "$(cat "$DOTFILES_REPO/config/starship/starship.toml")" "not committed"
+}
+
+@test "update says how to go on after a conflict" {
+  EXTRA_ENVIRONMENT+=("GIT_COMMITTER_NAME=Tester" "GIT_COMMITTER_EMAIL=tester@example.com")
+  create_new_commit_on_origin
+  echo "my own" >>"$DOTFILES_REPO/config/git/ignore"
+  git -C "$DOTFILES_REPO" add .
+  commit_in_repo "$DOTFILES_REPO" "feat: my own commit"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "git rebase --continue"
+  git -C "$DOTFILES_REPO" rebase --abort
+  assert_contains "$(cat "$DOTFILES_REPO/config/git/ignore")" "my own"
+}
+
 @test "update removes the links of a tool that was archived on another machine" {
   dotyard link --required fd
   dotyard link git

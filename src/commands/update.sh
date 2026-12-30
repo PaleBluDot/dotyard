@@ -102,9 +102,12 @@ pull_dotfiles_repo() {
     log error "didn't pull; correct what is above and run dotyard update again"
     return 1
   fi
-  # --autostash puts changes that aren't committed aside, and back after it.
-  if ! run_cmd git -C "$DOTYARD_REPO" pull --rebase --autostash; then
-    log error "git pull failed. Check: git -C \"$DOTYARD_REPO\" status. If a rebase is in progress, fix the files, then git rebase --continue (or git rebase --abort to undo)."
+  # The same as git pull --rebase, but the fetch is done already. A second one could
+  # print an address with a login in it. --autostash puts changes that aren't committed
+  # aside, and back after it. --fork-point, which pull uses too, doesn't bring back
+  # commits that were taken off the remote branch.
+  if ! run_cmd git -C "$DOTYARD_REPO" rebase --autostash --fork-point '@{u}'; then
+    log error "git couldn't put your repo on top of $remote_branch. Check: git -C \"$DOTYARD_REPO\" status. If a rebase is in progress, fix the files, then git rebase --continue (or git rebase --abort to undo)."
     show_archived_folders_in_the_way
     return 1
   fi
