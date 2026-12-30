@@ -108,7 +108,7 @@ create_fake_machine() {
   touch "$COMMAND_LOG" "$FAKE_MACHINE/old-variables-log" "$JOURNAL"
 
   local command_name
-  for command_name in apt apt-cache dpkg dpkg-query brew; do
+  for command_name in apt apt-cache apt-mark dpkg dpkg-query brew; do
     ln -s "$TESTS_FOLDER/fake-commands/package-manager" "$FAKE_MACHINE/commands/$command_name"
   done
   ln -s "$TESTS_FOLDER/fake-commands/sudo" "$FAKE_MACHINE/commands/sudo"
@@ -122,6 +122,31 @@ create_fake_machine() {
   # folder and a whole folder.
   cp "$TESTS_FOLDER"/fixtures/manifests/*.conf "$FAKE_MACHINE/program/manifests/"
   create_dotfiles_repo "$DOTFILES_REPO"
+}
+
+# Makes a pretend cargo that writes its calls in the command log.
+create_fake_cargo() {
+  cat >"$FAKE_MACHINE/commands/cargo" <<'EOF'
+#!/bin/sh
+# A pretend cargo. The package name is the last word, and its program too.
+fake_machine="$(dirname "$0")/.."
+echo "cargo $*" >>"$fake_machine/command-log"
+case "$1 $2" in
+  "install --list")
+    for package_path in "$fake_machine"/cargo-packages/*; do
+      echo "$(basename "$package_path") v1.0:"
+    done
+    ;;
+  install*)
+    mkdir -p "$fake_machine/cargo-packages"
+    touch "$fake_machine/cargo-packages/$2"
+    printf '#!/bin/sh\necho 1.0\n' >"$fake_machine/installed-programs/$2"
+    chmod 755 "$fake_machine/installed-programs/$2"
+    ;;
+  uninstall*) rm "$fake_machine/installed-programs/$2" "$fake_machine/cargo-packages/$2" ;;
+esac
+EOF
+  chmod 755 "$FAKE_MACHINE/commands/cargo"
 }
 
 # ─── Running dotyard ────────────────────────────────────────────────────

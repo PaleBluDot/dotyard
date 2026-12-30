@@ -105,7 +105,9 @@ in its place is backed up first, after asking. With --force there is no
 question and no backup.
 
 With no tool named, the shell in dotyard.conf (zsh, bash or fish) is linked
-and required, and made the login shell with chsh when it isn't yet.
+and required, and made the login shell with chsh when it isn't yet. After the
+tools, the missing packages in [[packages]] of dotyard.conf are installed: the ones
+without a config. unlink and wipe leave those alone.
 
 Things to do by hand (apps to download) are listed under "Next steps" at
 the end.
@@ -371,10 +373,16 @@ Then check that everything dotyard needs is in place, and fix what it can:
                            dotyard.conf, package and command here, its hook,
                            and each link (source there, linked or not)
 
+It also notes what a reinstall would lose. These aren't failed checks:
+  - packages you installed by hand that belong to no tool and aren't in
+    [[packages]] of dotyard.conf, with the line to add
+  - files in the dotfiles repo that git ignores and backup.conf doesn't list
+
 Exit code 1 when a check fails.
 
   -d  show what it would install or link, change nothing
-  -v  show what every tool resolves to on this machine
+  -v  show what every tool resolves to on this machine, and the whole list
+      when a note has more than ten names
 
 Example:
   dotyard doctor -dv

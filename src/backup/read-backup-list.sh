@@ -43,11 +43,15 @@ LISTED_COMMANDS=""
 # read_backup_list_file.
 TOOLS_FOR_OTHER_MACHINES=""
 
-# Reads backup.conf into the three variables above. Stops the run with exit code 1
-# when there is a mistake in it, after showing them all: half a list would give
-# half a backup.
+# The mistakes in backup.conf, one line each. Set by read_backup_list_file.
+BACKUP_LIST_MISTAKES=""
+
+# Reads backup.conf into the variables above. It shows nothing: what a mistake means
+# depends on the command that reads the file.
+# Exit code: 1 when there is a mistake in it.
 read_backup_list_file() {
-  local line line_number=0 tool="" seen_lines=$'\n' mistake mistake_count=0
+  local line line_number=0 tool="" seen_lines=$'\n' mistake
+  BACKUP_LIST_MISTAKES=""
   while IFS= read -r line || [[ -n $line ]]; do
     line_number=$((line_number + 1))
     mistake=""
@@ -77,14 +81,10 @@ read_backup_list_file() {
       *) mistake="this must be a [[section]], a \"key = value\" or a # comment" ;;
     esac
     if [[ -n $mistake ]]; then
-      log error "backup.conf:$line_number: $mistake"
-      mistake_count=$((mistake_count + 1))
+      BACKUP_LIST_MISTAKES+="backup.conf:$line_number: $mistake"$'\n'
     fi
   done <"$(print_backup_list_path)"
-  if [[ $mistake_count -gt 0 ]]; then
-    log error "nothing was backed up; correct $(print_backup_list_path) first (see docs/backup.md)"
-    exit 1
-  fi
+  [[ -z $BACKUP_LIST_MISTAKES ]]
 }
 
 # Keeps the "key = value" line that split_conf_line split last.
@@ -94,7 +94,12 @@ keep_backup_line() {
   local tool="$1" command_name
   LINE_MISTAKE=""
   case "$LINE_KEY" in
-    path) LISTED_PATHS+="$tool$CONF_SEPARATOR$LINE_VALUE"$'\n' ;;
+    path)
+      find_backup_path_mistake "$LINE_VALUE"
+      if [[ -z $LINE_MISTAKE ]]; then
+        LISTED_PATHS+="$tool$CONF_SEPARATOR$LINE_VALUE"$'\n'
+      fi
+      ;;
     machines)
       # A name with a comma behind it would never match, and the tool would be left
       # out of the backup without a word. A tab is as good as a space.
@@ -114,6 +119,22 @@ keep_backup_line() {
       ;;
     *) LINE_MISTAKE="unknown key $LINE_KEY; use path, machines or command.<file name>" ;;
   esac
+}
+
+# Looks for a mistake in a path of backup.conf.
+#   $1: the path, as in the file
+# Sets: LINE_MISTAKE when there is one.
+find_backup_path_mistake() {
+  case "$1" in
+    "~/"?* | "\$HOME/"?* | /?*) ;;
+    *)
+      LINE_MISTAKE="\"$1\" has to start with ~/ or /"
+      return 0
+      ;;
+  esac
+  if path_has_dot_folders "$1"; then
+    LINE_MISTAKE="\"$1\" can't have . or .. in it"
+  fi
 }
 
 # Says whether a name can be used as a file name in the backup.
@@ -149,22 +170,11 @@ print_path_to_back_up() {
 }
 
 # Adds one path to PATHS_TO_BACK_UP, and sets BACKUP_NEEDS_ROOT when it has
-# files of others. Stops the run with exit code 1 for a path that can't work.
+# files of others. Stops the run with exit code 1 when the backup folder is in it.
 #   $1: the tool
 #   $2: the path, as in backup.conf
 add_path_to_back_up() {
   local tool="$1" listed_path="$2" path nearest_path
-  case "$listed_path" in
-    "~/"?* | "\$HOME/"?* | /?*) ;;
-    *)
-      log error "backup.conf: $tool: \"$listed_path\" has to start with ~/ or /"
-      exit 1
-      ;;
-  esac
-  if path_has_dot_folders "$listed_path"; then
-    log error "backup.conf: $tool: \"$listed_path\" can't have . or .. in it"
-    exit 1
-  fi
   path="$(print_path_to_back_up "$listed_path")"
 
   case "$BACKUP_FOLDER/" in
@@ -191,7 +201,7 @@ add_path_to_back_up() {
 # Fills the lists at the top of this file for this machine. Stops the run with
 # exit code 1 when backup.conf is missing, wrong, or has nothing for it.
 read_backup_list() {
-  local tool path command_name command_line
+  local tool path command_name command_line mistake
   require_dotfiles_repo
   if [[ ! -f $(print_backup_list_path) ]]; then
     log error "there is no list of what to back up: config/dotyard/backup.conf in your dotfiles repo; see docs/backup.md"
@@ -201,7 +211,14 @@ read_backup_list() {
     log error "can't read $(print_backup_list_path)"
     exit 1
   fi
-  read_backup_list_file
+  # Half a list would give half a backup, so any mistake stops the run.
+  if ! read_backup_list_file; then
+    while IFS= read -r mistake; do
+      log error "$mistake"
+    done <<<"${BACKUP_LIST_MISTAKES%$'\n'}"
+    log error "nothing was backed up; correct $(print_backup_list_path) first (see docs/backup.md)"
+    exit 1
+  fi
 
   # Only now is it known which tools are for this machine: a machines line can
   # come after the paths. An empty list still gives one empty line.

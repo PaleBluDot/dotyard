@@ -47,7 +47,8 @@ nothing is backed up and dotyard shows the lines.
 
 - dotyard's own settings folder, `~/.config/dotyard`, is always included. It
   doesn't have to be on the list.
-- A file that git ignores in your dotfiles repo can be on the list too.
+- A file that git ignores in your dotfiles repo can be on the list too. `dotyard
+  doctor` names the ones that aren't, because a reinstall would lose them.
 - A link is copied as a link. When a folder above a file is a link, the file is
   saved at the place where it really is.
 - Something on the list that isn't on this machine gives a warning.

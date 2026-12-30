@@ -24,31 +24,6 @@ create_tool_in_repo() {
   echo "config of $1" >"$DOTFILES_REPO/config/$1/$2"
 }
 
-# Makes a pretend cargo that writes its calls in the command log.
-create_fake_cargo() {
-  cat >"$FAKE_MACHINE/commands/cargo" <<'EOF'
-#!/bin/sh
-# A pretend cargo. The package name is the last word, and its program too.
-fake_machine="$(dirname "$0")/.."
-echo "cargo $*" >>"$fake_machine/command-log"
-case "$1 $2" in
-  "install --list")
-    for package_path in "$fake_machine"/cargo-packages/*; do
-      echo "$(basename "$package_path") v1.0:"
-    done
-    ;;
-  install*)
-    mkdir -p "$fake_machine/cargo-packages"
-    touch "$fake_machine/cargo-packages/$2"
-    printf '#!/bin/sh\necho 1.0\n' >"$fake_machine/installed-programs/$2"
-    chmod 755 "$fake_machine/installed-programs/$2"
-    ;;
-  uninstall*) rm "$fake_machine/installed-programs/$2" "$fake_machine/cargo-packages/$2" ;;
-esac
-EOF
-  chmod 755 "$FAKE_MACHINE/commands/cargo"
-}
-
 # Skips a test that uses the names of Debian's packages on another system.
 skip_unless_debian() {
   if ! grep -q '^ID=debian\|^ID_LIKE=.*debian\|^ID=ubuntu' /etc/os-release 2>/dev/null; then

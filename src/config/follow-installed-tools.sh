@@ -132,18 +132,28 @@ match_config_to_installed_tools() {
 # Saves the tools that are installed now, for the next run. Called at the end of
 # a run that may have installed or removed something, so it looks again.
 save_installed_tools() {
+  local installed_now
   if [[ $DRY_RUN == true || $INSTALLED_TOOLS_KNOWN != true ]]; then
     return 0
   fi
   load_pacman_packages
-  write_installed_tools_file "$(list_installed_tools)"
+  # When looking fails, the list isn't complete, and the old one is better.
+  installed_now="$(list_installed_tools)" || return 0
+  write_installed_tools_file "$installed_now"
 }
 
 # Writes INSTALLED_TOOLS_FILE. Not in a dry run. A folder that can't be written
-# is no reason to stop.
+# is no reason to stop. It goes through a temporary file, so that a run that is
+# stopped here leaves the old list whole.
 #   $1: the tools, one per line
 write_installed_tools_file() {
-  if [[ $DRY_RUN != true ]] && mkdir -p "$LOG_DIR" 2>/dev/null; then
-    printf '%s\n' "$1" >"$INSTALLED_TOOLS_FILE" 2>/dev/null || true
+  local temporary_file
+  if [[ $DRY_RUN == true ]] || ! mkdir -p "$LOG_DIR" 2>/dev/null; then
+    return 0
+  fi
+  temporary_file="$(mktemp "$INSTALLED_TOOLS_FILE.XXXXXX" 2>/dev/null)" || return 0
+  if ! printf '%s\n' "$1" 2>/dev/null >"$temporary_file" ||
+    ! mv -f "$temporary_file" "$INSTALLED_TOOLS_FILE" 2>/dev/null; then
+    rm -f "$temporary_file"
   fi
 }

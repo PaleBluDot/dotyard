@@ -38,6 +38,14 @@ teardown() {
   assert_not_contains "$(cat "$JOURNAL")" "already"
 }
 
+@test "doctor sends no errors of a backup when backup.conf has a mistake" {
+  mkdir -p "$DOTFILES_REPO/config/dotyard"
+  echo "[[broken]" >"$DOTFILES_REPO/config/dotyard/backup.conf"
+  run --separate-stderr dotyard doctor
+  assert_contains "$(cat "$JOURNAL")" "user.warning -- doctor: backup.conf has a mistake in it"
+  assert_not_contains "$(cat "$JOURNAL")" "nothing was backed up"
+}
+
 @test "a failed run sends its warnings and errors" {
   mkdir "$FAKE_HOME/.config/fd"
   run --separate-stderr dotyard link fd

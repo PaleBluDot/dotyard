@@ -40,6 +40,11 @@ ${settings_lines}# Take the # off a line to use it.
 # Without this, dotyard says when there is a new version.
 # check_for_updates = false
 
+[[packages]]
+# Packages without a config, which "dotyard link" installs too. One line for each
+# package manager, with spaces between the packages:
+# apt = htop jq
+
 [[required]]
 # One tool on each line. Only "dotyard unlink --force" removes these.
 EOF

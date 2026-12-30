@@ -95,6 +95,21 @@ create_hook_elsewhere() {
   assert_contains "$output" "hook ran from $FAKE_HOME/my-hooks/git.sh"
 }
 
+@test "Ctrl-C during a hook keeps the list of installed tools" {
+  # /proc tells the hook which process is dotyard.
+  skip_on_macos
+  dotyard link git fd
+  local installed_tools_file="$FAKE_HOME/.local/state/dotyard/installed" installed_tools
+  installed_tools="$(cat "$installed_tools_file")"
+  assert_contains "$installed_tools" "fd"
+  # The parent of the hook is a subshell, and the parent of that is dotyard.
+  create_hook git.sh 'read -r _ _ _ dotyard_process _ <"/proc/$PPID/stat"' \
+    'kill -s INT "$dotyard_process"' 'sleep 1'
+  run --separate-stderr dotyard link git
+  assert_exit_code 130
+  assert_file_text "$installed_tools_file" "$installed_tools"
+}
+
 @test "a link to a hook in a folder that others can write to doesn't run" {
   create_hook_elsewhere
   chmod 777 "$FAKE_HOME/my-hooks"

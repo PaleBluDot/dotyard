@@ -214,8 +214,8 @@ EOF
 7: [[tools]] takes one tool name on each line, and nothing else
 8: bat is in [[tools]] twice; keep one of them
 9: a comment needs its own line, not one after a tool name
-10: unknown section [[link]] (use [[settings]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
-11: unknown section [[.link]] (use [[settings]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])'
+10: unknown section [[link]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
+11: unknown section [[.link]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])'
 }
 
 @test "conf file: only ~ and \$HOME at the start become the home folder" {
@@ -241,6 +241,13 @@ EOF
 2||package||apt|fd-find
 5||tool|||
 6||tool||gui|true' "$output"
+}
+
+@test "conf file: [[packages]] refuses mise and a -" {
+  printf '%s\n' '[[packages]]' 'apt = -' 'brew = python@3.12' 'mise = node' >"$CONF_FILE"
+  assert_mistakes settings "2: - isn't the name of a package
+4: mise can't be in [[packages]]: it writes its list in its own config, which other machines can share"
+  assert_contains "$output" "3||packages||brew|python@3.12"
 }
 
 # ─── Changing a file ────────────────────────────────────────────────────
@@ -413,7 +420,7 @@ backup_suffix = a/b
 log_file = dotyard.log
 EOF
   assert_mistakes settings '2: check_for_updates must be true or false
-3: unknown section [[hooks]] (use [[settings]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
+3: unknown section [[hooks]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
 6: gui must be true, or left out
 8: shell must be one of: zsh bash fish
 9: backup_suffix can have only letters, numbers, ., _ and -, such as .bak
@@ -479,11 +486,38 @@ EOF
   assert_package_is dnf 'https://example.com/fd.rpm' refused
   assert_package_is dnf '@development' refused
   assert_package_is brew 'my-tap/tools/fd' fine
-  assert_package_is npm '@owner/fd' fine
+  local npm_name
+  for npm_name in 'cspell' 'JSONStream' '@owner/fd' 'fd@1.2.3-beta.1' '@owner/fd@2'; do
+    assert_package_is npm "$npm_name" fine
+  done
+  # npm would install these from a folder, a file or a git repo.
+  for npm_name in '.' './fd' '../fd' '/opt/fd' 'owner/fd' 'git@example.com:owner/fd' 'github:owner/fd' \
+    'fd@./folder' 'fd@..' 'fd@owner/repo' 'fd.tgz' 'fd.TGZ' 'fd@1.tgz' 'fd.tar' 'fd.tar.gz' '@owner' 'fd@' 'fd@latest'; do
+    assert_package_is npm "$npm_name" refused
+  done
   assert_package_is mise 'github:owner/repo[asset_pattern=*.AppImage,bin=masscode]' fine
   assert_package_is mise 'github:owner/*' refused
   assert_package_is mise 'github:owner/repo[bin=$x]' refused
   assert_package_is brew 'fd[bin=fd]' refused
+  assert_package_is apt 'libc6:i386' fine
+  # For apt, this is a whole group.
+  assert_package_is apt 'standard^' refused
+
+  local manager
+  for manager in pacman yay paru apt dnf winget choco cargo; do
+    assert_package_is "$manager" '@development' refused
+    assert_package_is "$manager" 'python@3.12' refused
+    assert_package_is "$manager" 'folder/fd' refused
+    assert_package_is "$manager" 'https://example.com/fd' refused
+  done
+  for manager in brew scoop; do
+    assert_package_is "$manager" './fd.rb' refused
+    assert_package_is "$manager" '../fd.rb' refused
+    assert_package_is "$manager" '/opt/fd.rb' refused
+    assert_package_is "$manager" 'python@3.12' fine
+    assert_package_is "$manager" 'folder/fd' fine
+    assert_package_is "$manager" 'https://example.com/fd' refused
+  done
 }
 
 @test "conf file: writing what the reader would refuse changes nothing" {
