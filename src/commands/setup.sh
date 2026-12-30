@@ -31,7 +31,6 @@ cmd_setup() {
   fi
   require_manifest
   require_terminal
-  stop_when_config_cannot_be_written
   show_setup_screen
   print_next_steps
   if [[ $SETUP_FAILED == true ]]; then

@@ -166,8 +166,39 @@ dotyard() {
 # both go to that file, and $output only has what dotyard shows on the terminal itself.
 # Argument 1: the answer to type. The rest: the arguments for dotyard.
 dotyard_with_answer() {
-  local typed_answer="$1" command_line
+  local typed_answer="$1"
   shift
+  printf '%s\n' "$typed_answer" | run_dotyard_on_terminal "$@"
+}
+
+# Runs dotyard on a terminal, types an answer, and presses Ctrl-C once dotyard is at a
+# question. Pressed too early, it would stop dotyard before it gets there.
+# Argument 1: the answer to type first. Argument 2: a text that dotyard writes in its
+# log just before the question. The rest: the arguments for dotyard.
+dotyard_with_ctrl_c() {
+  local typed_answer="$1" text_before_question="$2"
+  local log_file="$FAKE_HOME/.local/state/dotyard/dotyard.log"
+  shift 2
+  rm -f "$log_file"
+  {
+    printf '%s' "$typed_answer"
+    # At most 20 seconds.
+    for _ in {1..100}; do
+      if grep -qF "$text_before_question" "$log_file" 2>/dev/null; then
+        break
+      fi
+      sleep 0.2
+    done
+    # The question itself comes right after that text.
+    sleep 1
+    printf '\003'
+  } | run_dotyard_on_terminal "$@"
+}
+
+# Runs dotyard on a terminal that types what it reads from stdin.
+# Arguments: the ones for dotyard.
+run_dotyard_on_terminal() {
+  local command_line
   # "script" takes one line of shell code. %q quotes each word for it.
   command_line="$(printf '%q ' env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" \
     DOTYARD_REPO="$DOTFILES_REPO" TERM=dumb LANG=C "${EXTRA_ENVIRONMENT[@]}" \
@@ -176,7 +207,7 @@ dotyard_with_answer() {
     command_line+="$(printf '>%q 2>&1' "$OUTPUT_FILE")"
   fi
   # -q: no messages of its own. -e: dotyard's exit code. -c: what to run.
-  printf '%s\n' "$typed_answer" | script -q -e -c "$command_line" /dev/null
+  script -q -e -c "$command_line" /dev/null
 }
 
 # Skips a test that needs a terminal on macOS, whose "script" command takes

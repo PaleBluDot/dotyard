@@ -50,7 +50,7 @@ teardown() {
   mkdir "$FAKE_HOME/.config/fd"
   run --separate-stderr dotyard link fd
   assert_exit_code 1
-  assert_contains "$(cat "$JOURNAL")" "--priority user.warning -- link: fd: ~/.config/fd is a real folder"
+  assert_contains "$(cat "$JOURNAL")" "--priority user.warning -- link: fd: left ~/.config/fd alone"
   assert_contains "$(tail -n 1 "$JOURNAL")" "--priority user.err -- run finished: link, exit code 1"
   : >"$JOURNAL"
   run --separate-stderr dotyard link no-such-tool

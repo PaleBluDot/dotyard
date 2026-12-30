@@ -98,9 +98,10 @@ set_up_picked_tool() {
 #   $2: the text in front of the line, such as [3/12]
 take_down_unpicked_tool() {
   local tool="${SETUP_TOOLS[$1]}" progress="$2" what_was_done="unlinked"
-  # A package that dotyard didn't install stays.
   if [[ ${SETUP_REMOVES_PACKAGE[$1]} == true ]]; then
     what_was_done="unlinked and removed"
+  elif tool_keeps_its_package "$tool"; then
+    what_was_done="unlinked (the package stays: dotyard didn't install it)"
   fi
   if ! take_down_tool "$tool"; then
     print_tool_result "$progress" "$tool: unlinking failed (see the messages above)"
@@ -148,21 +149,20 @@ print_setup_result() {
   fi
 }
 
-# Saves the login shell from step 3 in dotyard.conf, and changes it when needed.
-# When changing fails, change_login_shell adds a next step for the user.
+# Changes the login shell to the one from step 3, and then saves it in dotyard.conf.
+# In that order: when the user stops at the password, dotyard.conf doesn't say that it
+# was changed. When changing fails, change_login_shell adds a next step for the user.
 apply_picked_shell() {
   if [[ -z $PICKED_SHELL ]]; then
     return 0
   fi
   WORK_IN_PROGRESS="the login shell"
-  if ! save_setting shell "$PICKED_SHELL"; then
-    SETUP_FAILED=true
-  elif [[ $PICKED_SHELL == "$(print_login_shell)" ]]; then
-    print_always "  shell: $PICKED_SHELL (already the login shell)"
-  elif [[ $DRY_RUN == true ]]; then
-    print_always "  Test: login shell $PICKED_SHELL (chsh)"
-  elif change_login_shell; then
-    print_always "  shell: $PICKED_SHELL is the login shell (log out and back in)"
+  # When the user keeps the login shell of now, change_login_shell does nothing.
+  if [[ $DRY_RUN == true ]]; then
+    print_always "  Test: login shell $PICKED_SHELL"
+  elif change_login_shell "$PICKED_SHELL"; then
+    print_always "  shell: $PICKED_SHELL is the login shell"
+    save_setting shell "$PICKED_SHELL" || SETUP_FAILED=true
   fi
   WORK_IN_PROGRESS=""
 }

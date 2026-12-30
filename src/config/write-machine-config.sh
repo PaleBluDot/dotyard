@@ -54,9 +54,9 @@ EOF
 
 [[tools]]
 # The other tools used here, one on each line. dotyard adds a tool that gets
-# installed and takes off one that was removed. One you add yourself stays until
-# "dotyard link" installs it. A tool with a hook only goes in when you pick it, as
-# in: dotyard link git
+# installed, unless you switched it off, and takes off one that was removed. One you
+# add yourself stays until "dotyard link" installs it. A tool with a hook only goes in
+# when you pick it, as in: dotyard link git
 EOF
   printf '%s' "$other_tools" | LC_ALL=C sort -u || return 1
 }
@@ -133,6 +133,7 @@ print_list_without() {
 }
 
 # Puts a tool in one of the lists of dotyard.conf and takes it off the other one.
+# Also remembers whether the user switched it off, see follow-installed-tools.sh.
 #   $1: the tool
 #   $2: required, tools, or none to take it off both
 # Exit code: 1 when dotyard.conf has a mistake in it or couldn't be written, after
@@ -146,6 +147,11 @@ move_tool_to_config_list() {
   if [[ $DRY_RUN != true ]] && ! read_machine_config_again; then
     log error "$tool: not saved in dotyard.conf"
     return 1
+  fi
+  if [[ $new_list == none ]]; then
+    remember_switched_off_tool "$tool" true
+  else
+    remember_switched_off_tool "$tool" false
   fi
   old_list="$(print_config_list_of_tool "$tool")"
   if [[ $old_list == "$new_list" || ($new_list == none && $old_list == -) ]]; then

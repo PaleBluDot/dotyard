@@ -12,6 +12,10 @@ PICKED_NUMBERS=()
 # The line the user picked from a list. Set by pick_one_by_number.
 PICKED_ITEM=""
 
+# true while setup does its work. The user said yes to the summary, which lists what
+# is replaced, so the questions about that aren't asked again.
+YES_COVERS_ALL_QUESTIONS=false
+
 # Says whether there is a terminal to ask questions on.
 has_terminal() {
   { true </dev/tty; } 2>/dev/null
@@ -37,18 +41,27 @@ print_on_terminal() {
 
 # Asks a yes or no question. Without a terminal the answer is no.
 #   $1: the question
+#   $2: yes when only Enter means yes (optional). Otherwise it means no.
 # Exit code: 0 for yes, 1 for no.
 ask_yes_or_no() {
-  local question="$1" answer=""
+  local question="$1" answer_for_enter="${2:-no}" choices="[y/N]" answer=""
+  if [[ $YES_COVERS_ALL_QUESTIONS == true ]]; then
+    write_to_log_file "INFO" "not asked, because of the yes to the summary: $question"
+    return 0
+  fi
+  if [[ $answer_for_enter == yes ]]; then
+    choices="[Y/n]"
+  fi
   if ! has_terminal; then
     log warn "no terminal to ask \"$question\"; treating it as no"
     return 1
   fi
   clear_progress_line
-  printf '%s [y/N] ' "$question" >/dev/tty
-  read -r answer </dev/tty || true
+  printf '%s %s ' "$question" "$choices" >/dev/tty
+  # When reading fails, nobody pressed Enter, so that is a no.
+  read -r answer </dev/tty || answer_for_enter=no
   write_to_log_file "INFO" "asked: $question -> ${answer:-<no answer>}"
-  case "$answer" in
+  case "${answer:-$answer_for_enter}" in
     y | Y | yes | Yes | YES) return 0 ;;
     *) return 1 ;;
   esac

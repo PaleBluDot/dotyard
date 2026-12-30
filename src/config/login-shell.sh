@@ -1,4 +1,4 @@
-# Makes the login shell match the shell setting in dotyard.conf.
+# Changes the user's login shell.
 
 # Prints the name of the user's login shell, such as zsh. It asks the system's
 # list of users, because $SHELL can still be the old one after a change.
@@ -17,12 +17,12 @@ print_login_shell() {
   echo "${shell_path##*/}"
 }
 
-# Makes the shell in dotyard.conf the login shell. chsh does that, and asks for
-# the user's password. What the user has to do by hand goes to NEXT_STEPS.
+# Makes a shell the login shell. chsh does that, and asks for the user's password.
+# What the user has to do by hand goes to NEXT_STEPS.
+#   $1: the shell, such as zsh, or nothing to leave the login shell as it is
 # Exit code: 1 when the login shell wasn't changed.
 change_login_shell() {
-  local wanted_shell shell_path
-  wanted_shell="$(print_setting shell)"
+  local wanted_shell="$1" shell_path
   # Windows has no login shell to change.
   if [[ -z $wanted_shell || $PLATFORM == windows ]]; then
     return 0

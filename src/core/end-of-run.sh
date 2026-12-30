@@ -9,6 +9,9 @@ FAILED_COMMAND=""
 FAILED_FILE=""
 FAILED_LINE=""
 
+# true while the setup screen asks its questions, before anything is changed.
+SETUP_ASKS_QUESTIONS=false
+
 # Remembers a command that failed. It doesn't print anything: Bash 3.2 also runs
 # this trap for commands that may fail, such as the ones tested by an if.
 #   $1: the file it is in
@@ -44,6 +47,12 @@ log_run_end() {
   if [[ ($exit_code -eq 0 || $exit_code -eq 130) && -n $WORK_IN_PROGRESS ]]; then
     exit_code=130
     log error "$(print_interrupted_work)"
+  # The same for Ctrl-C at a question of the setup screen, or at sudo's.
+  elif [[ ($exit_code -eq 0 || $exit_code -eq 130) && $SETUP_ASKS_QUESTIONS == true ]]; then
+    exit_code=130
+    # The terminal shows ^C on the line of the question.
+    print_always ""
+    print_setup_cancelled
   # The run stopped at a command that failed: say which one. Not after an
   # "exit 1" in the code, because then the reason was already printed. The
   # remembered failure only counts when it is also the last command.

@@ -21,11 +21,26 @@ SETUP_IS_SELECTED=()     # true = the user wants it on this machine
 SETUP_IS_REQUIRED=()     # true = unlink and this screen keep it
 SETUP_REMOVES_PACKAGE=() # true = switching it off removes its package too
 
-# The login shell that was picked, or nothing.
+# The login shell that was picked, or nothing when there is nothing to change.
 PICKED_SHELL=""
 
 # true once something on the setup screen went wrong.
 SETUP_FAILED=false
+
+# true when dotyard init started the setup screen. Leaving it then says how to go on.
+SETUP_STARTED_BY_INIT=false
+
+# Says that the user left the setup screen before anything was changed.
+print_setup_cancelled() {
+  if [[ $GUM_WAS_INSTALLED == true ]]; then
+    print_always "Cancelled; only gum was installed."
+  else
+    print_always "Cancelled; nothing changed."
+  fi
+  if [[ $SETUP_STARTED_BY_INIT == true ]]; then
+    print_always "Your dotfiles repo stays in $(shorten_home_path "$DOTYARD_REPO"). To go on later: dotyard setup"
+  fi
+}
 
 # Fills the lists: every tool used on this platform, with its state and what
 # dotyard.conf says about it.
@@ -68,6 +83,31 @@ load_setup_tools() {
   done < <(list_manifest_tools)
 }
 
+# Asks everything: the three steps, and whether to go on. While it runs,
+# SETUP_ASKS_QUESTIONS is true, so that log_run_end can tell what Ctrl-C stopped.
+# Exit code: 1 when there is nothing to do or the user left, after saying so.
+ask_setup_questions() {
+  SETUP_ASKS_QUESTIONS=true
+  # A step fails when the user cancels it.
+  if ! pick_setup_tools || ! pick_required_tools || ! pick_login_shell; then
+    SETUP_ASKS_QUESTIONS=false
+    print_setup_cancelled
+    return 1
+  fi
+  if ! show_setup_plan; then
+    SETUP_ASKS_QUESTIONS=false
+    return 1
+  fi
+  if ! confirm_setup_plan; then
+    SETUP_ASKS_QUESTIONS=false
+    print_setup_cancelled
+    return 1
+  fi
+  # This stops the run when sudo is refused, so it comes before any change.
+  ask_sudo_password_for_setup
+  SETUP_ASKS_QUESTIONS=false
+}
+
 # Shows the setup screen and does what was chosen. SETUP_FAILED is true after it
 # when something went wrong.
 show_setup_screen() {
@@ -79,23 +119,14 @@ show_setup_screen() {
     return 0
   fi
   print_on_terminal ""
-  # A step fails when the user cancels it.
-  if ! pick_setup_tools || ! pick_required_tools || ! pick_login_shell; then
-    print_always "Cancelled; nothing changed."
+  if ! ask_setup_questions; then
     return 0
   fi
-  if ! show_setup_plan; then
-    return 0
-  fi
-  if ! confirm_setup_plan; then
-    print_always "Nothing changed."
-    return 0
-  fi
-  # This stops the run when sudo is refused, so it comes before any change.
-  ask_sudo_password_for_setup
   write_settings_after_yes
   print_always ""
+  YES_COVERS_ALL_QUESTIONS=true
   apply_picked_tools
+  YES_COVERS_ALL_QUESTIONS=false
   apply_picked_shell
   print_setup_result
 }
@@ -112,5 +143,6 @@ ask_sudo_password_for_setup() {
     return 0
   fi
   log error "$PLAN_NEEDS_ROOT: this needs root, and sudo isn't installed or was refused; nothing changed"
+  print_always "To set up the rest, run dotyard setup again and switch these off: $PLAN_NEEDS_ROOT"
   exit 1
 }

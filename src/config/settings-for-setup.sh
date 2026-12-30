@@ -8,12 +8,21 @@
 # only counts for this run. A dry run never gets a yes, so there it stays true.
 SETUP_WAITS_FOR_YES=false
 
-# Reads everything the setup screen needs, without writing it.
+# Reads everything the setup screen needs, without writing it. Also says that it is
+# looking at the tools, because that takes seconds when there are many. Stops the run
+# with exit code 1 when dotyard.conf can't be written later.
 read_settings_without_writing() {
   SETUP_WAITS_FOR_YES=true
   # The setup screen shows only one line per tool. The details go to the log.
   QUIET=true
   load_settings
+  # Without a repo or a terminal, setup only says what to do.
+  if dotfiles_repo_is_there && has_terminal; then
+    stop_when_config_cannot_be_written
+    # Before looking at the tools: gum can be one of them.
+    offer_to_install_gum
+    print_on_terminal "Looking at your tools..."
+  fi
   load_pacman_packages
   match_config_to_installed_tools
 }

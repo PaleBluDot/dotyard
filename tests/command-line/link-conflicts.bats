@@ -64,7 +64,17 @@ setup() {
   assert_file_text "$FAKE_HOME/.gitconfig.bak" "older"
 }
 
-@test "a real folder: warns and leaves it alone" {
+@test "a real folder, answer yes: keeps it as .bak and links" {
+  skip_without_terminal_support
+  mkdir "$FAKE_HOME/.config/fd"
+  echo "my own" >"$FAKE_HOME/.config/fd/ignore"
+  run dotyard_with_answer y link fd
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.config/fd.bak/ignore" "my own"
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
+}
+
+@test "a real folder, no terminal to ask on: leaves it alone" {
   mkdir "$FAKE_HOME/.config/fd"
   echo "my own" >"$FAKE_HOME/.config/fd/ignore"
   run --separate-stderr dotyard link fd
@@ -91,9 +101,10 @@ setup() {
   assert_same_text "/somewhere/else" "$(readlink "$FAKE_HOME/.gitconfig")"
 }
 
-@test "--force replaces a file, a folder and a link without a backup" {
+@test "--force replaces a file and a link without a backup, and keeps a folder as .bak" {
   echo "my own" >"$FAKE_HOME/.gitconfig"
   mkdir "$FAKE_HOME/.config/fd"
+  echo "my own too" >"$FAKE_HOME/.config/fd/ignore"
   ln -s /somewhere/else "$FAKE_HOME/.config/starship.toml"
   run --separate-stderr dotyard link --force git fd starship
   assert_exit_code 0
@@ -101,7 +112,7 @@ setup() {
   assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
   assert_linked_to_repo "$FAKE_HOME/.config/starship.toml" starship/starship.toml
   assert_nothing_at "$FAKE_HOME/.gitconfig.bak"
-  assert_nothing_at "$FAKE_HOME/.config/fd.bak"
+  assert_file_text "$FAKE_HOME/.config/fd.bak/ignore" "my own too"
   assert_repo_unchanged
 }
 

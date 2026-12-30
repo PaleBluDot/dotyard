@@ -14,9 +14,11 @@ setup() {
   create_fake_machine
 }
 
-# Puts the pretend gum on the fake machine.
+# Puts the pretend gum on the fake machine, and gives the terminal a type that can
+# draw.
 # Arguments: what the user does on each screen. See tests/fake-commands/gum.
 use_pretend_gum() {
+  EXTRA_ENVIRONMENT=(TERM=xterm)
   ln -s "$TESTS_FOLDER/fake-commands/gum" "$FAKE_MACHINE/commands/gum"
   printf '%s\n' "$@" >"$FAKE_MACHINE/gum-answers"
 }
@@ -24,6 +26,11 @@ use_pretend_gum() {
 # Runs the user's own package manager to remove fd, without dotyard.
 remove_fd_without_dotyard() {
   "$FAKE_MACHINE/commands/apt" -o none remove -y fd-find
+}
+
+# Installs starship as the user would, without dotyard.
+install_starship_without_dotyard() {
+  cp "$FAKE_MACHINE/installed-programs/fdfind" "$FAKE_MACHINE/installed-programs/starship"
 }
 
 # Checks a line of the summary. Argument 1: what will be done. Argument 2: for what.
@@ -104,7 +111,7 @@ assert_nothing_changed() {
   run dotyard_with_answer $'1\n\n\n\nn'
   assert_exit_code 0
   assert_contains "$output" "This will happen:"
-  assert_contains "$output" "Nothing changed."
+  assert_contains "$output" "Cancelled; nothing changed."
   assert_nothing_changed "$files_before"
   assert_nothing_at "$DOTYARD_CONFIG_FILE"
   # The list of installed tools, for the next run.
@@ -114,7 +121,7 @@ assert_nothing_changed() {
 @test "answering no leaves dotyard.conf and the installed tools as they were" {
   dotyard link fd
   # Installed outside dotyard. Going on would add it to dotyard.conf.
-  cp "$FAKE_MACHINE/installed-programs/fdfind" "$FAKE_MACHINE/installed-programs/starship"
+  install_starship_without_dotyard
   : >"$COMMAND_LOG"
   local files_before
   files_before="$(describe_home_and_repo)"
@@ -163,11 +170,15 @@ assert_nothing_changed() {
 }
 
 @test "a tool that fails doesn't stop the others, and is named at the end" {
-  # A file where fd's config folder would have to go, and no to replacing it.
+  # A file where fd's config folder would have to go, and an older backup of it.
   echo "my own" >"$FAKE_HOME/.config/fd"
+  echo "older" >"$FAKE_HOME/.config/fd.bak"
   use_pretend_gum "git starship fd" "keep" "keep"
-  run dotyard_with_answer $'y\nn'
+  run dotyard_with_answer y
   assert_exit_code 1
+  assert_contains "$output" "  in the way, so not linked:"
+  assert_contains "$output" "    ~/.config/fd (an old fd.bak is there too)"
+  assert_file_text "$FAKE_HOME/.config/fd.bak" "older"
   assert_contains "$output" "set up: git, starship"
   assert_contains "$output" "failed: fd"
   assert_file_text "$FAKE_HOME/.config/fd" "my own"
@@ -253,6 +264,7 @@ assert_nothing_changed() {
   run dotyard_with_answer y
   assert_exit_code 1
   assert_contains "$output" "sudo isn't installed or was refused; nothing changed"
+  assert_contains "$output" "run dotyard setup again and switch these off: fd"
   assert_same_text "$files_before" "$(describe_home_and_repo)"
   assert_not_contains "$(cat "$COMMAND_LOG")" " install "
 }
@@ -312,4 +324,194 @@ assert_nothing_changed() {
   assert_exit_code 1
   assert_contains "$output" "can't write ~/.config/dotyard/dotyard.conf"
   assert_nothing_at "$FAKE_MACHINE/gum-log"
+}
+
+# Puts a file in the way of git and a folder in the way of fd.
+make_configs_in_the_way() {
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  mkdir "$FAKE_HOME/.config/fd"
+  echo "my own too" >"$FAKE_HOME/.config/fd/ignore"
+}
+
+@test "one yes covers the backups of the files and folders in the way" {
+  make_configs_in_the_way
+  use_pretend_gum "git fd" "keep" "keep"
+  run dotyard_with_answer y
+  assert_exit_code 0
+  assert_contains "$output" "  move to .bak and replace:"
+  assert_contains "$output" "    ~/.config/fd"$'\r\n'
+  assert_contains "$output" "    ~/.gitconfig"$'\r\n'
+  # "Go on?" is the only question.
+  assert_same_text 1 "$(grep -c "\[y/N\]" <<<"$output")"
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
+  assert_file_text "$FAKE_HOME/.config/fd.bak/ignore" "my own too"
+  assert_file_text "$FAKE_HOME/.gitconfig.bak" "my own"
+}
+
+@test "--force asks too, names what it deletes, and never deletes a folder" {
+  local files_before
+  make_configs_in_the_way
+  files_before="$(describe_home_and_repo)"
+  use_pretend_gum "git fd" "keep" "keep"
+  run dotyard_with_answer n --force
+  assert_exit_code 0
+  assert_contains "$output" "Go on? [y/N]"
+  assert_contains "$output" "  move to .bak and replace:"$'\r\n'"    ~/.config/fd"
+  assert_contains "$output" "  delete without a backup:"$'\r\n'"    ~/.gitconfig"
+  assert_nothing_changed "$files_before"
+
+  printf '%s\n' "git fd" "keep" "keep" >"$FAKE_MACHINE/gum-answers"
+  run dotyard_with_answer y --force
+  assert_exit_code 0
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
+  assert_nothing_at "$FAKE_HOME/.gitconfig.bak"
+  assert_file_text "$FAKE_HOME/.config/fd.bak/ignore" "my own too"
+}
+
+@test "a folder stays when its .bak is there already, also with --force" {
+  make_configs_in_the_way
+  mkdir "$FAKE_HOME/.config/fd.bak"
+  echo "older" >"$FAKE_HOME/.config/fd.bak/ignore"
+  use_pretend_gum "git fd" "keep" "keep"
+  run dotyard_with_answer y --force
+  assert_exit_code 1
+  assert_contains "$output" "    ~/.config/fd (an old fd.bak is there too)"
+  assert_contains "$output" "failed: fd"
+  assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own too"
+  assert_file_text "$FAKE_HOME/.config/fd.bak/ignore" "older"
+}
+
+@test "after each gum list it says what was picked, and the titles fit in 40 columns" {
+  # Enter on every list. With something ticked, gum leaves out the row under the
+  # cursor, so the user has to see that nothing was added.
+  use_pretend_gum "keep" "keep" "keep"
+  run dotyard_with_answer n
+  assert_contains "$output" "Nothing switched on (typing = filter)."
+  assert_contains "$output" "Made required: nothing"
+  assert_contains "$(cat "$FAKE_MACHINE/gum-log")" "--header Tab on/off, Enter done, Ctrl-C leaves"
+
+  printf '%s\n' "fd" "fd" "keep" >"$FAKE_MACHINE/gum-answers"
+  run dotyard_with_answer n
+  assert_contains "$output" "Switched on: fd"
+  assert_contains "$output" "Switched off: git"
+  assert_contains "$output" "Made required: fd"
+
+  local title
+  while IFS= read -r title; do
+    if [[ ${#title} -gt 40 ]]; then
+      fail_test "longer than 40 characters: $title"
+    fi
+  done < <(sed -n -e 's/ --placeholder.*//' -e 's/ --cursor.*//' -e 's/.*--header //p' -e '/^[A-Z]/p' "$FAKE_MACHINE/gum-log")
+}
+
+@test "a tool that was switched off stays off until it is picked again" {
+  dotyard link fd
+  install_starship_without_dotyard
+  use_pretend_gum "git fd" "keep" "keep"
+  run dotyard_with_answer y
+  assert_exit_code 0
+  assert_contains "$output" "starship: unlinked (the package stays: dotyard didn't install it)"
+
+  # Its program is still there. Setup, doctor and link leave it off.
+  printf '%s\n' "keep" "keep" "keep" >"$FAKE_MACHINE/gum-answers"
+  run dotyard_with_answer y
+  assert_contains "$output" "Everything is already the way you want it"
+  dotyard link git
+  run --separate-stderr dotyard doctor
+  assert_not_contains "$output$stderr" "starship: "
+  assert_same_text "fd git" "$(tools_in_config tools)"
+
+  # Picking it counts, also once it goes off the list by hand.
+  printf '%s\n' "git fd starship" "keep" "keep" >"$FAKE_MACHINE/gum-answers"
+  run dotyard_with_answer y
+  assert_exit_code 0
+  assert_same_text "fd git starship" "$(tools_in_config tools)"
+  assert_file_text "$FAKE_HOME/.local/state/dotyard/switched-off" ""
+}
+
+@test "a tool that dotyard unlink took off stays off" {
+  dotyard link fd
+  install_starship_without_dotyard
+  dotyard link git
+  assert_same_text "fd git starship" "$(tools_in_config tools)"
+  dotyard unlink starship
+  dotyard link git
+  assert_same_text "fd git" "$(tools_in_config tools)"
+}
+
+# Puts a pretend chsh on the fake machine. Argument 1: its exit code.
+make_pretend_chsh() {
+  printf '#!/bin/sh\necho "chsh $*" >>"%s"\nexit %s\n' "$COMMAND_LOG" "$1" >"$FAKE_MACHINE/commands/chsh"
+  chmod 755 "$FAKE_MACHINE/commands/chsh"
+}
+
+@test "the login shell is saved after chsh worked, and not when it failed" {
+  if ! grep -qx "$(command -v zsh)" /etc/shells; then
+    skip "zsh isn't installed here"
+  fi
+  make_pretend_chsh 1
+  use_pretend_gum "keep" "keep" "zsh"
+  run dotyard_with_answer y
+  assert_in_summary "login shell" "zsh (now bash)"
+  assert_contains "$(cat "$COMMAND_LOG")" "chsh -s"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" $'\nshell = '
+
+  # The question comes again, and without --force.
+  make_pretend_chsh 0
+  printf '%s\n' "keep" "keep" "zsh" >"$FAKE_MACHINE/gum-answers"
+  run dotyard_with_answer y
+  assert_exit_code 0
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" $'\nshell = zsh'
+}
+
+@test "Ctrl-C at a question says that nothing changed" {
+  local files_before
+  files_before="$(describe_home_and_repo)"
+  # At the list of tools.
+  run dotyard_with_ctrl_c "" "3) [ ] starship"
+  assert_exit_code 130
+  assert_contains "$output" "Cancelled; nothing changed."
+  assert_nothing_changed "$files_before"
+  # At "Go on?".
+  run dotyard_with_ctrl_c $'1\n\n\n\n' "This will happen:"
+  assert_exit_code 130
+  assert_contains "$output" "Cancelled; nothing changed."
+  assert_nothing_changed "$files_before"
+}
+
+@test "setup asks once whether to install gum" {
+  skip_on_macos
+  local question="Install gum for nicer lists? [Y/n]"
+  # Not on a terminal that can't draw.
+  run dotyard_with_answer q
+  assert_not_contains "$output" "$question"
+  EXTRA_ENVIRONMENT=(TERM=xterm)
+  run dotyard_with_answer $'n\nq'
+  assert_exit_code 0
+  assert_contains "$output" "$question"
+  assert_contains "$output" "1) [ ] fd"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "install -y gum"
+  run dotyard_with_answer q
+  assert_not_contains "$output" "$question"
+
+  # Enter means yes. The package manager's gum isn't one that shows lists.
+  rm "$FAKE_HOME/.local/state/dotyard/asked-to-install-gum"
+  run dotyard_with_answer $'\nn'
+  assert_exit_code 0
+  assert_contains "$(cat "$COMMAND_LOG")" "install -y gum"
+  assert_contains "$output" "Cancelled; only gum was installed."
+}
+
+@test "with more than ten tools, the summary has the number and the first ten" {
+  local number
+  for number in 1 2 3 4 5 6 7 8 9; do
+    mkdir "$DOTFILES_REPO/config/tool$number"
+    touch "$DOTFILES_REPO/config/tool$number/settings"
+  done
+  # a = all on.
+  run dotyard_with_answer $'a\n\n\n\nn'
+  assert_exit_code 0
+  assert_contains "$output" "Looking at your tools..."
+  assert_in_summary "install" "11: fd, starship, tool1, tool2, tool3, tool4, tool5, tool6, tool7, tool8 and 1 more"
 }

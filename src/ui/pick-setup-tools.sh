@@ -21,10 +21,11 @@ pick_setup_tools() {
   show_list pick_setup_tools_with_gum pick_setup_tools_by_number
 }
 
-# Step 1 with gum.
+# Step 1 with gum. Afterwards it says what was switched, because gum can leave out the
+# row under the cursor, see pick_many_with_gum.
 # Exit code: gum's.
 pick_setup_tools_with_gum() {
-  local index row note checked_rows="" picked_rows
+  local index row note checked_rows="" picked_rows switched_on="" switched_off=""
   local -a rows=()
   set_gum_name_width "${SETUP_TOOLS[@]}"
   for ((index = 0; index < ${#SETUP_TOOLS[@]}; index++)); do
@@ -39,17 +40,31 @@ pick_setup_tools_with_gum() {
     fi
   done
 
-  picked_rows="$(pick_many_with_gum "Tools for this machine (required ones stay on, Ctrl-C leaves)" "$checked_rows" "${rows[@]}")" || return $?
+  picked_rows="$(pick_many_with_gum "Tools for this machine" "$checked_rows" "${rows[@]}")" || return $?
   for ((index = 0; index < ${#SETUP_TOOLS[@]}; index++)); do
     if is_line_in_list "${rows[index]}" "$picked_rows"; then
+      if [[ ${SETUP_IS_SELECTED[index]} != true ]]; then
+        switched_on+="${switched_on:+, }${SETUP_TOOLS[index]}"
+      fi
       SETUP_IS_SELECTED[index]=true
     elif [[ ${SETUP_IS_REQUIRED[index]} == true ]]; then
       explain_required_tool_stays "${SETUP_TOOLS[index]}"
       SETUP_IS_SELECTED[index]=true
     else
+      if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
+        switched_off+="${switched_off:+, }${SETUP_TOOLS[index]}"
+      fi
       SETUP_IS_SELECTED[index]=false
     fi
   done
+  if [[ -n $switched_on ]]; then
+    print_on_terminal "Switched on: $switched_on"
+  else
+    print_on_terminal "Nothing switched on (typing = filter)."
+  fi
+  if [[ -n $switched_off ]]; then
+    print_on_terminal "Switched off: $switched_off"
+  fi
 }
 
 # Shows the numbered list for step 1.
@@ -127,11 +142,11 @@ pick_required_tools() {
   show_list pick_required_tools_with_gum pick_required_tools_by_number "${selected_indexes[@]}"
 }
 
-# Step 2 with gum.
+# Step 2 with gum. Says what was picked, as step 1 does.
 #   $@: the places in SETUP_TOOLS of the picked tools
 # Exit code: gum's.
 pick_required_tools_with_gum() {
-  local index tool checked_rows="" picked_rows
+  local index tool checked_rows="" picked_rows made_required=""
   local -a rows=()
   for index in "$@"; do
     tool="${SETUP_TOOLS[index]}"
@@ -140,15 +155,19 @@ pick_required_tools_with_gum() {
       checked_rows="${checked_rows:+$checked_rows,}$tool"
     fi
   done
-  picked_rows="$(pick_many_with_gum "Required here: unlink and this screen keep them (Ctrl-C leaves)" "$checked_rows" "${rows[@]}")" || return $?
+  picked_rows="$(pick_many_with_gum "Required: which ones must always stay?" "$checked_rows" "${rows[@]}")" || return $?
   for index in "$@"; do
     tool="${SETUP_TOOLS[index]}"
     if is_line_in_list "$tool" "$picked_rows"; then
+      if [[ ${SETUP_IS_REQUIRED[index]} != true ]]; then
+        made_required+="${made_required:+, }$tool"
+      fi
       SETUP_IS_REQUIRED[index]=true
     elif [[ ${SETUP_IS_REQUIRED[index]} == true ]]; then
       explain_tool_stays_required "$tool"
     fi
   done
+  print_on_terminal "Made required: ${made_required:-nothing}"
 }
 
 # Shows the numbered list for step 2.

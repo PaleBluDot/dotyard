@@ -31,6 +31,7 @@ unlink_picked_tools() {
     picked_tools+=("${removable_tools[number - 1]}")
   done
   if [[ ${#picked_tools[@]} -eq 0 ]]; then
+    print_always "Nothing picked; nothing changed."
     return 0
   fi
   if ! confirm_unlinking "${picked_tools[@]}"; then
@@ -41,19 +42,34 @@ unlink_picked_tools() {
   take_down_picked_tools "${picked_tools[@]}"
 }
 
+# Says whether unlinking a tool leaves its package, because dotyard didn't install it.
+#   $1: the tool
+tool_keeps_its_package() {
+  [[ -z $(list_remembered_packages "$1") ]] && tool_is_installed "$1"
+}
+
 # Asks once whether to unlink the picked tools. Not in a dry run, which changes
 # nothing, and not with --force, which means no questions.
 #   $@: the picked tools
 # Exit code: 1 when the answer is no.
 confirm_unlinking() {
-  local tool tool_names=""
+  local tool tools_to_remove="" tools_to_unlink="" question
   if [[ $DRY_RUN == true || $FORCE == true ]]; then
     return 0
   fi
   for tool in "$@"; do
-    tool_names+="${tool_names:+, }$tool"
+    if tool_keeps_its_package "$tool"; then
+      tools_to_unlink+="${tools_to_unlink:+, }$tool"
+    else
+      tools_to_remove+="${tools_to_remove:+, }$tool"
+    fi
   done
-  ask_yes_or_no "Unlink and remove $tool_names?"
+  if [[ -z $tools_to_unlink ]]; then
+    question="Unlink and remove $tools_to_remove"
+  else
+    question="${tools_to_remove:+Unlink and remove $tools_to_remove. }Unlink $tools_to_unlink (the package stays: dotyard didn't install it)"
+  fi
+  ask_yes_or_no "$question?"
 }
 
 # Lets the user pick with gum. Puts the numbers of the picked tools in
@@ -73,7 +89,7 @@ pick_tools_to_unlink_with_gum() {
   if [[ -n $required_tools ]]; then
     print_on_terminal "Required, not listed (unlink --force <tool>): $required_tools"
   fi
-  picked_rows="$(pick_many_with_gum "Unlink and remove (Ctrl-C leaves)" "" "${rows[@]}")" || return $?
+  picked_rows="$(pick_many_with_gum "Tools to unlink and remove" "" "${rows[@]}")" || return $?
   for ((number = 1; number <= ${#rows[@]}; number++)); do
     if is_line_in_list "${rows[number - 1]}" "$picked_rows"; then
       PICKED_NUMBERS+=("$number")
@@ -109,16 +125,20 @@ pick_tools_to_unlink_by_number() {
 #   $@: the picked tools
 # Exit code: 1 when a tool failed.
 take_down_picked_tools() {
-  local tool any_failed=false
+  local tool any_failed=false what_was_done
   for tool in "$@"; do
     SOMETHING_CHANGED=false
+    what_was_done="unlinked and removed"
+    if tool_keeps_its_package "$tool"; then
+      what_was_done="unlinked (the package stays: dotyard didn't install it)"
+    fi
     if ! take_down_tool "$tool"; then
       print_always "  $tool: failed (see the messages above)"
       any_failed=true
     elif [[ $DRY_RUN == true ]]; then
       print_always "  Test: unlink $tool"
     else
-      print_always "  $tool: unlinked and removed"
+      print_always "  $tool: $what_was_done"
     fi
   done
   if [[ $any_failed == true ]]; then

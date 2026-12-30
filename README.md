@@ -83,8 +83,9 @@ To see what it would do first:
    works through your own `gh` or git login. dotyard never pushes, and never
    changes a folder that is already there.
 
-3. **Choose your tools** on the setup screen. `dotyard init` opens it after
-   cloning, and you can come back to it at any time:
+3. **Choose your tools** on the setup screen. `dotyard init` goes straight on to it,
+   also when the repo is there already. Nothing changes until you say yes, and you
+   can come back to it at any time:
 
    ```bash
    dotyard setup               # "dotyard" alone does the same
@@ -102,8 +103,8 @@ environment variable `DOTYARD_REPO` first, then at the `repo` setting, then in
 ## Commands
 
 ```text
-dotyard init [address]   clone your dotfiles repo, or start a new one
-dotyard setup            choose tools, theme and shell (or just: dotyard)
+dotyard init [address]   get your dotfiles repo, then start setup
+dotyard setup            choose your tools and login shell (or just: dotyard)
 dotyard config <action>  show or change your settings: get, set, print, path
 dotyard link [tool…]     install tools and link their configs
 dotyard unlink [tool…]   remove tools and their links
@@ -123,7 +124,8 @@ dotyard gen-completions  print the Tab completions for bash, zsh or fish
 ```
 
 `-d` shows what would happen, `-v` shows every step, and `--force` skips the
-questions and the backups. `dotyard <command> --help` has the details.
+questions and the backups. It never deletes a folder of yours, and `dotyard setup`
+always asks before it changes anything. `dotyard <command> --help` has the details.
 [docs/backup.md](docs/backup.md) is about backing up and restoring.
 
 ## Files
