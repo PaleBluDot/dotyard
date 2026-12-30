@@ -1,0 +1,102 @@
+#!/usr/bin/env bats
+#
+# What dotyard sends to the system's journal. The logger command is a pretend
+# one that writes its arguments to $JOURNAL, so no real journal is touched.
+
+load ../fake-machine
+
+readonly JOURNAL_FOLDER="/run/systemd/journal"
+
+setup() {
+  skip_on_macos
+  create_fake_machine
+}
+
+# One test takes the folder away.
+teardown() {
+  if [[ $(uname -s) != Darwin ]]; then
+    mkdir -p "$JOURNAL_FOLDER"
+  fi
+}
+
+@test "a run sends its start, its changes and its end" {
+  dotyard link fd
+  local journal_text
+  journal_text="$(cat "$JOURNAL")"
+  assert_contains "$(head -n 1 "$JOURNAL")" "--priority user.info -- run started: dotyard link fd"
+  assert_contains "$journal_text" "--priority user.notice -- link: fd: linked ~/.config/fd"
+  assert_contains "$(tail -n 1 "$JOURNAL")" "--priority user.info -- run finished: link, exit code 0"
+  # Every message has dotyard's tag.
+  assert_same_text "$(grep -c "" "$JOURNAL")" "$(grep -c -e "--tag dotyard" "$JOURNAL")"
+}
+
+@test "a run that changes nothing sends only its start and end" {
+  dotyard link fd
+  : >"$JOURNAL"
+  dotyard link --verbose fd
+  assert_same_text 2 "$(grep -c "" "$JOURNAL")"
+}
+
+@test "a failed run sends its warnings and errors" {
+  mkdir "$FAKE_HOME/.config/fd"
+  run --separate-stderr dotyard link fd
+  assert_exit_code 1
+  assert_contains "$(cat "$JOURNAL")" "--priority user.warning -- link: fd: ~/.config/fd is a real folder"
+  assert_contains "$(tail -n 1 "$JOURNAL")" "--priority user.err -- run finished: link, exit code 1"
+  : >"$JOURNAL"
+  run --separate-stderr dotyard link no-such-tool
+  assert_contains "$(cat "$JOURNAL")" "--priority user.err -- link: unknown tool: no-such-tool"
+}
+
+@test "a dry run says that it is one, and sends no changes" {
+  dotyard link --dry-run git fd
+  assert_same_text 2 "$(grep -c "" "$JOURNAL")"
+  assert_contains "$(cat "$JOURNAL")" "run started: dotyard link --dry-run git fd"
+}
+
+@test "a logger that fails doesn't change the run" {
+  rm "$FAKE_MACHINE/commands/logger"
+  printf '#!/bin/sh\necho "broken logger"\necho "broken logger" >&2\nexit 1\n' >"$FAKE_MACHINE/commands/logger"
+  chmod 755 "$FAKE_MACHINE/commands/logger"
+  run --separate-stderr dotyard link git fd
+  assert_exit_code 0
+  assert_not_contains "$output$stderr" "broken logger"
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
+  assert_contains "$(cat "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "fd: linked"
+}
+
+@test "without a journal logger isn't called" {
+  rmdir "$JOURNAL_FOLDER"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_same_text "" "$stderr"
+  assert_file_text "$JOURNAL" ""
+}
+
+@test "--version sends nothing" {
+  dotyard --version
+  assert_file_text "$JOURNAL" ""
+}
+
+@test "what 1Password's op prints stays out of the journal" {
+  ln -s "$TESTS_FOLDER/fake-commands/op" "$FAKE_MACHINE/commands/op"
+  echo "value: op://vault/item/field" >"$DOTFILES_REPO/config/git/ignore"
+  echo "no item called private-name" >"$FAKE_MACHINE/op-fails"
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  # The user has to see it, and the log file has everything the user sees.
+  assert_contains "$stderr" "private-name"
+  assert_contains "$(cat "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "private-name"
+  assert_contains "$(cat "$JOURNAL")" "op inject failed"
+  assert_not_contains "$(cat "$JOURNAL")" "private-name"
+}
+
+@test "a password in a URL stays out of the journal and the log" {
+  # Nothing listens on port 1, so cloning fails at once.
+  "$TEST_TOOLS/yq/yq" eval -i '.tools.git.clone = {"https://me:secret-token@127.0.0.1:1/a.git": "$HOME/a"}' \
+    "$DOTFILES_REPO/config/dotfiles/manifest.yml"
+  run --separate-stderr dotyard link git
+  assert_exit_code 1
+  assert_contains "$(cat "$JOURNAL")" "cloning https://127.0.0.1:1/a.git failed"
+  assert_not_contains "$(cat "$JOURNAL" "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-token"
+}

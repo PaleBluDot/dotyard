@@ -106,8 +106,10 @@ main() {
   restart_without_sudo "$@"
   add_command_folder_to_path
   show_version_if_asked "$@"
+  find_journal
   create_log_file
   write_to_log_file "DEBUG" "──── run start: dotyard, args: $*"
+  write_to_journal info "run started: dotyard $*"
 
   read_command_line "$@"
   # From here on, $1 is the command and the rest are its tools. The + form is

@@ -48,6 +48,11 @@ log_run_end() {
     link | unlink | update | wipe | interactive | add | remove) save_installed_tools ;;
   esac
   log debug "run finished, exit code $exit_code"
+  if [[ $exit_code -eq 0 ]]; then
+    write_to_journal info "run finished: $COMMAND_NAME, exit code 0"
+  else
+    write_to_journal err "run finished: $COMMAND_NAME, exit code $exit_code"
+  fi
 }
 
 trap 'log_run_end $? "$BASH_COMMAND"' EXIT
