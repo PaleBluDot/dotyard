@@ -161,7 +161,45 @@ make_ln_fail() {
   make_ln_fail
   run dotyard_with_answer y link git
   assert_exit_code 1
-  assert_contains "$output" "put your file back at ~/.gitconfig"
+  assert_contains "$output" "put back what was at ~/.gitconfig"
   assert_file_text "$FAKE_HOME/.gitconfig" "my own"
   assert_nothing_at "$FAKE_HOME/.gitconfig.bak"
+}
+
+# With --force too, nothing goes before the link is there. ~/.gitconfig is a file,
+# and ~/.config/git/ignore a folder here.
+@test "--force puts a file and a folder back when the link can't be made" {
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  mkdir -p "$FAKE_HOME/.config/git/ignore"
+  echo "my own too" >"$FAKE_HOME/.config/git/ignore/file"
+  make_ln_fail
+  run --separate-stderr dotyard link --force git
+  assert_exit_code 1
+  assert_file_text "$FAKE_HOME/.gitconfig" "my own"
+  assert_file_text "$FAKE_HOME/.config/git/ignore/file" "my own too"
+  assert_same_text "" "$(find "$FAKE_HOME" -name "*.dotyard-*")"
+}
+
+@test "Ctrl-C while --force makes a link puts the file back" {
+  skip_without_terminal_support
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  # A pretend ln that presses Ctrl-C: the signal goes to everything that runs on
+  # this terminal, which is one that dotyard_with_answer made.
+  printf '#!/bin/sh\nkill -INT 0\nsleep 5\n' >"$FAKE_MACHINE/commands/ln"
+  chmod 755 "$FAKE_MACHINE/commands/ln"
+  run dotyard_with_answer "" link --force git
+  assert_exit_code 130
+  assert_file_text "$FAKE_HOME/.gitconfig" "my own"
+  assert_same_text "" "$(find "$FAKE_HOME" -name "*.dotyard-*")"
+}
+
+@test "a file that can't be put back is named" {
+  echo "my own" >"$FAKE_HOME/.gitconfig"
+  # A pretend ln that makes something else there, and then fails.
+  printf '#!/bin/sh\nfor path in "$@"; do :; done\necho other >"$path"\nexit 1\n' >"$FAKE_MACHINE/commands/ln"
+  chmod 755 "$FAKE_MACHINE/commands/ln"
+  run --separate-stderr dotyard link --force git
+  assert_exit_code 1
+  assert_contains "$stderr" "what was there is now at ~/.gitconfig.dotyard-"
+  assert_file_text "$FAKE_HOME"/.gitconfig.dotyard-* "my own"
 }

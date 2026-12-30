@@ -2,6 +2,15 @@
 #
 # create_symlink does that, also for dotyard's own command. What is in the way
 # is only replaced after asking, or with --force. A file is backed up first.
+#
+# Nothing is deleted before the link is there. What is in the way is first moved
+# aside in its own folder, and goes back when the link can't be made or when the
+# user presses Ctrl-C. secret-files.sh uses the same functions.
+
+# What was moved aside: the place it came from, and where it is now. Both are empty
+# when nothing is.
+MOVED_FROM=""
+MOVED_TO=""
 
 # Makes a link in the home folder. A link that is already right is left alone.
 #   $1: the tool, for messages
@@ -44,12 +53,10 @@ create_symlink() {
   create_folder_for_link "$(dirname "$destination_path")"
   if ! run_cmd ln -s "$source_path" "$destination_path"; then
     log error "$tool: couldn't link $shown_destination -> $shown_source"
-    # Only then clear_away_file has just moved the user's file aside.
-    if [[ $state == file && $FORCE != true ]]; then
-      put_back_file "$tool" "$destination" || true
-    fi
+    put_back_what_was_moved || true
     return 1
   fi
+  delete_what_was_moved
   if [[ $DRY_RUN != true ]]; then
     log success "$tool: linked $shown_destination -> $shown_source"
     show_link_details "$destination_path"
@@ -94,8 +101,95 @@ clear_the_way_for_link() {
   esac
 }
 
-# Backs up a real file, after asking. With --force it is removed without a
-# backup.
+# Moves something aside in its own folder, to make room for a link or a file.
+#   $1: the tool
+#   $2: the full path
+#   $3: the full path to move it to. With the backup suffix it is a backup, and
+#       delete_what_was_moved keeps it.
+# Exit code: 1 when it is still in its place, after saying so.
+move_aside() {
+  local tool="$1" path="$2" new_path="$3"
+  if [[ $DRY_RUN == true ]]; then
+    run_cmd mv "$path" "$new_path"
+    return 0
+  fi
+  # mv would replace a file that is there, or go inside a folder.
+  if [[ -e $new_path || -L $new_path ]]; then
+    log error "$tool: $(shorten_home_path "$new_path") is in the way; check it and move it away. Left $(shorten_home_path "$path") alone"
+    return 1
+  fi
+  undo_replacement_when_stopped
+  MOVED_FROM="$path"
+  MOVED_TO="$new_path"
+  if ! run_cmd mv "$path" "$new_path"; then
+    log error "$tool: couldn't move $(shorten_home_path "$path") to $(shorten_home_path "$new_path"); left it alone"
+    put_back_what_was_moved || true
+    return 1
+  fi
+}
+
+# Prints where to move something that --force replaces: in the same folder, so that
+# moving it back can't fail halfway. $$ is the number of this process.
+#   $1: the full path
+print_temporary_place() {
+  echo "$1.dotyard-$$"
+}
+
+# Puts back what was moved aside, because the new link or file couldn't be made.
+# Does nothing when nothing was moved.
+# Exit code: 1 when it couldn't, after saying where it is.
+put_back_what_was_moved() {
+  local moved_from="$MOVED_FROM" moved_to="$MOVED_TO" is_back=true
+  if [[ -n $moved_to && (-e $moved_to || -L $moved_to) ]]; then
+    # Never replace something that is there by now.
+    if [[ -e $moved_from || -L $moved_from ]] || ! run_cmd mv "$moved_to" "$moved_from"; then
+      log error "couldn't put $(shorten_home_path "$moved_from") back; what was there is now at $(shorten_home_path "$moved_to")"
+      is_back=false
+    else
+      log warn "put back what was at $(shorten_home_path "$moved_from")"
+    fi
+  fi
+  forget_what_was_moved
+  [[ $is_back == true ]]
+}
+
+# Deletes what was moved aside, now that the new link or file is there. A backup
+# stays. Does nothing when nothing was moved.
+delete_what_was_moved() {
+  if [[ -n $MOVED_TO && $MOVED_TO != "$MOVED_FROM$BACKUP_SUFFIX" ]] && ! run_cmd rm -rf "$MOVED_TO"; then
+    log warn "couldn't delete all of what was at $(shorten_home_path "$MOVED_FROM"); the rest is at $(shorten_home_path "$MOVED_TO")"
+  fi
+  forget_what_was_moved
+}
+
+# Ends a replacement: a signal just stops dotyard again.
+forget_what_was_moved() {
+  MOVED_FROM=""
+  MOVED_TO=""
+  trap - INT TERM HUP
+}
+
+# From here on, Ctrl-C and the other signals that stop dotyard first undo a
+# replacement that isn't finished.
+undo_replacement_when_stopped() {
+  # The numbers are the exit codes that Bash gives for these signals.
+  trap 'undo_replacement_and_stop 130' INT
+  trap 'undo_replacement_and_stop 143' TERM
+  trap 'undo_replacement_and_stop 129' HUP
+}
+
+# Runs when a signal stops dotyard during a replacement.
+#   $1: the exit code
+undo_replacement_and_stop() {
+  # A second Ctrl-C must not stop this halfway.
+  trap '' INT TERM HUP
+  remove_new_secret_file
+  put_back_what_was_moved || true
+  exit "$1"
+}
+
+# Backs up a real file, after asking. With --force there is no backup, and it is
+# deleted once the link is there.
 #   $1: the tool
 #   $2: the destination, a path in the home folder
 # Exit code: 1 when it was left alone, also because the backup failed.
@@ -104,8 +198,8 @@ clear_away_file() {
   local backup_path="$destination_path$BACKUP_SUFFIX" shown_backup="$shown_destination$BACKUP_SUFFIX"
   if [[ $FORCE == true ]]; then
     log warn "$tool: --force: replacing the real file $shown_destination, no backup"
-    run_cmd rm -f "$destination_path"
-    return 0
+    move_aside "$tool" "$destination_path" "$(print_temporary_place "$destination_path")"
+    return
   fi
 
   # Never replace an older backup.
@@ -119,29 +213,13 @@ clear_away_file() {
     log warn "$tool: left $shown_destination alone"
     return 1
   fi
-  if ! run_cmd mv "$destination_path" "$backup_path"; then
-    log error "$tool: couldn't back up $shown_destination to $shown_backup; left it alone"
+  if ! move_aside "$tool" "$destination_path" "$backup_path"; then
+    log error "$tool: couldn't back up $shown_destination to $shown_backup"
     return 1
   fi
   if [[ $DRY_RUN != true ]]; then
     log warn "$tool: backup made: $shown_backup (delete it once you're sure)"
   fi
-}
-
-# Puts the user's file back that clear_away_file has just backed up, because the
-# link couldn't be made.
-#   $1: the tool
-#   $2: the destination, a path in the home folder
-# Exit code: 1 when it is still in the backup, after saying so.
-put_back_file() {
-  local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
-  local backup_path="$destination_path$BACKUP_SUFFIX"
-  # Never replace something that is there by now.
-  if [[ -e $destination_path || -L $destination_path ]] || ! run_cmd mv "$backup_path" "$destination_path"; then
-    log error "$tool: couldn't put your file back; it is at $shown_destination$BACKUP_SUFFIX"
-    return 1
-  fi
-  log success "$tool: put your file back at $shown_destination"
 }
 
 # Removes a real folder, but only with --force: there is no backup.
@@ -159,7 +237,7 @@ clear_away_folder() {
     return 1
   fi
   log warn "$tool: --force: deleting the real folder $shown_destination, no backup"
-  run_cmd rm -rf "$destination_path"
+  move_aside "$tool" "$destination_path" "$(print_temporary_place "$destination_path")"
 }
 
 # Removes a link to something else, after asking.
@@ -178,5 +256,5 @@ clear_away_other_link() {
   if [[ $DRY_RUN != true ]]; then
     log info "$tool: replacing the symlink $shown_destination (was -> $link_target)"
   fi
-  run_cmd rm -f "$destination_path"
+  move_aside "$tool" "$destination_path" "$(print_temporary_place "$destination_path")"
 }

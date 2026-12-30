@@ -10,6 +10,18 @@ readonly GENERATED_FILE_LINE="# GENERATED FILE: do not edit. Changes here are ov
 # How many lines dotyard puts above the content. See write_filled_file.
 readonly GENERATED_HEADER_LINES=5
 
+# The new file while it is being filled in, with real values in it. Empty otherwise.
+NEW_SECRET_FILE=""
+
+# Deletes what is left of the new file, so that no values stay behind.
+remove_new_secret_file() {
+  if [[ -n $NEW_SECRET_FILE ]]; then
+    # write_filled_file makes the one with .full.
+    rm -f "$NEW_SECRET_FILE" "$NEW_SECRET_FILE.full"
+    NEW_SECRET_FILE=""
+  fi
+}
+
 # Says whether a file is one that dotyard filled in, and not the user's own.
 #   $1: the full path of the file
 file_is_filled_in_by_dotyard() {
@@ -73,21 +85,22 @@ clear_the_way_for_secret_file() {
 #   $1: the tool
 #   $2: the full path of the source
 #   $3: the SHA-256 of the source
-#   $4: the file with the content. It is gone afterwards.
+#   $4: the file with the content
 #   $5: the full path to write to
+# Exit code: 1 when it failed. What is at the full path is then still the same.
 write_filled_file() {
   local tool="$1" source_path="$2" source_checksum="$3" content_file="$4" destination_path="$5"
-  {
+  if ! {
     printf '%s\n' "$GENERATED_FILE_LINE" \
       "# Source: $(shorten_home_path "$source_path") (op:// references filled in by op inject)" \
       "# Source-SHA256: $source_checksum" \
       "# Edit the source, then run: dotyard link $tool" \
-      "# Generated: $(current_timestamp)"
-    cat "$content_file"
-  } >"$content_file.full"
-  chmod 600 "$content_file.full"
-  rm -f "$content_file"
-  mv -f "$content_file.full" "$destination_path"
+      "# Generated: $(current_timestamp)" &&
+      cat "$content_file"
+  } >"$content_file.full" || ! chmod 600 "$content_file.full" || ! mv -f "$content_file.full" "$destination_path"; then
+    log error "$tool: couldn't write $(shorten_home_path "$destination_path")"
+    return 1
+  fi
 }
 
 # Fills in a config file from 1Password. Does nothing when it was filled in from
@@ -102,7 +115,7 @@ create_file_with_secrets() {
   local destination_path="$HOME/$3" shown_destination="~/$3"
   # For messages: the path from the repo, config/ssh/config.
   local shown_source="${source_path#"$DOTYARD_REPO"/}"
-  local source_checksum content_file error_text
+  local source_checksum
   if [[ ! -f $source_path ]]; then
     log error "$tool: source $shown_source doesn't exist"
     return 1
@@ -122,13 +135,36 @@ create_file_with_secrets() {
 
   # When signing in fails, op inject says what is wrong.
   sign_in_to_one_password_once || true
-  mkdir -p "$(dirname "$destination_path")"
+  if ! replace_secret_file "$tool" "$source_path" "$3" "$source_checksum"; then
+    remove_new_secret_file
+    put_back_what_was_moved || true
+    return 1
+  fi
+  remove_new_secret_file
+  delete_what_was_moved
+}
+
+# Fills in the new file and puts it in its place. The caller deletes what is left of
+# the new file, and puts back or deletes what was in the way.
+#   $1: the tool
+#   $2: the full path of the source
+#   $3: the destination, a path in the home folder
+#   $4: the SHA-256 of the source
+# Exit code: 1 when the file isn't in place afterwards.
+replace_secret_file() {
+  local tool="$1" source_path="$2" source_checksum="$4" error_text
+  local destination_path="$HOME/$3" shown_destination="~/$3"
+  local shown_source="${source_path#"$DOTYARD_REPO"/}"
+  undo_replacement_when_stopped
   # mktemp makes a file that only the user can read.
-  content_file="$(mktemp "$(dirname "$destination_path")/.dotyard-inject.XXXXXX")"
+  if ! mkdir -p "$(dirname "$destination_path")" ||
+    ! NEW_SECRET_FILE="$(mktemp "$(dirname "$destination_path")/.dotyard-inject.XXXXXX")"; then
+    log error "$tool: couldn't make a file in $(shorten_home_path "$(dirname "$destination_path")")"
+    return 1
+  fi
   log info "running: op inject -i $shown_source -o $shown_destination"
   # Keeps only the errors: stderr goes to the variable, stdout nowhere.
-  if ! error_text="$(op inject -f -i "$source_path" -o "$content_file" 2>&1 >/dev/null)"; then
-    rm -f "$content_file"
+  if ! error_text="$(op inject -f -i "$source_path" -o "$NEW_SECRET_FILE" 2>&1 >/dev/null)"; then
     log error "$tool: op inject failed for $shown_destination (is 1Password unlocked?)"
     # Not in the message above: that also goes to the system's journal, and op's
     # own words can have the names of vaults and items.
@@ -136,25 +172,25 @@ create_file_with_secrets() {
     write_to_log_file "DEBUG" "  > $error_text"
     return 1
   fi
-  chmod 600 "$content_file"
+  # op can have made the file again.
+  if ! chmod 600 "$NEW_SECRET_FILE"; then
+    log error "$tool: couldn't make the new $shown_destination readable only by you"
+    return 1
+  fi
 
   # --force, but the values in 1Password are still the same. Compared as text,
   # because small systems don't have cmp.
   if filled_file_has_source "$destination_path" "$source_checksum" &&
-    [[ $(tail -n "+$((GENERATED_HEADER_LINES + 1))" "$destination_path") == "$(<"$content_file")" ]]; then
-    rm -f "$content_file"
+    [[ $(tail -n "+$((GENERATED_HEADER_LINES + 1))" "$destination_path") == "$(<"$NEW_SECRET_FILE")" ]]; then
     SOMETHING_CHANGED=false
     log unchanged "$tool: already up to date: $shown_destination (filled in from 1Password)"
     return 0
   fi
   # Only now, so that the user's file stays when op can't fill in the new one.
-  if ! clear_the_way_for_secret_file "$tool" "$source_path" "$3"; then
-    rm -f "$content_file"
-    return 1
-  fi
+  clear_the_way_for_secret_file "$tool" "$source_path" "$3" || return 1
   if [[ -L $destination_path ]]; then
     log info "$tool: replacing the symlink $shown_destination with the filled-in file"
   fi
-  write_filled_file "$tool" "$source_path" "$source_checksum" "$content_file" "$destination_path"
+  write_filled_file "$tool" "$source_path" "$source_checksum" "$NEW_SECRET_FILE" "$destination_path" || return 1
   log success "$tool: filled $shown_destination from $shown_source (owner-only)"
 }

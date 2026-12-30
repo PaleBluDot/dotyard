@@ -124,3 +124,41 @@ create_own_link() {
   assert_contains "$(cat "$SECRET_FILE")" "value: pretend-secret"
   assert_file_text "$DOTFILES_REPO/config/git/ignore" "value: op://vault/item/field"
 }
+
+# Checks that link fails, that the user's file is still there, and that no file with
+# a secret stays behind.
+assert_link_keeps_own_file() {
+  run --separate-stderr dotyard link --force git
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't write ~/.config/git/ignore"
+  assert_file_text "$SECRET_FILE" "my own"
+  assert_same_text "ignore" "$(ls -A "$(dirname "$SECRET_FILE")")"
+}
+
+@test "a filled-in file that can't be moved to its place leaves the old one" {
+  create_own_file
+  printf '#!/bin/sh\ncase "$*" in *.full*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$FAKE_MACHINE/commands/mv"
+  chmod 755 "$FAKE_MACHINE/commands/mv"
+  assert_link_keeps_own_file
+}
+
+@test "a filled-in file that can't be written leaves the old one" {
+  create_own_file
+  # A pretend cat that stops halfway, as on a full disk.
+  printf '#!/bin/sh\ncase "$*" in *.dotyard-inject*) echo half; exit 1 ;; esac\nexec /bin/cat "$@"\n' >"$FAKE_MACHINE/commands/cat"
+  chmod 755 "$FAKE_MACHINE/commands/cat"
+  assert_link_keeps_own_file
+}
+
+@test "Ctrl-C while 1Password fills in a file leaves nothing behind" {
+  skip_without_terminal_support
+  create_own_file
+  rm "$FAKE_MACHINE/commands/op"
+  # A pretend op that writes a secret and then presses Ctrl-C.
+  printf '#!/bin/sh\n[ "$1" = inject ] || exit 0\necho pretend-secret >"$6"\nkill -INT 0\nsleep 5\n' >"$FAKE_MACHINE/commands/op"
+  chmod 755 "$FAKE_MACHINE/commands/op"
+  run dotyard_with_answer "" link --force git
+  assert_exit_code 130
+  assert_file_text "$SECRET_FILE" "my own"
+  assert_same_text "ignore" "$(ls -A "$(dirname "$SECRET_FILE")")"
+}
