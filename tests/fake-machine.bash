@@ -6,8 +6,7 @@
 # exit code. They never call its functions, so its code can change freely.
 #
 # Settings, from the environment:
-#   DOTYARD_BIN   the dotyard file to test. Default: a fresh scripts/build,
-#                 or the dotyard file in the repo when there is no build.
+#   DOTYARD_BIN   the dotyard file to test. Default: a fresh scripts/build.
 #   TEST_BASH     the Bash that runs dotyard. Default: bash.
 #   TEST_TOOLS    where tests/install-test-tools put yq.
 #
@@ -41,13 +40,11 @@ copy_dotyard_to_test() {
       TESTING_LAUNCHER=true
       cp -R "$(dirname "$DOTYARD_BIN")/src" "$destination_folder/src"
     fi
-  elif [[ -f $PROJECT_FOLDER/scripts/build ]]; then
+  else
     if [[ ! -f $built_program ]]; then
       "$PROJECT_FOLDER/scripts/build" --output "$built_program" >/dev/null
     fi
     cp "$built_program" "$destination_folder/dotyard"
-  else
-    cp "$PROJECT_FOLDER/dotyard" "$destination_folder/dotyard"
   fi
   chmod 755 "$destination_folder/dotyard"
 }

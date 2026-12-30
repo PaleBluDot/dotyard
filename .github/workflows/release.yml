@@ -50,14 +50,7 @@ jobs:
         shell: bash
         run: scripts/next-version | tee -a "$GITHUB_OUTPUT"
 
-      # Until scripts/build is in the repo, the steps below are skipped and
-      # the job still passes.
-      - name: Say that the build is skipped
-        if: hashFiles('scripts/build') == ''
-        run: echo "::notice::scripts/build isn't in the repo yet, so nothing was built."
-
       - name: Build and package dotyard
-        if: hashFiles('scripts/build') != ''
         env:
           VERSION: ${{ steps.next-version.outputs.version }}
         run: |
@@ -67,7 +60,6 @@ jobs:
           cat dist/release-notes.md >>"$GITHUB_STEP_SUMMARY"
 
       - name: Keep the files for the publish job
-        if: hashFiles('scripts/build') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
