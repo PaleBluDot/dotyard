@@ -8,10 +8,12 @@
 #   $1: the tool
 find_package_of_tool() {
   local tool="$1" command_path real_command_path=""
-  command_path="$(command -v "$tool" 2>/dev/null || true)"
+  # type -P only finds programs on PATH. command -v would also find dotyard's own
+  # functions and Bash's builtins, and those have no package.
+  command_path="$(type -P "$tool" || true)"
   if [[ -z $command_path ]]; then
     # A config folder can have capitals that the command doesn't have.
-    command_path="$(command -v "$(tr '[:upper:]' '[:lower:]' <<<"$tool")" 2>/dev/null || true)"
+    command_path="$(type -P "$(tr '[:upper:]' '[:lower:]' <<<"$tool")" || true)"
   fi
   if [[ -n $command_path ]]; then
     # The package manager knows the file itself, and not always a link to it.

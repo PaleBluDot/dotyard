@@ -1,6 +1,10 @@
 # Says whether a tool is installed and linked, its version, and where it is.
 #
 # Nothing is changed here.
+#
+# A tool's name can come from the dotfiles repo, and somebody else can have made
+# that. So its command is looked up with type -P, which only finds programs on
+# PATH. command -v would also find dotyard's own functions and Bash's builtins.
 
 # Says whether a tool is installed: its command is there, or the package manager
 # has its package. Apps such as 1Password have no command. A tool with several
@@ -13,7 +17,7 @@ tool_is_installed() {
   package="$TOOL_PACKAGE"
   if [[ $package != *" "* ]]; then
     set_tool_command "$tool"
-    if command -v "$TOOL_COMMAND" >/dev/null 2>&1; then
+    if type -P "$TOOL_COMMAND" >/dev/null; then
       return 0
     fi
   fi
@@ -34,7 +38,7 @@ print_tool_location() {
     echo "$manager packages ${package// /, }"
     return 0
   fi
-  if command_path="$(command -v "$(print_tool_command "$tool")" 2>/dev/null)"; then
+  if command_path="$(type -P "$(print_tool_command "$tool")")"; then
     echo "$command_path"
     return 0
   fi
@@ -61,12 +65,18 @@ print_installed_version() {
 
 # Asks a command for its version and prints it: 4.32.0 when the answer is
 # "aether 4.32.0". Without a number in the answer it prints the whole first
-# line, and "unknown" when there is no answer.
+# line, and "unknown" when there is no answer or no such program.
 #   $1: the command
 print_command_version() {
-  local answer version_number
+  local command_path answer version_number
+  # Run the path that was found, never the name: Bash would run a function of
+  # dotyard with that name first.
+  if ! command_path="$(type -P "$1")"; then
+    echo "unknown"
+    return 0
+  fi
   # </dev/null, so a program that doesn't know --version can't wait for input.
-  if ! answer="$("$1" --version </dev/null 2>&1)" || [[ -z $answer ]]; then
+  if ! answer="$("$command_path" --version </dev/null 2>&1)" || [[ -z $answer ]]; then
     echo "unknown"
     return 0
   fi
