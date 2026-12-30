@@ -280,11 +280,14 @@ yay = some-aur-package
   machine, dotyard warns and skips the line.
 - `dotyard unlink` and `dotyard wipe` never remove them. A package you take off the
   list stays installed.
-- A name that starts with a dash or has odd characters in it is a mistake.
+- A name that starts or ends with a dash or has odd characters in it is a mistake.
+  So are web addresses and groups such as `@development`. Only names for `brew`,
+  `scoop` and `npm` can have a `/`, such as `my-tap/tools/fd`.
 
 `dotyard doctor` lists the packages you installed by hand that belong to no tool and
 aren't here yet, with the line to add. It never adds them itself. On Debian and
-Ubuntu, that list can also have packages that the system's installer put there.
+Ubuntu, it leaves out the basic system, kernels, metapackages, the boot loader and
+packages that another installed package depends on or recommends.
 
 ### Change a manifest
 

@@ -17,16 +17,15 @@ note_is_too_long() {
 # how many more there are.
 #   $@: the names
 join_names_for_note() {
-  local name joined_names="" shown_count=0
-  for name in "$@"; do
-    if note_is_too_long "$#" && [[ $shown_count -eq $MAX_NAMES_IN_NOTE ]]; then
-      joined_names+=" and $(($# - shown_count)) more"
-      break
-    fi
+  local name joined_names="" shown_count=$# left_out=""
+  if note_is_too_long "$#"; then
+    shown_count=$MAX_NAMES_IN_NOTE
+    left_out=" and $(($# - shown_count)) more"
+  fi
+  for name in "${@:1:shown_count}"; do
     joined_names="${joined_names:+$joined_names, }$name"
-    shown_count=$((shown_count + 1))
   done
-  echo "$joined_names"
+  echo "$joined_names$left_out"
 }
 
 # ─── Packages installed by hand ─────────────────────────────────────────
@@ -36,11 +35,58 @@ join_names_for_note() {
 #   $1: the package manager
 list_hand_installed_packages() {
   case "$1" in
-    pacman) pacman -Qqe ;;
-    apt) apt-mark showmanual ;;
+    # t leaves out what another installed package needs or can use.
+    pacman) pacman -Qqet ;;
+    apt) list_hand_installed_apt_packages ;;
     dnf) dnf repoquery --userinstalled --qf '%{name}\n' ;;
-    brew) brew leaves --installed-on-request ;;
+    brew)
+      brew leaves --installed-on-request
+      # The apps, which brew leaves doesn't know. Only macOS has them.
+      if [[ $DOTYARD_OS == macos ]]; then
+        brew list --cask -1
+      fi
+      ;;
   esac 2>/dev/null
+}
+
+# Prints the packages that apt has as installed by hand, without the ones that the
+# installer of Debian or Ubuntu put there. apt can't tell those apart, so this
+# leaves out what another installed package depends on or recommends, what belongs
+# to the basic system, and kernels, metapackages and the boot loader.
+# Exit code: not 0 when apt-mark or dpkg-query fails.
+list_hand_installed_apt_packages() {
+  local manual_packages
+  manual_packages="$(apt-mark showmanual)" || return 1
+  # awk first gets the names from apt-mark, one per line, and then a line with five
+  # parts for every package that dpkg knows.
+  {
+    printf '%s\n' "$manual_packages"
+    dpkg-query -W -f='${db:Status-Status}\t${Package}\t${Priority}\t${Section}\t${Pre-Depends}, ${Depends}, ${Recommends}\n'
+  } | awk -F '\t' '
+    NF == 1 { manual_packages[++manual_count] = $1; next }
+    # A package that was removed can still be in the list, with another status.
+    $1 != "installed" { next }
+    {
+      # A section can have the part of the archive in front: universe/metapackages.
+      if ($3 ~ /^(required|important|standard)$/ || $4 ~ /(^|\/)(kernel|metapackages)$/ || $2 ~ /^(grub|shim)/) {
+        left_out[$2] = 1
+      }
+      # Such as: libc6 (>= 2.38), python3:any, default-mta | mail-transport-agent
+      dependency_count = split($5, dependencies, /[,|]/)
+      for (number = 1; number <= dependency_count; number++) {
+        gsub(/\(.*\)| /, "", dependencies[number])
+        sub(/:.*/, "", dependencies[number])
+        left_out[dependencies[number]] = 1
+      }
+    }
+    END {
+      for (number = 1; number <= manual_count; number++) {
+        # Only packages for another processor have it in their name: libc6:i386.
+        name = manual_packages[number]
+        sub(/:.*/, "", name)
+        if (!(name in left_out)) print manual_packages[number]
+      }
+    }'
 }
 
 # Prints the packages of all tools on this machine, one per line.
@@ -61,14 +107,16 @@ list_packages_of_tools() {
 #   $1: the package manager
 #   $2: the packages of all tools, one per line
 note_hand_installed_packages_of() {
-  local manager="$1" known_packages="$2" listed_packages hand_installed_packages package
+  local manager="$1" known_packages="$2" listed_packages hand_installed_packages package where_to_put_it
   local -a unknown_packages=()
-  listed_packages="$(list_extra_packages "$manager")"
+  listed_packages="$(print_extra_packages "$manager")"
   known_packages+=$'\n'"$listed_packages"
   # pacman also lists the packages from the AUR.
   if [[ $manager == pacman ]]; then
-    known_packages+=$'\n'"$(list_extra_packages yay)"$'\n'"$(list_extra_packages paru)"
+    known_packages+=$'\n'"$(print_extra_packages yay)"$'\n'"$(print_extra_packages paru)"
   fi
+  # One package per line, for is_line_in_list.
+  known_packages="${known_packages// /$'\n'}"
   # Without an answer from the package manager there is nothing to note.
   hand_installed_packages="$(list_hand_installed_packages "$manager")" || return 0
   while IFS= read -r package; do
@@ -84,10 +132,15 @@ note_hand_installed_packages_of() {
   if note_is_too_long "${#unknown_packages[@]}"; then
     log info "to see them all, with the line for dotyard.conf: dotyard doctor -v"
   else
-    # The packages that are listed already are in it too, because a package manager
-    # can have only one line.
-    listed_packages="${listed_packages//$'\n'/ }"
-    log info "to get them back after a reinstall, put this line under [[packages]] in $(shorten_home_path "$DOTYARD_CONFIG"): $manager = ${listed_packages:+$listed_packages }${unknown_packages[*]}"
+    # A package manager can have only one line: a second one is a mistake that
+    # stops link. So the new line has the listed packages too.
+    where_to_put_it="put this line under [[packages]]"
+    if [[ -n $listed_packages ]]; then
+      where_to_put_it="replace the $manager line under [[packages]] with this one"
+    fi
+    log info "to get them back after a reinstall, $where_to_put_it in $(shorten_home_path "$DOTYARD_CONFIG"):"
+    # Without [INFO] in front, so that the whole line can be copied.
+    print_result "$manager = ${listed_packages:+$listed_packages }${unknown_packages[*]}"
   fi
 }
 
@@ -145,7 +198,7 @@ path_is_covered_by_list() {
 # list: they are in no commit and in no backup. A folder that is ignored as a whole
 # counts as one.
 note_ignored_files_without_backup() {
-  local backed_up_paths real_repo ignored_path
+  local backed_up_paths real_repo ignored_path last_folder="" backup_list
   local -a unprotected_paths=()
   if [[ -z $DOTYARD_REPO || ! -d $DOTYARD_REPO ]] || ! command -v git >/dev/null 2>&1; then
     return 0
@@ -158,7 +211,14 @@ note_ignored_files_without_backup() {
   real_repo="$(resolve_symlinks "$DOTYARD_REPO")"
   # -z: a zero byte after each path, because a name can have any other character.
   while IFS= read -r -d '' ignored_path; do
+    # git can print a folder and then also what is in it. The folder is enough.
+    if [[ -n $last_folder && $ignored_path == "$last_folder"* ]]; then
+      continue
+    fi
     # git puts a slash after a folder.
+    if [[ $ignored_path == */ ]]; then
+      last_folder="$ignored_path"
+    fi
     ignored_path="${ignored_path%/}"
     if ! path_is_covered_by_list "$real_repo/$ignored_path" "$backed_up_paths"; then
       unprotected_paths+=("$ignored_path")
@@ -172,5 +232,12 @@ note_ignored_files_without_backup() {
   if note_is_too_long "${#unprotected_paths[@]}"; then
     log info "to see them all: dotyard doctor -v"
   fi
-  log info "to back one up, add it to $(shorten_home_path "$(print_backup_list_path)"), such as: path = $(shorten_home_path "$real_repo/${unprotected_paths[0]}")"
+  backup_list="$(print_backup_list_path)"
+  if [[ -f $backup_list ]]; then
+    log info "to back one up, add a line such as this one to $(shorten_home_path "$backup_list"), under a [[section]] for this machine:"
+  else
+    log info "to back one up, make $(shorten_home_path "$backup_list") with lines such as these, under a [[section]] for this machine:"
+    print_result "[[dotfiles]]"
+  fi
+  print_result "path = $(shorten_home_path "$real_repo/${unprotected_paths[0]}")"
 }

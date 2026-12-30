@@ -30,6 +30,14 @@ install_by_hand() {
   done
 }
 
+# Says what dpkg-query knows about a pretend package.
+# Argument 1: the package. Argument 2: its priority. Argument 3: its section.
+# Argument 4: what it depends on.
+describe_package() {
+  mkdir -p "$FAKE_MACHINE/package-details"
+  printf '%s\t%s\t%s\n' "$2" "$3" "$4" >"$FAKE_MACHINE/package-details/$1"
+}
+
 # Checks that a pretend package is installed. Argument 1: the package.
 assert_package_installed() {
   if [[ ! -f $FAKE_MACHINE/installed-packages/$1 ]]; then
@@ -63,6 +71,17 @@ assert_package_installed() {
   assert_nothing_at "$FAKE_MACHINE/installed-packages/htop"
 }
 
+@test "a package that fails is in the summary, and the others are installed" {
+  write_config_with_packages "$SYSTEM_MANAGER = no-such-package htop"
+  # There is only a summary with more than one tool.
+  dotyard link git fd
+  run --separate-stderr dotyard link
+  assert_exit_code 1
+  assert_contains "$stderr" "extra package no-such-package: installing it with $SYSTEM_MANAGER failed"
+  assert_contains "$output" "failed: no-such-package"
+  assert_package_installed htop
+}
+
 @test "a dry run shows the packages and installs nothing" {
   write_config_with_packages "$SYSTEM_MANAGER = htop"
   local files_before
@@ -91,7 +110,7 @@ assert_package_installed() {
 
 @test "a wrong package name is reported with its line, and nothing is installed" {
   local wrong_name
-  for wrong_name in "--purge" "-" "a;b" "*" '$(id)'; do
+  for wrong_name in "--purge" "-" "jq-" "a;b" "*" '$(id)'; do
     write_config_with_packages "$SYSTEM_MANAGER = htop $wrong_name"
     run --separate-stderr dotyard link
     assert_exit_code 1
@@ -116,7 +135,9 @@ assert_package_installed() {
   assert_exit_code 0
   # git belongs to a tool, and htop is in dotyard.conf.
   assert_contains "$output" "aren't in dotyard.conf: 2 (jq, tree)"
-  assert_contains "$output" "$SYSTEM_MANAGER = htop jq tree"
+  # A second line for the same package manager would be a mistake.
+  assert_contains "$output" "replace the $SYSTEM_MANAGER line under [[packages]]"
+  assert_contains "$output" $'\n'"$SYSTEM_MANAGER = htop jq tree"$'\n'
   assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before"
 
   write_config_with_packages "$SYSTEM_MANAGER = htop jq tree"
@@ -134,7 +155,22 @@ assert_package_installed() {
   assert_contains "$output" "dotyard doctor -v"
   run --separate-stderr dotyard doctor -v
   assert_exit_code 0
-  assert_contains "$output" "$SYSTEM_MANAGER = p01 p02 p03 p04 p05 p06 p07 p08 p09 p10 p11 p12"
+  assert_contains "$output" "put this line under [[packages]]"
+  assert_contains "$output" $'\n'"$SYSTEM_MANAGER = p01 p02 p03 p04 p05 p06 p07 p08 p09 p10 p11 p12"$'\n'
+}
+
+@test "doctor leaves out what the installer of Debian or Ubuntu put there" {
+  skip_on_macos
+  write_config_with_packages
+  install_by_hand my-app needed-library second-choice login-basics linux-image \
+    ubuntu-desktop grub-pc shim-signed g++
+  describe_package my-app optional universe/editors ", needed-library:any (>= 1:2.0), first-choice | second-choice, "
+  describe_package login-basics required admin ""
+  describe_package linux-image optional kernel ""
+  describe_package ubuntu-desktop optional universe/metapackages ""
+  run --separate-stderr dotyard doctor
+  assert_exit_code 0
+  assert_contains "$output" "aren't in dotyard.conf: 2 (g++, my-app)"
 }
 
 @test "doctor lists ignored files that backup.conf doesn't have" {
@@ -145,6 +181,8 @@ assert_package_installed() {
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_contains "$output" "a reinstall would lose them: 3 (config/fd/cache, config/git/one.key, config/git/two.key)"
+  # There is no backup.conf yet, so the line needs a section above it.
+  assert_contains "$output" $'\n[[dotfiles]]\n'"path = $DOTFILES_REPO/config/fd/cache"$'\n'
 
   # A listed file, and a folder above one. An entry for another machine doesn't count.
   printf '%s\n' "[[git]]" "path = $DOTFILES_REPO/config/git/one.key" \
@@ -154,10 +192,23 @@ assert_package_installed() {
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_contains "$output" "a reinstall would lose them: 1 (config/git/two.key)"
+  assert_contains "$output" "under a [[section]] for this machine"
+  assert_contains "$output" $'\n'"path = $DOTFILES_REPO/config/git/two.key"$'\n'
+  assert_not_contains "$output" "[[dotfiles]]"
 
   # With a mistake in the list, doctor says that it can't tell.
   echo "[[broken]" >>"$DOTFILES_REPO/config/dotyard/backup.conf"
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_contains "$stderr" "backup.conf has a mistake in it"
+}
+
+@test "doctor names an ignored folder once, without what is in it" {
+  echo "*.key" >"$DOTFILES_REPO/.gitignore"
+  # git prints a folder with only ignored files in it, and then those files too.
+  mkdir -p "$DOTFILES_REPO/keys/old"
+  touch "$DOTFILES_REPO/keys/one.key" "$DOTFILES_REPO/keys/old/two.key" "$DOTFILES_REPO/keys.key"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 0
+  assert_contains "$output" "a reinstall would lose them: 2 (keys.key, keys)"
 }
