@@ -8,8 +8,8 @@
 # (see load-manifest.sh):
 #   MANIFEST_tool_<tool>_HOOK           the full path of the hook
 #   MANIFEST_tool_<tool>_HAS_HOOK       "1" when the hook is for this platform
-#   MANIFEST_tool_<tool>_IS_ONLY_HOOK   "1" when nothing but a hook makes it a
-#                                       tool
+#   MANIFEST_tool_<tool>_IS_ONLY_HOOK   "1" when it has no default package, see
+#                                       tool_has_only_a_hook
 
 # The tool a hook file is for. Set by set_hook_tool.
 HOOK_TOOL=""
@@ -84,10 +84,26 @@ keep_hook() {
   if hook_is_for_this_platform "$hook_path"; then
     printf -v "${TOOL_VARIABLE_PREFIX}_HAS_HOOK" '1'
   fi
-  if ! is_line_in_list "$HOOK_TOOL" "$MANIFEST_TOOL_NAMES"; then
+  if tool_has_only_a_hook "$HOOK_TOOL"; then
     printf -v "${TOOL_VARIABLE_PREFIX}_IS_ONLY_HOOK" '1'
+  fi
+  if ! is_line_in_list "$HOOK_TOOL" "$MANIFEST_TOOL_NAMES"; then
     MANIFEST_TOOL_NAMES+="$HOOK_TOOL"$'\n'
   fi
+}
+
+# Says whether nothing but its hook tells what a tool is: it has no config in the
+# dotfiles repo, no manifest that ships with dotyard, and no package in dotyard.conf.
+# Its name in a list of dotyard.conf doesn't count, because link puts it there. Such a
+# tool can be no program at all, so its name isn't used as a package.
+#   $1: the tool
+tool_has_only_a_hook() {
+  local package_source_variable
+  # Not with tool_field_equals: that would start reading the tools again.
+  set_tool_variable_prefix "$1"
+  package_source_variable="${TOOL_VARIABLE_PREFIX}_SOURCE_package"
+  [[ -z ${!package_source_variable:-} && ! -f $SHIPPED_MANIFESTS_FOLDER/$1.conf ]] &&
+    [[ -z $DOTYARD_TOOLS || ! -e $DOTYARD_TOOLS/$1 ]]
 }
 
 # Puts the tool a hook file is for in HOOK_TOOL: its name, without .sh, .py and
@@ -116,7 +132,7 @@ set_hook_tool() {
 # Finds a header line in a hook, such as "# platforms: debian fedora": a comment
 # with a name, a colon and a value, in one of the first 30 lines. Puts the value
 # in HOOK_HEADER_VALUE, without the spaces around it.
-#   $1: the name before the colon: platforms or dry-run
+#   $1: the name before the colon: platforms, dry-run or run
 #   $2: the path of the hook
 # Exit code: 1 when the hook doesn't have the line, or can't be read.
 set_hook_header_value() {

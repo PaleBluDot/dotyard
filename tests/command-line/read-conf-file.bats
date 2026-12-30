@@ -82,7 +82,7 @@ EOF
 @test "conf file: settings, lists of names, and tools with a dot in their name" {
   cat >"$CONF_FILE" <<'EOF'
 [[settings]]
-theme = starburst
+shell = zsh
 [[required]]
 git
 [[tools]]
@@ -103,7 +103,7 @@ EOF
   read_test_file settings
   assert_exit_code 0
   assert_same_text '1||settings|||
-2||settings||theme|starburst
+2||settings||shell|zsh
 3||required|||
 4||required||git|
 5||tools|||
@@ -208,7 +208,7 @@ git # mine
 [[link]]
 [[.link]]
 EOF
-  assert_mistakes settings '2: unknown key colour in [[settings]] (use one of: repo theme shell log_file backup_suffix check_for_updates)
+  assert_mistakes settings '2: unknown key colour in [[settings]] (use one of: repo shell log_file backup_suffix check_for_updates)
 3: "theme" must be a [[section]], a "key = value" or a # comment
 6: [[tools]] takes one tool name on each line, and nothing else
 7: [[tools]] takes one tool name on each line, and nothing else
@@ -253,38 +253,38 @@ EOF
 # ─── Changing a file ────────────────────────────────────────────────────
 
 @test "conf file: changing one value keeps every other line" {
-  printf '# mine\n[[settings]]\n  # theme = old\ntheme = starburst\n\n[[fd.link]]\ntheme = ~/fd' >"$CONF_FILE"
-  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme 'a & b \ c'
+  printf '# mine\n[[settings]]\n  # log_file = old\nlog_file = ~/log\n\n[[fd.link]]\nlog_file = ~/fd' >"$CONF_FILE"
+  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings log_file '~/a & b \ c'
   assert_exit_code 0
   assert_file_text "$CONF_FILE" '# mine
 [[settings]]
-  # theme = old
-theme = a & b \ c
+  # log_file = old
+log_file = ~/a & b \ c
 
 [[fd.link]]
-theme = ~/fd'
+log_file = ~/fd'
 }
 
 @test "conf file: a new value goes under its section, or in a new one" {
-  printf '[[settings]]\ntheme = starburst\n' >"$CONF_FILE"
-  run_reader set_conf_value "$CONF_FILE" settings shell zsh
+  printf '[[settings]]\nshell = zsh\n' >"$CONF_FILE"
+  run_reader set_conf_value "$CONF_FILE" settings backup_suffix .old
   run_reader set_conf_value "$CONF_FILE" fd.package brew fd
   assert_file_text "$CONF_FILE" '[[settings]]
+backup_suffix = .old
 shell = zsh
-theme = starburst
 
 [[fd.package]]
 brew = fd'
 }
 
 @test "conf file: a value that doesn't fit on a line changes nothing" {
-  printf '[[settings]]\ntheme = starburst\n' >"$CONF_FILE"
-  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme $'a\nb'
+  printf '[[settings]]\nshell = zsh\n' >"$CONF_FILE"
+  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings shell $'a\nb'
   assert_exit_code 1
-  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme ""
+  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings shell ""
   assert_exit_code 1
   assert_file_text "$CONF_FILE" '[[settings]]
-theme = starburst'
+shell = zsh'
 }
 
 @test "conf file: writing names sorts them and keeps the comments" {
@@ -356,13 +356,13 @@ bat
 git
 zsh
 [[settings]]
-theme = starburst'
+shell = zsh'
   printf '%s\n' "$text_with_mistake" >"$CONF_FILE"
   run --separate-stderr run_reader set_conf_names "$CONF_FILE" tools $'bat\nfd'
   assert_exit_code 1
   assert_contains "$stderr" "$CONF_FILE:3: a [[section]] needs two brackets"
   assert_file_text "$CONF_FILE" "$text_with_mistake"
-  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme other
+  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings shell fish
   assert_exit_code 1
   assert_contains "$stderr" "$CONF_FILE:3: a [[section]] needs two brackets"
   assert_file_text "$CONF_FILE" "$text_with_mistake"
@@ -522,7 +522,7 @@ EOF
 
 @test "conf file: writing what the reader would refuse changes nothing" {
   local file_text='[[settings]]
-theme = starburst'
+shell = zsh'
   printf '%s\n' "$file_text" >"$CONF_FILE"
   # Checks one refused value. Arguments: the section, the key and the value.
   assert_value_refused() {
@@ -533,7 +533,7 @@ theme = starburst'
   }
   assert_value_refused settings colour red
   assert_value_refused settings check_for_updates maybe
-  assert_value_refused setting theme red
+  assert_value_refused setting shell zsh
   assert_value_refused fd.links folder "~/fd"
   assert_value_refused hooks bash off
   assert_value_refused fd.tool gui false

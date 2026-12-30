@@ -16,7 +16,7 @@ it shouldn't, and prove it in a container with a second user who plays the attac
 - **Another user on the machine**, who can write in `/tmp`, read the journal, and swap a file or link
   between a check and its use.
 - **The maker of a dotfiles repo** that someone sets up with `dotyard init`. Everything in it is
-  hostile: names, links, git attributes and filters, submodules, settings, themes, its git history. Say
+  hostile: names, links, git attributes and filters, submodules, settings, its git history. Say
   what is normal for a dotfiles repo, which sets your shell files by nature, and what goes further than a
   user expects.
 - **Someone who took over a download**, a release, a package repository or its key.
@@ -40,7 +40,7 @@ Answer for each of these in your report, also when you found nothing.
 - The environment: a false `git` or `curl` in `PATH`, `BASH_ENV`, `IFS`, `CDPATH`, `GIT_DIR`, `GIT_SSH_COMMAND`, an
   empty `HOME`.
 - Names in `/tmp` that can be guessed.
-- Anything from a repo that runs without the user knowing: hooks, themes, extensions, backup commands.
+- Anything from a repo that runs without the user knowing: hooks, extensions, backup commands.
 
 **2. Privacy**
 - What leaves the machine, to whom, when, and does the user know?

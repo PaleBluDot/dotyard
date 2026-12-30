@@ -259,3 +259,124 @@ create_hook_elsewhere() {
   assert_contains "$stderr" "hooks/some-app.sh failed (exit 3)"
   assert_not_contains "$(tools_in_config tools)" "some-app"
 }
+
+# ─── A tool with only a hook ────────────────────────────────────────────
+
+@test "a tool with only a hook gets no package, also when it is in dotyard.conf" {
+  create_hook some-app.sh 'echo "hook ran"'
+  dotyard link some-app
+  assert_same_text "some-app" "$(tools_in_config tools | tr ' ' '\n' | grep some-app)"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_contains "$output" "hook ran"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "some-app"
+}
+
+@test "a tool with a hook and a config, or a line for its package, gets the package" {
+  create_hook some-app.sh 'echo "hook ran"'
+  create_hook other-app.sh 'echo "hook ran"'
+  mkdir "$DOTFILES_REPO/config/some-app"
+  touch "$DOTFILES_REPO/config/some-app/settings"
+  printf '%s\n' '[[other-app.package]]' 'apt = other-package' 'brew = other-package' >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard link some-app other-app
+  assert_exit_code 0
+  assert_contains "$(ls "$FAKE_MACHINE/installed-packages")" "some-app"
+  assert_contains "$(ls "$FAKE_MACHINE/installed-packages")" "other-package"
+}
+
+# ─── "# run: last" ──────────────────────────────────────────────────────
+
+# Makes two hooks that run last and one that doesn't, for tools that come before fd,
+# git and starship in the alphabet. Each says whether the links of fd are there. The
+# ones that run last are made in the wrong order.
+create_last_hooks() {
+  local say_link='if [[ -L $HOME/.config/fd ]]; then echo "$DOTYARD_TOOL: fd is linked"; else echo "$DOTYARD_TOOL: fd is missing"; fi'
+  create_hook b-last.sh '# run: last' "$say_link"
+  create_hook a-last.sh '#!/usr/bin/env bash' '#' '# Runs after the others.' '# run: last' "$say_link"
+  create_hook c-normal.sh "$say_link"
+}
+
+# Prints which hook found the link of fd in $output, one per line.
+list_hook_lines() {
+  grep -E '^(a-last|b-last|c-normal): fd is' <<<"$output"
+}
+
+@test "hooks with run: last run after all tools, in the order of their names" {
+  create_last_hooks
+  run --separate-stderr dotyard link fd c-normal b-last a-last
+  assert_exit_code 0
+  assert_same_text "c-normal: fd is missing
+a-last: fd is linked
+b-last: fd is linked" "$(list_hook_lines)"
+  assert_contains "$output" "a-last (its hook), b-last (its hook)"
+}
+
+@test "a hook with run: last also runs when only another tool is named" {
+  create_last_hooks
+  dotyard link a-last
+  run --separate-stderr dotyard link fd
+  assert_exit_code 0
+  # b-last isn't in dotyard.conf, so the user never picked it.
+  assert_same_text "a-last: fd is linked" "$(list_hook_lines)"
+}
+
+@test "add and update run a hook with run: last once, after the others" {
+  create_last_hooks
+  dotyard link a-last c-normal fd
+  mkdir "$FAKE_HOME/.config/bat"
+  echo "--style=plain" >"$FAKE_HOME/.config/bat/config"
+  run --separate-stderr dotyard add bat
+  assert_exit_code 0
+  assert_same_text "a-last: fd is linked" "$(list_hook_lines)"
+
+  git init --quiet --bare "$FAKE_MACHINE/server"
+  git -C "$DOTFILES_REPO" remote add origin "$FAKE_MACHINE/server"
+  git -C "$DOTFILES_REPO" push --quiet --set-upstream origin HEAD
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_same_text "c-normal: fd is linked
+a-last: fd is linked" "$(list_hook_lines)"
+}
+
+@test "a failing hook with run: last is a failed tool, and the next one still runs" {
+  create_last_hooks
+  create_hook a-last.sh '# run: last' 'exit 3'
+  run --separate-stderr dotyard link fd a-last b-last
+  assert_exit_code 1
+  assert_contains "$stderr" "hooks/a-last.sh failed (exit 3)"
+  assert_contains "$output" "failed: a-last"
+  assert_same_text "b-last: fd is linked" "$(list_hook_lines)"
+}
+
+@test "a hook with run: last doesn't run when its own tool failed" {
+  create_last_hooks
+  dotyard link a-last
+  # A file in the way of a link, and nobody to ask.
+  mkdir "$DOTFILES_REPO/config/a-last"
+  touch "$DOTFILES_REPO/config/a-last/settings"
+  ln -s /somewhere/else "$FAKE_HOME/.config/a-last"
+  run --separate-stderr dotyard link a-last
+  assert_exit_code 1
+  assert_same_text "" "$(list_hook_lines)"
+}
+
+@test "a dry run says that a hook with run: last would run" {
+  create_last_hooks
+  run --separate-stderr dotyard link --dry-run a-last
+  assert_exit_code 0
+  assert_contains "$output" "would run: ~/.config/dotyard/hooks/a-last.sh"
+  assert_same_text "" "$(list_hook_lines)"
+}
+
+@test "Ctrl-C before a hook with run: last means that it doesn't run" {
+  # /proc tells the hook which process is dotyard.
+  skip_on_macos
+  create_hook a-last.sh '# run: last' 'touch "$HOME/last-hook-ran"'
+  dotyard link a-last
+  rm "$FAKE_HOME/last-hook-ran"
+  create_hook git.sh 'read -r _ _ _ dotyard_process _ <"/proc/$PPID/stat"' \
+    'kill -s INT "$dotyard_process"' 'sleep 1'
+  run --separate-stderr dotyard link git
+  assert_exit_code 130
+  assert_nothing_at "$FAKE_HOME/last-hook-ran"
+}

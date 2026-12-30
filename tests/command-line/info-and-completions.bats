@@ -58,7 +58,6 @@ skip_without_shell() {
   assert_contains "$output" "~/.config/dotyard/dotyard.conf  (not there)"
   assert_contains "$output" "~/.local/state/dotyard/dotyard.log  (not there)"
   assert_contains "$output" "DOTYARD_REPO=$DOTFILES_REPO"
-  assert_contains "$output" "DOTYARD_THEME_NO_RELOAD  (not set)"
   assert_same_text "$files_before" "$(find "$FAKE_HOME" "$DOTFILES_REPO")"
   assert_file_text "$JOURNAL" ""
 }
@@ -151,7 +150,7 @@ skip_without_shell() {
   # shellcheck disable=SC2016  # fish fills these in
   run run_in_other_shell fish '
     source $COMPLETIONS_FILE
-    for command_line in "dotyard unl" "dotyard link " "dotyard link --req" "dotyard gen-completions z" "dotyard config g" "dotyard config get th"
+    for command_line in "dotyard unl" "dotyard link " "dotyard link --req" "dotyard gen-completions z" "dotyard config g" "dotyard config get sh"
       complete --do-complete $command_line
     end'
   assert_exit_code 0
@@ -164,7 +163,7 @@ starship
 --required${tab}link: also mark the tools as required
 zsh
 get
-theme" "$output"
+shell" "$output"
 }
 
 @test "zsh completes commands, flags and tools" {
@@ -192,7 +191,7 @@ bash
 zsh
 fish
 repo
-theme"
+shell"
   assert_contains "$output" "--dry-run:"
   assert_contains "$output" "--required:link: also mark the tools as required"
   assert_contains "$output" "unlink:remove tools and their links"

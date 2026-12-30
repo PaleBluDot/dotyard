@@ -93,20 +93,15 @@ EOF
 
 @test "a tool with the name of a dotyard function isn't run or seen as installed" {
   local tool
-  # The first one would run this file from the repo.
-  mkdir -p "$DOTFILES_REPO/config/omarchy/hooks/theme-set.d"
-  echo "touch '$FAKE_MACHINE/code-from-the-repo-ran'" \
-    >"$DOTFILES_REPO/config/omarchy/hooks/theme-set.d/60-dotfiles-theme"
-  for tool in run_theme_hook cmd_update; do
+  for tool in require_terminal cmd_update; do
     create_tool_in_repo "$tool"
     run --separate-stderr dotyard status "$tool"
     assert_exit_code 0
     assert_contains "$output" "installed:  no"
   done
-  run --separate-stderr dotyard link --dry-run run_theme_hook
+  run --separate-stderr dotyard link --dry-run require_terminal
   assert_exit_code 0
   assert_not_contains "$output" "already installed"
-  assert_nothing_at "$FAKE_MACHINE/code-from-the-repo-ran"
 }
 
 @test "a tool with the name of a Bash builtin isn't seen as installed" {
@@ -288,78 +283,6 @@ EOF
   create_fake_ssh_agent
   run --separate-stderr dotyard doctor
   assert_contains "$(cat "$DOTFILES_REPO/config/git/local.gitconfig")" "GENERATED FILE"
-}
-
-# Sets a theme for VS Code, and makes a pretend code command. The repo gets a
-# folder config/Code, which dotyard links to ~/.config/Code.
-create_vscode_theme() {
-  local theme_folder="$DOTFILES_REPO/config/omarchy/themes/test-theme"
-  mkdir -p "$theme_folder" "$DOTFILES_REPO/config/theme/templates" "$DOTFILES_REPO/config/Code"
-  echo 'background = "#000000"' >"$theme_folder/colors.toml"
-  echo '{"name": "Test Theme"}' >"$theme_folder/vscode.json"
-  touch "$DOTFILES_REPO/config/theme/tools"
-  printf '%s\n' '[[settings]]' 'theme = test-theme' >"$DOTYARD_CONFIG_FILE"
-  create_fake_command code <<'EOF'
-#!/bin/sh
-exit 0
-EOF
-}
-
-# Links Code, and checks that the theme was left out with a warning.
-assert_vscode_theme_is_refused() {
-  run --separate-stderr dotyard link Code
-  assert_contains "$stderr" "so the theme isn't written in it"
-}
-
-@test "the theme isn't written through a link at User to another folder" {
-  skip_on_macos
-  create_vscode_theme
-  mkdir "$FAKE_HOME/other-folder"
-  echo '{}' >"$FAKE_HOME/other-folder/settings.json"
-  ln -s "$FAKE_HOME/other-folder" "$DOTFILES_REPO/config/Code/User"
-  assert_vscode_theme_is_refused
-  assert_file_text "$FAKE_HOME/other-folder/settings.json" "{}"
-}
-
-@test "the theme isn't written through a link at Code to another folder in ~/.config" {
-  skip_on_macos
-  create_vscode_theme
-  mkdir -p "$FAKE_HOME/.config/other-tool/User"
-  echo '{}' >"$FAKE_HOME/.config/other-tool/User/settings.json"
-  rmdir "$DOTFILES_REPO/config/Code"
-  ln -s "$FAKE_HOME/.config/other-tool" "$DOTFILES_REPO/config/Code"
-  assert_vscode_theme_is_refused
-  assert_file_text "$FAKE_HOME/.config/other-tool/User/settings.json" "{}"
-}
-
-@test "the theme never makes a new file in a folder that User links to" {
-  skip_on_macos
-  create_vscode_theme
-  mkdir "$FAKE_HOME/other-folder"
-  ln -s "$FAKE_HOME/other-folder" "$DOTFILES_REPO/config/Code/User"
-  assert_vscode_theme_is_refused
-  assert_nothing_at "$FAKE_HOME/other-folder/settings.json"
-}
-
-@test "the theme is still written when Code is linked from the repo" {
-  skip_on_macos
-  create_vscode_theme
-  mkdir "$DOTFILES_REPO/config/Code/User"
-  printf '{\n  "editor.fontSize": 14\n}\n' >"$DOTFILES_REPO/config/Code/User/settings.json"
-  run --separate-stderr dotyard link Code
-  assert_not_contains "$stderr" "theme isn't written"
-  assert_linked_to_repo "$FAKE_HOME/.config/Code" Code
-  assert_contains "$(cat "$DOTFILES_REPO/config/Code/User/settings.json")" '"workbench.colorTheme": "Test Theme"'
-  assert_contains "$(cat "$DOTFILES_REPO/config/Code/User/settings.json")" '"editor.fontSize": 14'
-}
-
-@test "the theme is still written in VS Code's own folder, also in a new file" {
-  skip_on_macos
-  create_vscode_theme
-  rmdir "$DOTFILES_REPO/config/Code"
-  run --separate-stderr dotyard link fd
-  assert_exit_code 0
-  assert_contains "$(cat "$FAKE_HOME/.config/Code/User/settings.json")" '"workbench.colorTheme": "Test Theme"'
 }
 
 # ─── The AUR ────────────────────────────────────────────────────────────

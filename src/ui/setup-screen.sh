@@ -128,6 +128,7 @@ show_setup_screen() {
   apply_picked_tools
   YES_COVERS_ALL_QUESTIONS=false
   apply_picked_shell
+  run_last_hooks_after_setup
   print_setup_result
 }
 

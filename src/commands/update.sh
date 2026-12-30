@@ -198,11 +198,14 @@ cmd_update() {
       failed_tools="${failed_tools:+$failed_tools, }$tool"
     fi
   done
+  run_last_hooks "$failed_tools"
+  if [[ -n $FAILED_LAST_HOOKS ]]; then
+    failed_tools="${failed_tools:+$failed_tools, }$FAILED_LAST_HOOKS"
+  fi
   if [[ -n $failed_tools ]]; then
     log error "update: hooks failed: $failed_tools"
   fi
 
-  render_theme_if_changed
   print_next_steps
   print_new_release
   announce_new_version

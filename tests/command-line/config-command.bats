@@ -77,27 +77,18 @@ git
 
 @test "config set refuses unknown keys and wrong values, and names the right ones" {
   create_conf_file
-  assert_set_refused "repo theme shell" colour red
+  assert_set_refused "repo shell" colour red
+  # From before dotyard stopped doing themes.
+  assert_set_refused "unknown setting" theme sea
   assert_set_refused "zsh bash fish" shell tcsh
   assert_set_refused "true or false" check_for_updates maybe
   assert_set_refused "such as .bak" backup_suffix a/b
   assert_set_refused "full path" log_file dotyard.log
-  assert_set_refused "no themes" theme no-such-theme
   assert_set_refused "dotyard init" repo "$FAKE_HOME"
   assert_set_refused "needs a value" shell ""
   # A second line in the value would be a line of its own in the file.
-  assert_set_refused "one \"key = value\" line" theme "sea"$'\n'"[[broken"
+  assert_set_refused "one \"key = value\" line" log_file "~/log"$'\n'"[[broken"
   assert_set_refused "usage" shell
-}
-
-@test "config set names the themes in the repo" {
-  mkdir -p "$DOTFILES_REPO/config/omarchy/themes/sea" "$DOTFILES_REPO/config/omarchy/themes/sand"
-  touch "$DOTFILES_REPO/config/omarchy/themes/sea/colors.toml" "$DOTFILES_REPO/config/omarchy/themes/sand/colors.toml"
-  run --separate-stderr dotyard config set theme moon
-  assert_exit_code 2
-  assert_contains "$stderr" "sand sea"
-  run --separate-stderr dotyard config set theme sea
-  assert_exit_code 0
 }
 
 @test "config set repo is used by the next run" {
@@ -148,13 +139,13 @@ git
   run --separate-stderr dotyard config get shell
   assert_exit_code 0
   assert_same_text "zsh" "$output"
-  run --separate-stderr dotyard config get theme
+  run --separate-stderr dotyard config get log_file
   assert_exit_code 1
   assert_same_text "" "$output"
   run --separate-stderr dotyard config print
   assert_exit_code 0
   assert_contains "$output" "shell = zsh"
-  assert_contains "$output" "# theme: not set"
+  assert_contains "$output" "# log_file: not set"
   run --separate-stderr dotyard config path
   assert_exit_code 0
   assert_same_text "$CONF_FILE" "$output"

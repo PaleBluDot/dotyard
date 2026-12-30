@@ -26,22 +26,6 @@ check_argument_count() {
   fi
 }
 
-# Sets SETTING_MISTAKE when a theme isn't in the dotfiles repo. Without a repo
-# there is nothing to compare it with.
-#   $1: the theme
-check_theme_setting() {
-  local themes
-  if ! dotfiles_repo_is_there; then
-    return 0
-  fi
-  themes="$(list_themes)"
-  if [[ -z $themes ]]; then
-    SETTING_MISTAKE="your dotfiles repo has no themes (config/omarchy/themes)"
-  elif ! is_line_in_list "$1" "$themes"; then
-    SETTING_MISTAKE="theme must be one of: ${themes//$'\n'/ }"
-  fi
-}
-
 # Checks a new value for a setting, and sets SETTING_MISTAKE when it is wrong.
 #   $1: the name
 #   $2: the value
@@ -60,7 +44,6 @@ check_setting() {
     return 1
   fi
   case "$name" in
-    theme) check_theme_setting "$value" ;;
     repo)
       if ! folder_is_dotfiles_repo "$value"; then
         SETTING_MISTAKE="repo can't be $value: $(print_repo_folder_problem "$value"). To make or clone one, run: dotyard init"

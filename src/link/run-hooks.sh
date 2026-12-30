@@ -2,11 +2,12 @@
 # config/find-hooks.sh finds it, and check-hook-file.sh decides whether it may run.
 #
 # A hook does what a package and links can't. link, update and the setup screen
-# run it after the tool's package and links. docs/hooks.md is the interface for
-# people who write one. A hook gets:
+# run it after the tool's package and links. A hook with the line "# run: last" at
+# its top runs after all tools instead: see run_last_hooks. docs/hooks.md is the
+# interface for people who write one. A hook gets:
 # - --dry-run, --verbose and --force, when dotyard got them;
 # - in its environment: DOTYARD_REPO, DOTYARD_PLATFORM, DOTYARD_TOOL,
-#   DOTYARD_COMMAND (link, update or setup) and PKG_MANAGER, and the old
+#   DOTYARD_COMMAND (link, add, update or setup) and PKG_MANAGER, and the old
 #   DOTFILES_* names.
 # It prints nothing when there was nothing to do. Anything it prints counts as a
 # change, except a line "next: <text>": that is something for the user to do,
@@ -15,8 +16,13 @@
 # What the user has to do by hand, one per line: "tool: what to do".
 NEXT_STEPS=""
 
+# How the hooks with "# run: last" went. Set by run_last_hooks. Both have commas
+# between the tools.
+CHANGED_LAST_HOOKS=""   # where the hook changed something: "one (its hook), two (its hook)"
+FAILED_LAST_HOOKS=""    # where it failed, or may not run: "one, two"
+
 # Runs a command with the variable names of the old dotfiles script, which the
-# user's own hooks and theme hook may still read. Only that command gets them.
+# user's own hooks may still read. Only that command gets them.
 #   $@: the command and its arguments
 # Exit code: the command's.
 run_with_old_variable_names() {
@@ -49,14 +55,63 @@ handle_hook_output() {
   write_to_log_file "INFO" "  $tool hook> $line"
 }
 
-# Runs the hook of a tool, when it has one for this platform and it may run.
+# Says whether the hook of a tool waits until all tools are done: when it has the
+# line "# run: last" at its top.
+#   $1: the tool, which has a hook
+hook_runs_last() {
+  set_tool_hook "$1"
+  set_hook_header_value run "$HOOK_PATH" && [[ $HOOK_HEADER_VALUE == last ]]
+}
+
+# Runs the hook of a tool, when it has one for this platform. A hook that runs last
+# is left to run_last_hooks.
 #   $1: the tool
 # Exit code: 1 when it failed, or when it may not run, after saying why.
 run_tool_hook() {
-  local tool="$1" hook_path shown_path
-  if ! tool_has_hook "$tool"; then
+  if ! tool_has_hook "$1"; then
     return 0
   fi
+  if hook_runs_last "$1"; then
+    log debug "$1: its hook runs after all tools"
+    return 0
+  fi
+  check_and_run_hook "$1"
+}
+
+# Runs the hooks with "# run: last" of the tools in dotyard.conf, in the order of
+# their names. link, add, update and the setup screen call this once, after their last
+# tool. It also runs them when only other tools were named: a hook that runs last is
+# about all tools, and one of those can be new.
+# Sets: CHANGED_LAST_HOOKS and FAILED_LAST_HOOKS.
+#   $1: the tools that failed in this run, with commas between. Their hook doesn't run,
+#       as when a hook comes right after its own tool.
+run_last_hooks() {
+  local failed_tools="${1//,/}" tool
+  CHANGED_LAST_HOOKS=""
+  FAILED_LAST_HOOKS=""
+  while IFS= read -r tool; do
+    if [[ -z $tool ]] || list_has_word "$failed_tools" "$tool" ||
+      ! tool_has_hook "$tool" || ! hook_runs_last "$tool"; then
+      continue
+    fi
+    SOMETHING_CHANGED=false
+    # For the message after Ctrl-C.
+    WORK_IN_PROGRESS="the hook of $tool"
+    if ! check_and_run_hook "$tool"; then
+      FAILED_LAST_HOOKS+="${FAILED_LAST_HOOKS:+, }$tool"
+    elif [[ $SOMETHING_CHANGED == true ]]; then
+      CHANGED_LAST_HOOKS+="${CHANGED_LAST_HOOKS:+, }$tool (its hook)"
+    fi
+  done <<<"$(list_config_tools)"
+  WORK_IN_PROGRESS=""
+}
+
+# Runs the hook of a tool, when it may run. In a dry run, only a hook that knows
+# --dry-run is started.
+#   $1: the tool, which has a hook for this platform
+# Exit code: 1 when it failed, or when it may not run, after saying why.
+check_and_run_hook() {
+  local tool="$1" hook_path shown_path
   set_tool_hook "$tool"
   hook_path="$HOOK_PATH"
   shown_path="$(shorten_home_path "$hook_path")"

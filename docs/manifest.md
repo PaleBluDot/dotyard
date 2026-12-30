@@ -248,7 +248,6 @@ dotfiles repo. A complete example:
 # This machine's dotyard setup.
 
 [[settings]]
-theme = starburst
 shell = zsh
 log_file = ~/.local/state/dotyard/dotyard.log
 backup_suffix = .bak
@@ -282,14 +281,9 @@ brew = my-tap/tools/my-own-tool
 
 Every section can be left out.
 
-**A theme can run a script from your dotfiles repo:** when dotyard applies one, it
-also runs `config/omarchy/hooks/theme-set.d/60-dotfiles-theme` when the repo has that
-file. So only choose a theme in a repo that you trust.
-
 | Section | Lines |
 |---|---|
-| `[[settings]]` | `theme`: the theme on machines without Omarchy |
-| | `shell`: the login shell, `zsh`, `bash` or `fish` |
+| `[[settings]]` | `shell`: the login shell, `zsh`, `bash` or `fish` |
 | | `log_file`: where the log goes |
 | | `backup_suffix`: the ending of backups, normally `.bak` |
 | | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
@@ -298,6 +292,9 @@ file. So only choose a theme in a repo that you trust.
 | `[[required]]` | One tool name on each line. `unlink`, `remove` and `archive` only take these with `--force` |
 | `[[tools]]` | One tool name on each line: the other tools used here |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
+
+dotyard doesn't do themes. A `theme` line from an older version does nothing, and you
+can remove it. To run your own theme script, use a [hook](hooks.md#run-a-hook-after-all-tools).
 
 Only `[[required]]` and `[[tools]]` take names without ` = `, and they take
 nothing else.

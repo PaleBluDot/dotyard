@@ -83,7 +83,6 @@ check_tool_can_be_archived() {
     return 1
   fi
   check_no_other_tool_uses_config "$tool" || return 1
-  check_theme_stays "$tool" || return 1
   if ! files_in_the_way="$(list_what_cannot_be_archived "$tool")"; then
     log error "$tool: git can't say which files it keeps in config/$tool, so nothing changed"
     return 1
@@ -113,23 +112,6 @@ check_no_other_tool_uses_config() {
       fi
     done < <(list_tool_links "$other_tool")
   done < <(list_manifest_tools)
-}
-
-# Checks that the theme of this machine doesn't go away with the tool. The themes
-# are in config/omarchy.
-#   $1: the tool
-# Exit code: 1 when it would, after saying so.
-check_theme_stays() {
-  local theme
-  if [[ $1 != omarchy ]]; then
-    return 0
-  fi
-  theme="$(print_wanted_theme)"
-  # A theme that comes with Omarchy itself isn't in the dotfiles repo.
-  if [[ -n $theme && -d $(print_theme_folder "$theme") ]]; then
-    log error "omarchy: the theme here is $theme, which is in config/omarchy/themes, so config/omarchy has to stay"
-    return 1
-  fi
 }
 
 # Shows names of files on the terminal and in the log file. Not through log: its

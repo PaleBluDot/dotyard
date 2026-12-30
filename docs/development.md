@@ -11,7 +11,6 @@ combining them.
 | `src/config/` | The manifests and dotyard.conf, and the reader of `.conf` files. |
 | `src/packages/` | Installing and removing packages. |
 | `src/link/` | Linking configs, and setting up one tool. |
-| `src/theme/` | Colour themes on machines without Omarchy. |
 | `src/setup/` | Setting up dotyard itself, git signing and SSH keys. |
 | `src/backup/` | Backing up and restoring files. |
 | `src/ui/` | What the user sees and answers. |
@@ -104,8 +103,6 @@ yet, so try a change on a real Windows machine.
 - Keep it simple. Write the plain way, not the short or clever way.
 - Messages from `log` also go to the system's journal, which others may read. Never
   put a secret or the output of `op` in one. See [Where dotyard logs](logging.md).
-- Give a theme function a name with "theme" in it. dotyard renders the theme again
-  when the code of one of those functions changes.
 - `if some_function` and `some_function || ...` make Bash ignore failed commands
   inside that function. Check each step in it that matters with `|| return 1`.
 

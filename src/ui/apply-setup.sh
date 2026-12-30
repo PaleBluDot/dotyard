@@ -195,3 +195,15 @@ apply_picked_shell() {
   WORK_IN_PROGRESS=""
   CHOICES_TO_PICK_AGAIN=""
 }
+
+# Runs the hooks with "# run: last", and adds how they went to the result at the end.
+# This comes after the login shell, so that a stop in one of them loses no choice.
+run_last_hooks_after_setup() {
+  run_last_hooks "$FAILED_TOOLS"
+  if [[ -n $CHANGED_LAST_HOOKS ]]; then
+    SET_UP_TOOLS+="${SET_UP_TOOLS:+, }$CHANGED_LAST_HOOKS"
+  fi
+  if [[ -n $FAILED_LAST_HOOKS ]]; then
+    remember_failed_tool "$FAILED_LAST_HOOKS"
+  fi
+}

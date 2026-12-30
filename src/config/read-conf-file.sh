@@ -28,7 +28,7 @@ CONF_PACKAGE_MANAGERS="pacman yay paru apt dnf brew winget choco scoop mise npm 
 CONF_PLATFORMS="arch debian fedora linux mac windows"
 
 # Every key that [[settings]] in dotyard.conf can have.
-CONF_SETTINGS="repo theme shell log_file backup_suffix check_for_updates"
+CONF_SETTINGS="repo shell log_file backup_suffix check_for_updates"
 
 # True (exit 0) when the space-separated list $1 has the word $2 in it.
 list_has_word() {
@@ -173,6 +173,10 @@ find_line_mistake() {
     LINE_MISTAKE="the = in \"$LINE_KEY\" needs a space on both sides, and a value after it"
   elif [[ $LINE_KIND != value ]]; then
     LINE_MISTAKE="\"$LINE_KEY\" must be a [[section]], a \"key = value\" or a # comment"
+  elif [[ $SECTION_NAME == settings && $LINE_KEY == theme ]]; then
+    # From an older dotyard, which did themes. It is no mistake, so that the file still
+    # works, but nothing uses it. doctor says that the line can go.
+    return 0
   else
     find_known_conf_keys "$SECTION_NAME"
     if [[ -n $KNOWN_CONF_KEYS ]] && ! list_has_word "$KNOWN_CONF_KEYS" "$LINE_KEY"; then
