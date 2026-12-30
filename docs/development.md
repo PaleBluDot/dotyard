@@ -71,7 +71,7 @@ the `src/` file when dotyard runs from a clone.
 2. In `src/core/command-table.sh`, add a line for it: its group, arguments,
    flags and a summary. The help, the completions, the man page and the check
    whether a command exists all read that table. If the command only prints, add
-   it to `command_only_prints` too: then it writes no log or settings.
+   it to `command_only_prints` in `src/main.sh` too: then it writes no log or settings.
 3. In `src/commands/help-texts.sh`, add `show_help_for_<name>`.
 4. In `src/main.sh`, check that what `prepare_command` does first, such as
    reading the settings, fits the command.

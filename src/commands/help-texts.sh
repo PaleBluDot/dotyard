@@ -345,8 +345,8 @@ Show what to know about dotyard on this machine:
   - the platform, and the package managers it found
   - where the settings, the dotfiles repo, the manifest, the hooks, the log,
     the state and the backups are
-  - the DOTYARD_* environment variables it reads, with their values. A user
-    name and password in a URL are hidden.
+  - the DOTYARD_* environment variables it reads, with their values. The value
+    of DOTYARD_REPO_URL isn't shown, because it can have a password in it.
 
 Changes nothing and writes no log.
 EOF
@@ -358,7 +358,8 @@ show_help_for_gen_completions() {
 dotyard gen-completions bash|zsh|fish
 
 Print a script that lets the Tab key complete dotyard's commands and flags, and
-the names of your tools. A dotyard package already comes with it.
+the names of your tools. A dotyard package already comes with it, except on
+Scoop: there you add the line for bash yourself.
 
   bash   add this line to ~/.bashrc:
            eval "$(dotyard gen-completions bash)"
