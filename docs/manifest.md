@@ -113,9 +113,14 @@ brew = -
 
 - `glow` is one package. `1password 1password-cli` are two, installed together.
 - `-` means it is part of the OS: dotyard only checks the command.
-- A name can't start or end with `-`, or have `*`, `?` or `[` in it. For `pacman`,
-  `yay`, `paru`, `apt` and `dnf` it also can't be a group (`@name`), a path or a web
-  address. Only `mise` takes options after a name: `github:owner/repo[bin=name]`.
+- A name can't start or end with `-`, and can only have letters, digits and
+  `@ / . _ + : -` in it. Only `brew`, `scoop`, `npm` and `mise` take names with a `/`
+  or an `@`, such as `my-tap/tools/fd` and `python@3.12`. For the others that would
+  be a path, a group or a version. Only `mise` takes a web address, and options after
+  a name: `github:owner/repo[bin=name]`.
+- For `npm`, it is `name` or `@scope/name`, with or without `@version`, such as
+  `cspell@8.1.0`. A folder, a file, a git address or a tag such as `@latest` is a
+  mistake.
 - Entries are alternatives. Only the first one that works on the machine is used.
 - dotyard remembers each package it installs, and with which package manager, in
   `~/.local/state/dotyard/package-managers`. `unlink` and `wipe` remove only those.
@@ -123,6 +128,8 @@ brew = -
   remembered them: remove it with the package manager.
 - `npm` packages go in `~/.local`, so they don't need root. `mise` adds the tool to
   its global config.
+- `npm` and `cargo` packages can run their own code while they install, as you. Only
+  list packages you trust.
 - AUR packages go under `yay` or `paru`. Both also install normal pacman
   packages, so a list that mixes the two goes there as well.
 - A `pacman` package that isn't in the machine's repos is tried in the AUR.
@@ -235,6 +242,11 @@ shell = zsh
 log_file = ~/.local/state/dotyard/dotyard.log
 backup_suffix = .bak
 
+[[packages]]
+# Packages without a config.
+pacman = htop jq
+brew = htop jq
+
 [[required]]
 # unlink and the setup screen never remove these.
 git
@@ -259,6 +271,10 @@ brew = my-tap/tools/my-own-tool
 
 Every section can be left out.
 
+**A theme can run a script from your dotfiles repo:** when dotyard applies one, it
+also runs `config/omarchy/hooks/theme-set.d/60-dotfiles-theme` when the repo has that
+file. So only choose a theme in a repo that you trust.
+
 | Section | Lines |
 |---|---|
 | `[[settings]]` | `theme`: the theme on machines without Omarchy |
@@ -266,12 +282,43 @@ Every section can be left out.
 | | `log_file`: where the log goes |
 | | `backup_suffix`: the ending of backups, normally `.bak` |
 | | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
+| | `repo`: the folder of your dotfiles repo. `dotyard init` fills it in |
+| `[[packages]]` | Package manager = the packages to install that [aren't a tool](#packages-with-no-config) |
 | `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
 | `[[tools]]` | One tool name on each line: the other tools used here |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
 
 Only `[[required]]` and `[[tools]]` take names without ` = `, and they take
 nothing else.
+
+### Packages with no config
+
+`[[packages]]` is for packages you want on this machine that have no config in your
+dotfiles repo. It has one line for each package manager, with spaces between the
+packages:
+
+```ini
+[[packages]]
+pacman = htop jq
+yay = some-aur-package
+```
+
+- `dotyard link` without a tool installs the missing ones, after the tools. With
+  `-d` it only shows them.
+- The package managers are the ones [for this platform](#package), without `mise`.
+  Lines for one that this machine doesn't have are skipped. For one that is there but
+  can't be used, such as `brew` on Linux, dotyard warns and skips the line.
+- A `mise` line is a mistake: mise writes its list in its own config, and other
+  machines can share that file.
+- `dotyard unlink` and `dotyard wipe` never remove them. A package you take off the
+  list stays installed.
+- The names follow the same rules as [in a manifest](#package). A `-` instead of a
+  name is a mistake here.
+
+`dotyard doctor` lists the packages you installed by hand that belong to no tool and
+aren't here yet, with the line to add. It never adds them itself. On Debian and
+Ubuntu, it leaves out the basic system, kernels, metapackages, the boot loader and
+packages that another installed package depends on or recommends.
 
 ### Change a manifest
 
@@ -300,16 +347,24 @@ one. The tools and settings come from the first of these that is there:
 1. `~/.config/dotyard/config.yml`, from an older dotyard
 2. `~/.config/dotfiles/config.yml`, from the old dotfiles script. Its `log_file`
    is left out
-3. `config/dotfiles/config.yaml` in your dotfiles repo, or in its git history
 
-That file is only read, and stays where it is. dotyard names the lines, settings
+Without one of them, choose your tools on the setup screen or with
+`dotyard link <tool>`. dotyard never takes a list of tools or settings from your
+dotfiles repo.
+
+The old file is only read, and stays where it is. dotyard names the lines, settings
 and tools it couldn't use.
 
 ### When there is a mistake in it
 
-dotyard shows the line and changes nothing until you correct it. A mistake is, for
-example, an unknown section or a wrong destination. `dotyard status` and
-`dotyard doctor` still work, and `doctor` lists all mistakes.
+Every command that uses the settings stops before it changes anything, and says to
+run `dotyard doctor`. A mistake is, for example, an unknown section or a wrong
+destination. doctor shows all mistakes at once: the line, what is wrong and what you
+can write there. It also shows a `repo` folder that isn't there and names that a tool
+can't have. `dotyard config set` refuses a value that would be a mistake.
+
+`dotyard backup` and `dotyard restore` only warn and go on. They stop when no `repo`
+setting can be read either and `DOTYARD_REPO` isn't set.
 
 ### What dotyard writes in it
 
@@ -325,7 +380,8 @@ it, so that you can delete it. As long as it is there, dotyard knows the tool.
 
 dotyard rewrites the names in `[[required]]` and `[[tools]]`, in alphabetical
 order. When you pick a login shell on the setup screen, it also changes
-`shell`. Every other line is yours and stays as it is. Comments directly under
+`shell`. `dotyard init` changes `repo`, and `dotyard config set` changes the
+setting you name. Every other line is yours and stays as it is. Comments directly under
 `[[required]]` or `[[tools]]` stay above the names. Other comments in those two
 sections end up below them.
 

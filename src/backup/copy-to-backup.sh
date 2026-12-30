@@ -127,6 +127,45 @@ copy_one_path() {
   fi
 }
 
+# Shows every command line from backup.conf in full. backup.conf is in the dotfiles
+# repo, which somebody else can have made. Only on the terminal and not in the log
+# file, because a command line can have a password in it.
+show_backup_commands() {
+  local index shown_line
+  for ((index = 0; index < ${#COMMANDS_TO_BACK_UP[@]}; index++)); do
+    # Some characters hide or turn around a part of the line on the terminal. So
+    # every byte that isn't plain ASCII, from the space to ~, becomes a question
+    # mark. LC_ALL=C: tr then works with bytes, the same way on every system.
+    shown_line="$(printf '  save the output of %s: %s' "${COMMANDS_TO_BACK_UP[index]}" "${COMMAND_LINES_TO_BACK_UP[index]}" |
+      LC_ALL=C tr -c ' -~' '?')"
+    printf '%s\n' "$shown_line"
+  done
+}
+
+# Shows the commands that this backup runs, and asks once whether that is fine.
+# There is no question with --force, and none without a terminal: a timer can
+# start a backup, and nobody is there to answer.
+# Stops the run with exit code 1 when the answer is no.
+confirm_backup_commands() {
+  local list_title="backup.conf in your dotfiles repo runs these commands:"
+  if [[ ${#COMMANDS_TO_BACK_UP[@]} -eq 0 ]]; then
+    return 0
+  fi
+  if [[ $FORCE == true ]] || ! has_terminal; then
+    log info "$list_title"
+    show_backup_commands
+    return 0
+  fi
+  # To the terminal itself, where the question goes too. Otherwise the user would
+  # not see the commands when the output goes to a file.
+  printf '%s\n' "$list_title" >/dev/tty
+  show_backup_commands >/dev/tty
+  if ! ask_yes_or_no "Run them and make the backup?"; then
+    log error "nothing was backed up; remove the commands you don't want from backup.conf, then run backup again"
+    exit 1
+  fi
+}
+
 # Runs one command from backup.conf and saves its output in commands/. What the
 # command prints as errors goes to the terminal, and its output not to the log:
 # it can hold passwords.

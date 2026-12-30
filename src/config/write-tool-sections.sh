@@ -21,7 +21,8 @@ package_is_listed() {
 # Finds out whether a new tool needs a package section of its own, and sets
 # PACKAGE_MANAGER_TO_WRITE and PACKAGE_TO_WRITE.
 #   $1: the tool
-#   $2: the package manager that has the installed package
+#   $2: the package manager that has the installed package, or nothing when none
+#       has it. There is no line to write then.
 #   $3: the installed package, or nothing when none was found
 set_package_to_write() {
   local tool="$1" manager="$2" package="$3"
@@ -41,10 +42,9 @@ set_package_to_write() {
     package="-"
   elif package_is_listed "$tool" "$manager" "$package"; then
     return 0
-  elif [[ $manager == yay || $manager == paru ]] && package_is_listed "$tool" pacman "$package"; then
-    # A pacman package that isn't in its repos comes from the AUR by itself.
-    return 0
   fi
+  # This also writes a line for yay or paru when the package has the tool's own
+  # name: a package only comes from the AUR when a line says so.
   PACKAGE_MANAGER_TO_WRITE="$manager"
   PACKAGE_TO_WRITE="$package"
 }

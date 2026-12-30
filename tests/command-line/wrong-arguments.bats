@@ -37,6 +37,7 @@ assert_refused() {
 @test "commands from old versions say what to use now" {
   assert_refused "dotyard link" install git
   assert_refused "dotyard unlink" uninstall git
+  assert_refused "dotyard setup" interactive
 }
 
 @test "unknown tools are refused" {
@@ -59,6 +60,9 @@ assert_refused() {
   assert_refused "wipe takes no tool names" wipe git
   assert_refused "usage: dotyard list" list
   assert_refused "unknown list: no-such-list" list no-such-list
+  assert_refused "setup takes no arguments" setup git
+  assert_refused "init takes one address" init one/repo two/repos
+  assert_refused "--path needs a folder" init --path
 }
 
 @test "flags work before and after the command" {
@@ -83,7 +87,7 @@ starship" "$output"
   rm -r "$DOTFILES_REPO/config"
   run --separate-stderr dotyard status
   assert_exit_code 1
-  assert_contains "$stderr" "dotyard doctor"
+  assert_contains "$stderr" "isn't a git repo with a config/ folder in it; correct it"
 }
 
 @test "one failed tool doesn't stop the others, and the exit code is 1" {

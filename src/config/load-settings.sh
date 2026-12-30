@@ -23,10 +23,10 @@ query_yaml() {
   yq eval "$1" "$2"
 }
 
-# Says whether there is a config/ folder with tools, and a yq to read config.yml
-# with.
+# Says whether there is a config/ folder with tools. A link doesn't count, see
+# folder_is_dotfiles_repo.
 settings_can_be_read() {
-  [[ -n $DOTYARD_TOOLS && -d $DOTYARD_TOOLS ]] && command -v yq >/dev/null 2>&1
+  [[ -n $DOTYARD_TOOLS && -d $DOTYARD_TOOLS && ! -L $DOTYARD_TOOLS ]]
 }
 
 # Reads the tools, the hooks and dotyard.conf, and applies the settings. Does
@@ -51,13 +51,6 @@ load_settings() {
     create_first_config
   fi
   load_machine_config
-  case "$COMMAND_NAME" in
-    # doctor shows the mistakes as failed checks.
-    doctor) ;;
-    # status changes nothing, so it can go on with the lines that are fine.
-    status) warn_about_config_mistakes ;;
-    *) stop_at_config_mistakes ;;
-  esac
 
   # A setting that isn't in dotyard.conf keeps its default.
   local value
@@ -71,7 +64,8 @@ load_settings() {
 
 # Changes LOG_FILE to the log_file setting, when it is set and can be written.
 # Makes the file and its folder when they aren't there, in a dry run too: a dry run
-# is logged on purpose, and the log is the only thing it writes.
+# is logged on purpose, and the log is the only thing it writes. Only the file gets
+# private rights: the folder is the user's own choice.
 use_log_file_setting() {
   local wanted_log_file
   expand_home_folder "$(print_setting log_file)"
@@ -79,7 +73,7 @@ use_log_file_setting() {
   if [[ -z $wanted_log_file || $wanted_log_file == "$LOG_FILE" ]]; then
     return 0
   fi
-  if mkdir -p "$(dirname "$wanted_log_file")" 2>/dev/null && touch "$wanted_log_file" 2>/dev/null; then
+  if mkdir -p "$(dirname "$wanted_log_file")" 2>/dev/null && make_private_log_file "$wanted_log_file"; then
     log debug "settings.log_file: logging to $wanted_log_file from here on"
     LOG_FILE="$wanted_log_file"
   else
@@ -87,24 +81,11 @@ use_log_file_setting() {
   fi
 }
 
-# Stops the run with exit code 1 when there is no dotfiles repo with a config/
-# folder.
-require_config_folder() {
-  if [[ -z $DOTYARD_TOOLS || ! -d $DOTYARD_TOOLS ]]; then
-    log error "no dotfiles repo with a config/ folder found${DOTYARD_TOOLS:+ at $DOTYARD_REPO}; run: dotyard doctor"
-    exit 1
-  fi
-}
-
 # Stops the run with exit code 1 when the tools can't be read, and says what to
 # do. For commands that need them. dotyard.conf may be missing: that is normal on
-# a new machine. load_settings has checked it for mistakes.
+# a new machine. main has checked it for mistakes.
 require_manifest() {
-  require_config_folder
-  if ! command -v yq >/dev/null 2>&1; then
-    log error "yq is not installed; run: dotyard doctor"
-    exit 1
-  fi
+  require_dotfiles_repo
   if [[ $MANIFEST_LOADED != true ]]; then
     # Shows its own error message when they aren't there.
     print_shipped_files_folder >/dev/null || exit 1

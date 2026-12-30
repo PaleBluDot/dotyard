@@ -178,18 +178,18 @@ skipped = because the section is wrong
 [[settings]]
 EOF
   assert_mistakes manifest '1: early comes before the first [[section]]
-3: unknown key version in [[tool]]
+3: unknown key version in [[tool]] (use one of: platforms priority gui command)
 4: "just words" must be a [[section]], a "key = value" or a # comment
 5: the = in "gui =" needs a space on both sides, and a value after it
 6: the = in "gui=true" needs a space on both sides, and a value after it
-8: gui is in [[tool]] twice
+8: gui is in [[tool]] twice; keep one of them
 9: a [[section]] needs two brackets on both sides
-11: unknown key zypper in [[package]]
-12: unknown section [[links]]
-14: unknown section [[link.beos]]
-15: unknown section [[package.mac]]
-16: unknown section [[fd.package]]
-17: unknown section [[settings]]'
+11: unknown key zypper in [[package]] (use one of: pacman yay paru apt dnf brew winget choco scoop mise npm cargo)
+12: unknown section [[links]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])
+14: unknown section [[link.beos]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])
+15: unknown section [[package.mac]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])
+16: unknown section [[fd.package]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])
+17: unknown section [[settings]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])'
   # The lines without a mistake are still there.
   assert_contains "$output" "7||tool||gui|true"
 }
@@ -208,14 +208,14 @@ git # mine
 [[link]]
 [[.link]]
 EOF
-  assert_mistakes settings '2: unknown key colour in [[settings]]
+  assert_mistakes settings '2: unknown key colour in [[settings]] (use one of: repo theme shell log_file backup_suffix check_for_updates)
 3: "theme" must be a [[section]], a "key = value" or a # comment
 6: [[tools]] takes one tool name on each line, and nothing else
 7: [[tools]] takes one tool name on each line, and nothing else
-8: bat is in [[tools]] twice
+8: bat is in [[tools]] twice; keep one of them
 9: a comment needs its own line, not one after a tool name
-10: unknown section [[link]]
-11: unknown section [[.link]]'
+10: unknown section [[link]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
+11: unknown section [[.link]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])'
 }
 
 @test "conf file: only ~ and \$HOME at the start become the home folder" {
@@ -241,6 +241,13 @@ EOF
 2||package||apt|fd-find
 5||tool|||
 6||tool||gui|true' "$output"
+}
+
+@test "conf file: [[packages]] refuses mise and a -" {
+  printf '%s\n' '[[packages]]' 'apt = -' 'brew = python@3.12' 'mise = node' >"$CONF_FILE"
+  assert_mistakes settings "2: - isn't the name of a package
+4: mise can't be in [[packages]]: it writes its list in its own config, which other machines can share"
+  assert_contains "$output" "3||packages||brew|python@3.12"
 }
 
 # ─── Changing a file ────────────────────────────────────────────────────
@@ -407,10 +414,17 @@ check_for_updates = no
 bash = off
 [[fd.tool]]
 gui = false
+[[settings]]
+shell = tcsh
+backup_suffix = a/b
+log_file = dotyard.log
 EOF
   assert_mistakes settings '2: check_for_updates must be true or false
-3: unknown section [[hooks]]
-6: gui must be true, or left out'
+3: unknown section [[hooks]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
+6: gui must be true, or left out
+8: shell must be one of: zsh bash fish
+9: backup_suffix can have only letters, numbers, ., _ and -, such as .bak
+10: log_file must be the full path of a file, such as ~/dotyard.log'
 }
 
 @test "conf file: wrong values in a manifest are mistakes" {
@@ -472,11 +486,38 @@ EOF
   assert_package_is dnf 'https://example.com/fd.rpm' refused
   assert_package_is dnf '@development' refused
   assert_package_is brew 'my-tap/tools/fd' fine
-  assert_package_is npm '@owner/fd' fine
+  local npm_name
+  for npm_name in 'cspell' 'JSONStream' '@owner/fd' 'fd@1.2.3-beta.1' '@owner/fd@2'; do
+    assert_package_is npm "$npm_name" fine
+  done
+  # npm would install these from a folder, a file or a git repo.
+  for npm_name in '.' './fd' '../fd' '/opt/fd' 'owner/fd' 'git@example.com:owner/fd' 'github:owner/fd' \
+    'fd@./folder' 'fd@..' 'fd@owner/repo' 'fd.tgz' 'fd.TGZ' 'fd@1.tgz' 'fd.tar' 'fd.tar.gz' '@owner' 'fd@' 'fd@latest'; do
+    assert_package_is npm "$npm_name" refused
+  done
   assert_package_is mise 'github:owner/repo[asset_pattern=*.AppImage,bin=masscode]' fine
   assert_package_is mise 'github:owner/*' refused
   assert_package_is mise 'github:owner/repo[bin=$x]' refused
   assert_package_is brew 'fd[bin=fd]' refused
+  assert_package_is apt 'libc6:i386' fine
+  # For apt, this is a whole group.
+  assert_package_is apt 'standard^' refused
+
+  local manager
+  for manager in pacman yay paru apt dnf winget choco cargo; do
+    assert_package_is "$manager" '@development' refused
+    assert_package_is "$manager" 'python@3.12' refused
+    assert_package_is "$manager" 'folder/fd' refused
+    assert_package_is "$manager" 'https://example.com/fd' refused
+  done
+  for manager in brew scoop; do
+    assert_package_is "$manager" './fd.rb' refused
+    assert_package_is "$manager" '../fd.rb' refused
+    assert_package_is "$manager" '/opt/fd.rb' refused
+    assert_package_is "$manager" 'python@3.12' fine
+    assert_package_is "$manager" 'folder/fd' fine
+    assert_package_is "$manager" 'https://example.com/fd' refused
+  done
 }
 
 @test "conf file: writing what the reader would refuse changes nothing" {

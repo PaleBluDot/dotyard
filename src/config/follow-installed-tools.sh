@@ -4,7 +4,7 @@
 # off it. A tool with a hook is never added by itself. A file with the tools that
 # were installed at the end of the last run shows what changed since then. Without
 # it, a tool that the user added to dotyard.conf by hand would look like one that
-# was removed.
+# was removed, so nothing is taken off then.
 
 # The tools that were installed at the end of the last run, one per line.
 INSTALLED_TOOLS_FILE="$LOG_DIR/installed"
@@ -27,10 +27,13 @@ list_installed_tools() {
 # line. Names that aren't tools of this machine are left alone.
 #   $1: the tools installed now, one per line
 list_tools_removed_outside_dotyard() {
-  local installed_now="$1" installed_before="" tool
-  if [[ -f $INSTALLED_TOOLS_FILE ]]; then
-    installed_before="$(<"$INSTALLED_TOOLS_FILE")"
+  local installed_now="$1" installed_before tool
+  # The first run here. dotyard.conf can come from another machine or a backup, and
+  # its tools still have to be installed.
+  if [[ ! -f $INSTALLED_TOOLS_FILE ]]; then
+    return 0
   fi
+  installed_before="$(<"$INSTALLED_TOOLS_FILE")"
   while IFS= read -r tool; do
     if [[ -z $tool ]] || ! tool_exists "$tool" || ! tool_is_used_here "$tool" ||
       is_line_in_list "$tool" "$installed_now"; then
@@ -38,7 +41,7 @@ list_tools_removed_outside_dotyard() {
     fi
     # Not installed now, and not at the end of the last run either: the user
     # added it by hand, and dotyard link will install it.
-    if [[ -f $INSTALLED_TOOLS_FILE ]] && ! is_line_in_list "$tool" "$installed_before"; then
+    if ! is_line_in_list "$tool" "$installed_before"; then
       continue
     fi
     echo "$tool"
@@ -129,18 +132,28 @@ match_config_to_installed_tools() {
 # Saves the tools that are installed now, for the next run. Called at the end of
 # a run that may have installed or removed something, so it looks again.
 save_installed_tools() {
+  local installed_now
   if [[ $DRY_RUN == true || $INSTALLED_TOOLS_KNOWN != true ]]; then
     return 0
   fi
   load_pacman_packages
-  write_installed_tools_file "$(list_installed_tools)"
+  # When looking fails, the list isn't complete, and the old one is better.
+  installed_now="$(list_installed_tools)" || return 0
+  write_installed_tools_file "$installed_now"
 }
 
 # Writes INSTALLED_TOOLS_FILE. Not in a dry run. A folder that can't be written
-# is no reason to stop.
+# is no reason to stop. It goes through a temporary file, so that a run that is
+# stopped here leaves the old list whole.
 #   $1: the tools, one per line
 write_installed_tools_file() {
-  if [[ $DRY_RUN != true ]] && mkdir -p "$LOG_DIR" 2>/dev/null; then
-    printf '%s\n' "$1" >"$INSTALLED_TOOLS_FILE" 2>/dev/null || true
+  local temporary_file
+  if [[ $DRY_RUN == true ]] || ! mkdir -p "$LOG_DIR" 2>/dev/null; then
+    return 0
+  fi
+  temporary_file="$(mktemp "$INSTALLED_TOOLS_FILE.XXXXXX" 2>/dev/null)" || return 0
+  if ! printf '%s\n' "$1" 2>/dev/null >"$temporary_file" ||
+    ! mv -f "$temporary_file" "$INSTALLED_TOOLS_FILE" 2>/dev/null; then
+    rm -f "$temporary_file"
   fi
 }

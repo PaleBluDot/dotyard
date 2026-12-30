@@ -40,6 +40,7 @@ packages/remember-package-manager.sh
 packages/package-versions.sh
 packages/package-manager.sh
 packages/tool-package.sh
+packages/install-extra-packages.sh
 packages/install-prerequisites.sh
 
 # Linking configs, and setting up one tool.
@@ -89,7 +90,7 @@ ui/gum-lists.sh
 ui/show-progress.sh
 ui/setup-screen.sh
 ui/pick-setup-tools.sh
-ui/pick-theme-and-shell.sh
+ui/pick-login-shell.sh
 ui/setup-plan.sh
 ui/apply-setup.sh
 
@@ -98,7 +99,9 @@ commands/help.sh
 commands/help-texts.sh
 commands/info.sh
 commands/gen-completions.sh
-commands/interactive.sh
+commands/init.sh
+commands/setup.sh
+commands/config.sh
 commands/link.sh
 commands/unlink.sh
 commands/unlink-picked-tools.sh
@@ -113,6 +116,7 @@ commands/doctor.sh
 commands/doctor-prerequisites.sh
 commands/doctor-config-files.sh
 commands/doctor-tools.sh
+commands/doctor-reinstall-notes.sh
 commands/wipe.sh
 commands/backup.sh
 commands/restore.sh

@@ -27,11 +27,17 @@ CONF_SEPARATOR=$'\x1f'
 CONF_PACKAGE_MANAGERS="pacman yay paru apt dnf brew winget choco scoop mise npm cargo"
 CONF_PLATFORMS="arch debian fedora linux mac windows"
 
+# Every key that [[settings]] in dotyard.conf can have.
+CONF_SETTINGS="repo theme shell log_file backup_suffix check_for_updates"
+
 # True (exit 0) when the space-separated list $1 has the word $2 in it.
 list_has_word() {
   local list="$1" word="$2"
   [[ " $list " == *" $word "* && -n $word && $word != *" "* ]]
 }
+
+# Every login shell that dotyard can set.
+CONF_SHELLS="zsh bash fish"
 
 # Removes the spaces and tabs around text $1, and the Windows line ending.
 # Sets: TRIMMED_TEXT.
@@ -92,7 +98,7 @@ split_section_name() {
   local file_kind="$1" remaining_name="$2" last_word
   SECTION_TOOL="" SECTION_NAME="" SECTION_PLATFORM=""
 
-  if [[ $file_kind == settings ]] && list_has_word "settings required tools" "$remaining_name"; then
+  if [[ $file_kind == settings ]] && list_has_word "settings packages required tools" "$remaining_name"; then
     SECTION_NAME="$remaining_name"
     return 0
   fi
@@ -126,15 +132,25 @@ is_name_list() {
   [[ $1 == required || $1 == tools ]]
 }
 
-# True (exit 0) when section $1 can have the key $2.
-is_known_conf_key() {
-  local section="$1" key="$2"
-  case "$section" in
-    tool) list_has_word "platforms priority gui command" "$key" ;;
-    package | command) list_has_word "$CONF_PACKAGE_MANAGERS" "$key" ;;
-    settings) list_has_word "theme shell log_file backup_suffix check_for_updates" "$key" ;;
-    link | clone) ;; # the keys are paths and repos: anything
+# Finds the keys that section $1 can have.
+# Sets: KNOWN_CONF_KEYS, empty when any key is fine.
+find_known_conf_keys() {
+  case "$1" in
+    tool) KNOWN_CONF_KEYS="platforms priority gui command" ;;
+    package | command | packages) KNOWN_CONF_KEYS="$CONF_PACKAGE_MANAGERS" ;;
+    settings) KNOWN_CONF_KEYS="$CONF_SETTINGS" ;;
+    *) KNOWN_CONF_KEYS="" ;; # the keys of link and clone are paths and repos
   esac
+}
+
+# Prints which sections a kind of file can have, for messages.
+# Argument 1: the kind of file, manifest or settings.
+print_known_sections() {
+  if [[ $1 == manifest ]]; then
+    echo "[[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]]"
+  else
+    echo "[[settings]], [[packages]], [[required]], [[tools]], or a section of a tool's manifest, such as [[fd.package]]"
+  fi
 }
 
 # Looks for a mistake in the line that split_conf_line split last, which has a
@@ -157,16 +173,21 @@ find_line_mistake() {
     LINE_MISTAKE="the = in \"$LINE_KEY\" needs a space on both sides, and a value after it"
   elif [[ $LINE_KIND != value ]]; then
     LINE_MISTAKE="\"$LINE_KEY\" must be a [[section]], a \"key = value\" or a # comment"
-  elif ! is_known_conf_key "$SECTION_NAME" "$LINE_KEY"; then
-    LINE_MISTAKE="unknown key $LINE_KEY in $section_label"
   else
-    find_value_mistake
+    find_known_conf_keys "$SECTION_NAME"
+    if [[ -n $KNOWN_CONF_KEYS ]] && ! list_has_word "$KNOWN_CONF_KEYS" "$LINE_KEY"; then
+      LINE_MISTAKE="unknown key $LINE_KEY in $section_label (use one of: $KNOWN_CONF_KEYS)"
+    else
+      find_value_mistake
+    fi
   fi
 }
 
 # Looks for a wrong value, or a wrong path or repo in front of it. Uses the same
 # variables as find_line_mistake, and also sets LINE_MISTAKE.
 find_value_mistake() {
+  # expand_home_folder sets this. Nothing outside this function should see that.
+  local FULL_PATH
   case "$SECTION_NAME:$LINE_KEY" in
     tool:gui)
       if [[ $LINE_VALUE != true ]]; then
@@ -184,7 +205,7 @@ find_value_mistake() {
         LINE_MISTAKE="\"$LINE_VALUE\" isn't one command name"
       fi
       ;;
-    package:*) find_package_mistake ;;
+    package:* | packages:*) find_package_mistake ;;
     link:*)
       find_link_path_mistake
       if [[ -z $LINE_MISTAKE ]]; then
@@ -200,6 +221,23 @@ find_value_mistake() {
     settings:check_for_updates)
       if [[ $LINE_VALUE != true && $LINE_VALUE != false ]]; then
         LINE_MISTAKE="check_for_updates must be true or false"
+      fi
+      ;;
+    settings:shell)
+      if ! list_has_word "$CONF_SHELLS" "$LINE_VALUE"; then
+        LINE_MISTAKE="shell must be one of: $CONF_SHELLS"
+      fi
+      ;;
+    settings:backup_suffix)
+      # It is added to file names, so a / would name another folder.
+      if [[ $LINE_VALUE == *[!A-Za-z0-9._-]* ]]; then
+        LINE_MISTAKE="backup_suffix can have only letters, numbers, ., _ and -, such as .bak"
+      fi
+      ;;
+    settings:log_file)
+      expand_home_folder "$LINE_VALUE"
+      if [[ $FULL_PATH != /* || $FULL_PATH == */ || -d $FULL_PATH ]]; then
+        LINE_MISTAKE="log_file must be the full path of a file, such as ~/dotyard.log"
       fi
       ;;
   esac
@@ -223,13 +261,22 @@ find_platform_mistake() {
   fi
 }
 
-# Looks for a wrong package in LINE_VALUE: one or more names, or only a - for a
-# part of the system. LINE_KEY is the package manager. Sets LINE_MISTAKE when there
-# is one.
+# Looks for a wrong package in LINE_VALUE: one or more names. In a manifest it can
+# also be only a -, for a part of the system. LINE_KEY is the package manager. Sets
+# LINE_MISTAKE when there is one.
 find_package_mistake() {
   local package_name
   local -a package_names
+  if [[ $SECTION_NAME == packages && $LINE_KEY == mise ]]; then
+    # "mise use --global" writes in mise's own config, which can be a link into the
+    # dotfiles repo. Then every machine with that repo would get the package.
+    LINE_MISTAKE="mise can't be in [[packages]]: it writes its list in its own config, which other machines can share"
+    return 0
+  fi
   if [[ $LINE_VALUE == - ]]; then
+    if [[ $SECTION_NAME == packages ]]; then
+      LINE_MISTAKE="- isn't the name of a package"
+    fi
     return 0
   fi
   # One array item per word, as in find_platform_mistake.
@@ -251,6 +298,12 @@ find_package_name_mistake() {
   local manager="$1" package_name="$2" name_without_options="$2"
   # In a variable, because Bash versions disagree on quotes after =~.
   local options_pattern='^([^][]+)\[[A-Za-z0-9._*=,/-]+\]$'
+  # name or @scope/name, both with or without @version. A version starts with a
+  # digit: npm reads one with a . in front as a folder, and it can't tell later
+  # whether a tag such as @latest is installed.
+  local npm_name_pattern='^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9][A-Za-z0-9._-]*(@[0-9][A-Za-z0-9._+-]*)?$'
+  # npm reads a name that ends in .tgz, .tar or .tar.gz as a file.
+  local npm_file_pattern='\.([Tt][Gg][Zz]|[Tt][Aa][Rr](\.[Gg][Zz])?)$'
   LINE_MISTAKE=""
   # Only mise has options after a name: github:owner/repo[bin=name].
   if [[ $manager == mise && $package_name =~ $options_pattern ]]; then
@@ -263,15 +316,39 @@ find_package_name_mistake() {
     -* | *-) LINE_MISTAKE="a package name can't start or end with a dash: $package_name" ;;
     *[*?[]*) LINE_MISTAKE="a package name can't have *, ? or [ in it: $package_name" ;;
     aur/*) LINE_MISTAKE="put AUR packages under yay or paru, without aur/" ;;
+    # Other characters can have a meaning too: for apt, standard^ is a whole group.
+    *[!A-Za-z0-9@/._+:-]*)
+      LINE_MISTAKE="a package name can only have letters, digits and @ / . _ + : - in it: $package_name"
+      ;;
   esac
-  if [[ -n $LINE_MISTAKE ]] || ! list_has_word "pacman yay paru apt dnf" "$manager"; then
+  if [[ -n $LINE_MISTAKE ]]; then
     return 0
   fi
-  # These also install a file, a web address or a whole group. For the others, a
-  # slash is a normal part of a name.
-  case "$package_name" in
-    @* | */* | *.deb | *.rpm)
-      LINE_MISTAKE="$manager needs the name of a package, not a group, a path or a web address: $package_name"
+
+  case "$manager" in
+    # These have plain names. With an @ or a slash it is a group, a path, a version
+    # or a web address, and some of them would install that.
+    pacman | yay | paru | apt | dnf | winget | choco | cargo)
+      case "$package_name" in
+        *@* | */* | *.deb | *.rpm)
+          LINE_MISTAKE="$manager needs the name of a package, not a group, a path, a version or a web address: $package_name"
+          ;;
+      esac
+      ;;
+    # Here names such as my-tap/tools/fd and python@3.12 are normal.
+    brew | scoop)
+      case "$package_name" in
+        *://* | .* | /*)
+          LINE_MISTAKE="$manager needs the name of a package, not a path or a web address: $package_name"
+          ;;
+      esac
+      ;;
+    # npm also takes a folder, a file and a git address such as owner/repo, and runs
+    # the scripts in it.
+    npm)
+      if [[ ! $package_name =~ $npm_name_pattern || $package_name =~ $npm_file_pattern ]]; then
+        LINE_MISTAKE="npm needs name or @scope/name, with or without @version (such as @1.2), not a path, a file, a tag or a git address: $package_name"
+      fi
       ;;
   esac
 }
@@ -352,7 +429,7 @@ check_conf_value() {
 # Prints one line for each section and each value, with CONF_SEPARATOR between
 # these six parts:
 #   line number, tool, section, platform, key, value
-# The tool is empty in a manifest and in settings, required and tools.
+# The tool is empty in a manifest and in settings, packages, required and tools.
 # The platform is empty for every platform. In required and tools, the key is
 # the tool's name and the value is empty. Key and value are both empty on the
 # line of the section itself, so an empty section can be seen too.
@@ -384,7 +461,7 @@ read_conf_file() {
           add_conf_line "$line_number" "" ""
         else
           section_is_known=false
-          mistake="unknown section $section_label"
+          mistake="unknown section $section_label (use $(print_known_sections "$file_kind"))"
         fi
         ;;
       value | name)
@@ -393,7 +470,7 @@ read_conf_file() {
         fi
         find_line_mistake "$section_label"
         if [[ -z $LINE_MISTAKE && $seen_keys == *$'\n'"$section_label $LINE_KEY"$'\n'* ]]; then
-          LINE_MISTAKE="$LINE_KEY is in $section_label twice"
+          LINE_MISTAKE="$LINE_KEY is in $section_label twice; keep one of them"
         fi
         mistake="$LINE_MISTAKE"
         if [[ -z $mistake ]]; then

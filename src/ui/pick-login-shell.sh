@@ -46,7 +46,7 @@ list_shells_to_pick() {
   if [[ -n $(print_setting shell) && $FORCE != true ]]; then
     return 0
   fi
-  for shell_name in $SUPPORTED_SHELLS; do
+  for shell_name in $CONF_SHELLS; do
     if tool_is_used_here "$shell_name"; then
       echo "$shell_name"
     fi

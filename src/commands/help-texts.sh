@@ -62,7 +62,7 @@ Install tools and link their configs: install the package if it's missing
 (neither its command nor the package manager finds it), link every config,
 clone its repos, run its hook, and add it to [[tools]] in dotyard.conf.
 No tool = every tool in dotyard.conf. --required adds the named tools to
-[[required]] instead (unlink and the interactive screen keep those).
+[[required]] instead (unlink and the setup screen keep those).
 
 Order: priority: high first, then the required tools, then the rest.
 A tool is a folder or file in the repo's config/. Its package and links come
@@ -105,7 +105,9 @@ in its place is backed up first, after asking. With --force there is no
 question and no backup.
 
 With no tool named, the shell in dotyard.conf (zsh, bash or fish) is linked
-and required, and made the login shell with chsh when it isn't yet.
+and required, and made the login shell with chsh when it isn't yet. After the
+tools, the missing packages in [[packages]] of dotyard.conf are installed: the ones
+without a config. unlink and wipe leave those alone.
 
 Things to do by hand (apps to download) are listed under "Next steps" at
 the end.
@@ -136,7 +138,7 @@ Only removes a package that dotyard installed, with the package manager that
 installed it. One that was there before, or that dotyard installed before it
 remembered them, stays.
 
-  dotyard unlink             interactive: pick from the tools in dotyard.conf
+  dotyard unlink             pick from the tools in dotyard.conf
   dotyard unlink cowsay      that tool
 
 Removes the package only (pacman -R, apt remove, ...), never its
@@ -155,12 +157,78 @@ Example:
 EOF
 }
 
-# Shows the help for dotyard without a command.
-show_help_for_interactive() {
+# Shows the help for dotyard init.
+show_help_for_init() {
   cat <<'EOF'
-dotyard [-d] [-v] [--force] [--no-color]
+dotyard init [address] [--path <folder>] [-d]
 
-Interactive setup, four steps:
+Get your dotfiles repo on this machine. dotyard remembers where it is.
+
+  dotyard init owner/repo       clone it from GitHub, then start dotyard setup
+  dotyard init <git address>    the same, from any git server
+  dotyard init --path <folder>  use a repo that is already in that folder
+  dotyard init                  make a new, empty repo: a config/ folder and
+                                a first commit
+
+The repo goes in ~/dotfiles, or in the folder after --path. A folder that is
+already there is never changed, and nothing is pushed or made on GitHub.
+Use --path only for a repo that you made or cloned yourself: the git settings
+in a folder from somebody else can run programs.
+
+A private repo works through your own login: gh for owner/repo when you are
+logged in to it, otherwise git, with SSH or a saved password.
+
+  -d  show what would happen, change nothing
+
+Examples:
+  dotyard init octocat/dotfiles
+  dotyard init git@github.com:octocat/dotfiles.git --path ~/code/dotfiles
+EOF
+}
+
+# Shows the help for dotyard config.
+show_help_for_config() {
+  cat <<'EOF'
+dotyard config get <key>
+dotyard config set <key> <value> [-d]
+dotyard config print
+dotyard config path
+
+Show or change the settings of this machine, in ~/.config/dotyard/dotyard.conf.
+
+  get     print one setting. Exit code 1 when it isn't set
+  set     save one setting. Your comments and other lines stay as they are
+  print   print all settings
+  path    print where the file is
+
+Settings:
+  repo               the folder of your dotfiles repo
+  theme              a theme in your dotfiles repo, for machines without Omarchy
+  shell              your login shell: zsh, bash or fish. This only saves it:
+                     dotyard setup --force also changes the login shell
+  log_file           the full path of the log
+  backup_suffix      the ending of backups, normally .bak
+  check_for_updates  true or false: say when there is a new dotyard
+
+Tools aren't settings: change those with dotyard link and dotyard unlink.
+
+  -d  show what would happen, change nothing
+
+Examples:
+  dotyard config set shell zsh
+  dotyard config get repo
+EOF
+}
+
+# Shows the help for dotyard setup.
+show_help_for_setup() {
+  cat <<'EOF'
+dotyard setup [-d] [-v] [--force] [--no-color]
+
+Choose what this machine gets. "dotyard" alone does the same. Without a
+dotfiles repo it says how to get one: see dotyard init --help.
+
+The setup screen has four steps:
   1. every tool used on this platform, the ones in dotyard.conf switched on.
      Switched on = link (install + link), switched off = unlink (unlink +
      remove the package, if dotyard installed it). Required tools can't be switched off here.
@@ -292,7 +360,11 @@ show_help_for_doctor() {
   cat <<'EOF'
 dotyard doctor [tool] [-d] [-v]
 
-Check that everything dotyard needs is in place, and fix what it can:
+Show what is wrong in dotyard.conf: every line with a mistake, a repo folder that
+isn't there, and names that a tool can't have. The other commands stop at a mistake
+in that file, and only say to run doctor.
+
+Then check that everything dotyard needs is in place, and fix what it can:
   OS and package manager, git, yq (installs either when missing; on
   Debian/Ubuntu yq comes from its GitHub release, checksum-verified),
   dotyard's manifests and dotyard.conf, the dotyard command link, PATH, and
@@ -305,10 +377,16 @@ Check that everything dotyard needs is in place, and fix what it can:
                            dotyard.conf, package and command here, its hook,
                            and each link (source there, linked or not)
 
+It also notes what a reinstall would lose. These aren't failed checks:
+  - packages you installed by hand that belong to no tool and aren't in
+    [[packages]] of dotyard.conf, with the line to add
+  - files in the dotfiles repo that git ignores and backup.conf doesn't list
+
 Exit code 1 when a check fails.
 
   -d  show what it would install or link, change nothing
-  -v  show what every tool resolves to on this machine
+  -v  show what every tool resolves to on this machine, and the whole list
+      when a note has more than ten names
 
 Example:
   dotyard doctor -dv

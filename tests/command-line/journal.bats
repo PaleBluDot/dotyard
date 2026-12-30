@@ -38,6 +38,14 @@ teardown() {
   assert_not_contains "$(cat "$JOURNAL")" "already"
 }
 
+@test "doctor sends no errors of a backup when backup.conf has a mistake" {
+  mkdir -p "$DOTFILES_REPO/config/dotyard"
+  echo "[[broken]" >"$DOTFILES_REPO/config/dotyard/backup.conf"
+  run --separate-stderr dotyard doctor
+  assert_contains "$(cat "$JOURNAL")" "user.warning -- doctor: backup.conf has a mistake in it"
+  assert_not_contains "$(cat "$JOURNAL")" "nothing was backed up"
+}
+
 @test "a failed run sends its warnings and errors" {
   mkdir "$FAKE_HOME/.config/fd"
   run --separate-stderr dotyard link fd
@@ -98,6 +106,12 @@ teardown() {
   run --separate-stderr dotyard link git
   assert_exit_code 1
   assert_contains "$(cat "$JOURNAL")" "cloning https://127.0.0.1:1/a.git failed"
+  assert_not_contains "$(cat "$JOURNAL" "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-token"
+}
+
+@test "a password with a slash in a URL stays out of the journal and the log" {
+  run --separate-stderr dotyard link "https://me:pa/secret-token@example.com/a" fd
+  assert_contains "$(cat "$JOURNAL")" "run started: dotyard link https://example.com/a fd"
   assert_not_contains "$(cat "$JOURNAL" "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-token"
 }
 

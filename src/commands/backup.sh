@@ -5,14 +5,12 @@
 
 # Shows what a backup would copy, for --dry-run. Changes nothing.
 show_backup_plan() {
-  local path command_name
+  local path
   log info "dry run, would make a backup in $BACKUP_FOLDER"
   for path in ${PATHS_TO_BACK_UP[@]+"${PATHS_TO_BACK_UP[@]}"}; do
     print_result "  copy $path"
   done
-  for command_name in ${COMMANDS_TO_BACK_UP[@]+"${COMMANDS_TO_BACK_UP[@]}"}; do
-    print_result "  save the output of $command_name"
-  done
+  show_backup_commands
   if [[ $BACKUP_NEEDS_ROOT == true && $EUID -ne 0 ]]; then
     log info "some of these files aren't yours: a real run asks for sudo"
   fi
@@ -40,6 +38,8 @@ cmd_backup() {
     show_backup_plan
     return 0
   fi
+  # Before sudo and before anything is made.
+  confirm_backup_commands
 
   if [[ $BACKUP_NEEDS_ROOT == true ]]; then
     ask_sudo_for_backup_files "some of the files to back up aren't yours"

@@ -35,6 +35,9 @@ print_failed_place() {
 #   $2: the last command that ran
 log_run_end() {
   local exit_code="$1" last_command="$2" journal_priority=info
+  # The normal value. Ctrl-C during a "while IFS= read" gets here with the empty IFS
+  # of that read, and the code below would then not split lines into words.
+  local IFS=$' \t\n'
   # The run stopped at a command that failed: say which one. Not after an
   # "exit 1" in the code, because then the reason was already printed. The
   # remembered failure only counts when it is also the last command.
@@ -48,7 +51,7 @@ log_run_end() {
   # The next run compares dotyard.conf with what is installed now. After wipe,
   # the tools it removed are still in dotyard.conf, for link to set up again.
   case "$COMMAND_NAME" in
-    link | unlink | update | wipe | interactive | add | remove) save_installed_tools ;;
+    link | unlink | update | wipe | setup | add | remove) save_installed_tools ;;
   esac
   log debug "run finished, exit code $exit_code"
   if [[ $exit_code -ne 0 ]]; then
