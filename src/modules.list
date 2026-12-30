@@ -61,6 +61,14 @@ setup/install-dotyard.sh
 setup/git-signing.sh
 setup/check-ssh-agent.sh
 
+# Backing up and restoring files.
+backup/backup-folder.sh
+backup/read-backup-list.sh
+backup/copy-to-backup.sh
+backup/write-restore-guide.sh
+backup/check-backup.sh
+backup/restore-files.sh
+
 # What the user sees and answers.
 ui/ask-questions.sh
 ui/run-summary.sh
@@ -89,6 +97,8 @@ commands/doctor-prerequisites.sh
 commands/doctor-config-files.sh
 commands/doctor-tools.sh
 commands/wipe.sh
+commands/backup.sh
+commands/restore.sh
 
 # Runs the command. Keep this one last.
 main.sh

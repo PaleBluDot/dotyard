@@ -76,10 +76,13 @@ dotyard status [tool]    what's installed and linked
 dotyard doctor [tool]    check the setup and fix what it can
 dotyard list <what>      list aliases, functions or tools
 dotyard wipe             undo everything dotyard set up here
+dotyard backup <folder>  copy the files listed in your backup.yml to a folder
+dotyard restore <folder> put the files of a backup back
 ```
 
 `-d` shows what would happen, `-v` shows every step, and `--force` skips the
 questions and the backups. `dotyard help <command>` has the details.
+[docs/backup.md](docs/backup.md) is about backing up and restoring.
 
 ## Files
 

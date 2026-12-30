@@ -263,6 +263,57 @@ Example:
 EOF
 }
 
+# Shows the help for dotyard backup.
+show_help_for_backup() {
+  cat <<'EOF'
+dotyard backup <folder> [-d]
+
+Copy the files listed in config/dotyard/backup.yml, in your dotfiles repo, to
+a new or empty folder, with their permissions and owners. Also saves the
+output of the commands listed there, such as database dumps, and writes
+checksums (SHA256SUMS) and a guide (RESTORE.md). dotyard's own settings folder
+is always included.
+
+The backup holds passwords and keys as plain text. Only you can open the
+folder, but anyone who has the drive can get in: keep it somewhere safe.
+
+Asks for sudo when some of the files aren't yours. Refuses a folder in the
+dotfiles repo, and a drive that can't keep permissions or links (FAT, exFAT).
+
+Exit code 1 when something couldn't be copied.
+
+  -d  show what would be copied, change nothing (doesn't ask for sudo)
+
+Example:
+  dotyard backup /mnt/drive/laptop
+EOF
+}
+
+# Shows the help for dotyard restore.
+show_help_for_restore() {
+  cat <<'EOF'
+dotyard restore <folder> [-d]
+
+Put the files of a backup back where they were. Run it on a new system after
+cloning your dotfiles repo, and before dotyard link.
+
+  1. Checks the checksums. A damaged or changed backup is refused.
+  2. Shows the files that aren't yours or are outside your home folder, and
+     asks before restoring those (with sudo).
+  3. Restores the files with their permissions and owners. An older file here
+     is replaced.
+  4. Lists what it skipped, such as files that are newer here.
+
+Saved command output, such as database dumps, isn't loaded: do that yourself.
+
+  -d  show what would be restored, change nothing (doesn't ask for sudo or
+      check the checksums)
+
+Example:
+  dotyard restore /mnt/drive/laptop
+EOF
+}
+
 # Shows the help for dotyard list.
 show_help_for_list() {
   cat <<'EOF'
@@ -288,6 +339,7 @@ show_help_for_help() {
 dotyard help [command]
 
 Show the overview, or help for one command:
-  link, unlink, interactive, update, wipe, status, doctor, list, help
+  link, unlink, interactive, update, wipe, status, doctor, list, backup,
+  restore, help
 EOF
 }
