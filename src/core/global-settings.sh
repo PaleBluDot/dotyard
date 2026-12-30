@@ -10,6 +10,13 @@
 set -euo pipefail
 set -o errtrace
 
+# Nearly every path starts with the home folder. Without a real one, dotyard would
+# write in / or in the current folder.
+if [[ ${HOME:-} != /* ]]; then
+  echo "[ERROR] HOME has to be the full path of your home folder, and it is \"${HOME:-}\"" >&2
+  exit 1
+fi
+
 # dotyard's own version. scripts/build --version puts the real one here.
 DOTYARD_VERSION="0.0.0-dev"
 

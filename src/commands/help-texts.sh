@@ -170,6 +170,8 @@ Get your dotfiles repo on this machine. dotyard remembers where it is.
 
 The repo goes in ~/dotfiles, or in the folder after --path. A folder that is
 already there is never changed, and nothing is pushed or made on GitHub.
+Use --path only for a repo that you made or cloned yourself: the git settings
+in a folder from somebody else can run programs.
 
 A private repo works through your own login: gh for owner/repo when you are
 logged in to it, otherwise git, with SSH or a saved password.

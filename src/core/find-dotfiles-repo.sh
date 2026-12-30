@@ -28,11 +28,12 @@ folder_of_real_file() {
 }
 
 # Says whether a folder is a dotfiles repo that dotyard can use: a git repo with
-# a config/ folder.
+# a config/ folder. That can't be a link: it could lead to the user's real
+# ~/.config, and dotyard deletes and replaces files in config/.
 #   $1: the folder
 folder_is_dotfiles_repo() {
   # In a git worktree, .git is a file.
-  [[ -d $1/config && -e $1/.git ]]
+  [[ -d $1/config && ! -L $1/config && -e $1/.git ]]
 }
 
 # Sets DOTYARD_REPO to the first of these: DOTYARD_REPO in the environment, the
@@ -116,7 +117,9 @@ print_ways_to_get_repo() {
 # Prints what is wrong with a folder that isn't a dotfiles repo, for messages.
 #   $1: the folder
 print_repo_folder_problem() {
-  if [[ -e $1 ]]; then
+  if [[ -L $1/config ]]; then
+    echo "the config/ in that folder is a link, and dotyard only uses a real folder"
+  elif [[ -e $1 ]]; then
     echo "that isn't a git repo with a config/ folder in it"
   else
     echo "that folder isn't there"

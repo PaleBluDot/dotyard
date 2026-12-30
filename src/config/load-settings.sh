@@ -24,9 +24,9 @@ query_yaml() {
 }
 
 # Says whether there is a config/ folder with tools, and a yq to read config.yml
-# with.
+# with. A link doesn't count, see folder_is_dotfiles_repo.
 settings_can_be_read() {
-  [[ -n $DOTYARD_TOOLS && -d $DOTYARD_TOOLS ]] && command -v yq >/dev/null 2>&1
+  [[ -n $DOTYARD_TOOLS && -d $DOTYARD_TOOLS && ! -L $DOTYARD_TOOLS ]] && command -v yq >/dev/null 2>&1
 }
 
 # Reads the tools, the hooks and dotyard.conf, and applies the settings. Does
@@ -64,7 +64,8 @@ load_settings() {
 
 # Changes LOG_FILE to the log_file setting, when it is set and can be written.
 # Makes the file and its folder when they aren't there, in a dry run too: a dry run
-# is logged on purpose, and the log is the only thing it writes.
+# is logged on purpose, and the log is the only thing it writes. Only the file gets
+# private rights: the folder is the user's own choice.
 use_log_file_setting() {
   local wanted_log_file
   expand_home_folder "$(print_setting log_file)"
@@ -72,7 +73,7 @@ use_log_file_setting() {
   if [[ -z $wanted_log_file || $wanted_log_file == "$LOG_FILE" ]]; then
     return 0
   fi
-  if mkdir -p "$(dirname "$wanted_log_file")" 2>/dev/null && touch "$wanted_log_file" 2>/dev/null; then
+  if mkdir -p "$(dirname "$wanted_log_file")" 2>/dev/null && make_private_log_file "$wanted_log_file"; then
     log debug "settings.log_file: logging to $wanted_log_file from here on"
     LOG_FILE="$wanted_log_file"
   else

@@ -63,7 +63,7 @@ check_setting() {
     theme) check_theme_setting "$value" ;;
     repo)
       if ! folder_is_dotfiles_repo "$value"; then
-        SETTING_MISTAKE="repo must be a git repo with a config/ folder in it, and $value isn't. To make or clone one, run: dotyard init"
+        SETTING_MISTAKE="repo can't be $value: $(print_repo_folder_problem "$value"). To make or clone one, run: dotyard init"
       fi
       ;;
   esac

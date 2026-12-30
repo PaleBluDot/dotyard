@@ -29,6 +29,17 @@ add_command_folder_to_path() {
   esac
 }
 
+# Unsets the variables that tell git which repo to use, such as GIT_DIR. A git hook
+# has them, for example. With them, git would work in that other repo and not in the
+# one that dotyard names.
+forget_other_git_repo() {
+  local variable_name
+  # git knows the list. Without git there is nothing to do.
+  for variable_name in $(git rev-parse --local-env-vars 2>/dev/null || true); do
+    unset "$variable_name"
+  done
+}
+
 # Stops the run with exit code 2 when a command doesn't exist, before anything
 # is written.
 #   $1: the command
@@ -72,12 +83,13 @@ command_only_prints() {
 }
 
 # Says whether a command works with a mistake in dotyard.conf. These don't use the
-# settings, or they help to find the mistake.
+# settings, or they help to find the mistake. backup and restore only need the place
+# of the repo: a mistake is no reason to be without a backup.
 #   $1: the command
 command_works_with_config_mistakes() {
   case "$1" in
     config) [[ $COMMAND_FIRST_ARGUMENT == path ]] ;;
-    doctor | info | self-update | gen-completions) return 0 ;;
+    doctor | info | self-update | gen-completions | backup | restore) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -130,7 +142,7 @@ main() {
   restart_without_sudo "$@"
   add_command_folder_to_path
   read_command_line "$@"
-  local original_command_line="$*"
+  local logged_command_line="$*"
   # From here on, $1 is the command and the rest are its arguments. The + form
   # is for Bash 3.2, where an empty list counts as a variable that isn't set.
   set -- ${COMMAND_ARGUMENTS[@]+"${COMMAND_ARGUMENTS[@]}"}
@@ -152,16 +164,21 @@ main() {
   fi
 
   COMMAND_FIRST_ARGUMENT="${1:-}"
+  forget_other_git_repo
+  # The address for init can have a password in it, and it isn't checked yet.
+  if [[ $COMMAND_NAME == init ]]; then
+    logged_command_line=init
+  fi
 
   if ! command_only_prints "$COMMAND_NAME"; then
     find_journal
     create_log_file
-    write_to_log_file "DEBUG" "──── run start: dotyard, args: $original_command_line"
-    write_to_journal info "run started: dotyard $original_command_line"
+    write_to_log_file "DEBUG" "──── run start: dotyard, args: $logged_command_line"
+    write_to_journal info "run started: dotyard $logged_command_line"
   fi
   log debug "flags: dry-run=$DRY_RUN force=$FORCE verbose=$VERBOSE"
   log debug "log file: ${LOG_FILE:-<none>}"
-  log debug "command: $COMMAND_NAME, arguments: ${*:-<none>}"
+  log debug "command line: dotyard $logged_command_line"
 
   find_dotfiles_repo
   detect_platform

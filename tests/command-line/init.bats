@@ -209,11 +209,90 @@ assert_remembered_repo() {
   assert_same_text "$home_before" "$(describe_home_and_repo)"
 }
 
-@test "init refuses an address with a password, and doesn't log it" {
-  run --separate-stderr dotyard init "https://me:secret-word@example.com/dots.git"
-  assert_exit_code 2
-  assert_not_contains "$stderr" "secret-word"
+@test "init refuses an address with a password, and doesn't show or log it" {
+  local address
+  for address in "https://me:secret-word@example.com/dots.git" "https://me:pa/secret-word@example.com/dots" \
+    "https://me:pa secret-word@example.com/dots" "ssh://me:pa/secret-word@example.com/dots" \
+    "secret-word@example.com/owner/dots" "me:secret-word@example.com:dots" "secret-word"; do
+    run --separate-stderr dotyard init --verbose "$address"
+    assert_exit_code 2
+    assert_not_contains "$output$stderr" "secret-word"
+  done
   assert_not_contains "$(cat "$JOURNAL" "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-word"
+  assert_nothing_at "$FAKE_HOME/dotfiles"
+}
+
+@test "init accepts an SSH address" {
+  run --separate-stderr dotyard init --dry-run "git@example.com:owner/dots.git"
+  assert_exit_code 0
+  assert_contains "$output" "git clone -- git@example.com:owner/dots.git"
+}
+
+@test "init works in its own repo when GIT_DIR names another one" {
+  EXTRA_ENVIRONMENT=(DOTYARD_REPO= "GIT_DIR=$DOTFILES_REPO/.git" "GIT_WORK_TREE=$DOTFILES_REPO")
+  local commit_before
+  commit_before="$(git -C "$DOTFILES_REPO" rev-parse HEAD)"
+  run --separate-stderr dotyard init
+  assert_exit_code 0
+  assert_same_text "$commit_before" "$(git -C "$DOTFILES_REPO" rev-parse HEAD)"
+  assert_repo_unchanged
+  assert_same_text "1" "$(git -C "$FAKE_HOME/dotfiles" rev-list --count HEAD)"
+}
+
+@test "init leaves a repo alone that another init makes at the same moment" {
+  # A pretend mkdir. Just before it makes ~/dotfiles, the other init is done.
+  cat >"$FAKE_MACHINE/commands/mkdir" <<EOF
+#!/bin/sh
+if [ "\$1" = "$FAKE_HOME/dotfiles" ]; then
+  cp -R "$DOTFILES_REPO" "\$1"
+fi
+exec /bin/mkdir "\$@"
+EOF
+  chmod 755 "$FAKE_MACHINE/commands/mkdir"
+  local address
+  for address in "" "$DOTFILES_REPO"; do
+    # shellcheck disable=SC2086  # no argument at all for the empty one
+    run --separate-stderr dotyard init $address
+    assert_exit_code 1
+    assert_contains "$stderr" "~/dotfiles is already there; nothing changed"
+    assert_not_contains "$output$stderr" "incomplete"
+    assert_same_text "" "$(git -C "$FAKE_HOME/dotfiles" status --porcelain)"
+    rm -rf "$FAKE_HOME/dotfiles"
+  done
+}
+
+@test "init refuses a folder that can't be the repo, before it makes anything" {
+  local home_before folder
+  home_before="$(describe_home_and_repo)"
+  for folder in "$FAKE_HOME" "~" "~/.config/" "$FAKE_HOME/new/../other" $'new\nfolder'; do
+    run --separate-stderr dotyard init "$DOTFILES_REPO" --path "$folder"
+    assert_exit_code 2
+    assert_contains "$stderr" "the repo can't be"
+    run --separate-stderr dotyard init --path "$folder"
+    assert_exit_code 2
+    assert_same_text "$home_before" "$(describe_home_and_repo)"
+  done
+}
+
+@test "a repo whose config is a link isn't used, and nothing behind it is deleted" {
+  mkdir "$FAKE_HOME/.config/fd"
+  echo "mine" >"$FAKE_HOME/.config/fd/ignore"
+  rm -r "$DOTFILES_REPO/config"
+  ln -s "$FAKE_HOME/.config" "$DOTFILES_REPO/config"
+  git -C "$DOTFILES_REPO" add --all
+  commit_in_repo "$DOTFILES_REPO" "test: make config a link"
+  run --separate-stderr dotyard init --path "$DOTFILES_REPO"
+  assert_exit_code 1
+  assert_contains "$stderr" "is a link"
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 1
+  assert_contains "$stderr" "is a link"
+  assert_nothing_at "$DOTYARD_CONFIG_FILE"
+  EXTRA_ENVIRONMENT=()
+  run --separate-stderr dotyard add --force fd
+  assert_exit_code 1
+  assert_contains "$stderr" "is a link"
+  assert_file_text "$FAKE_HOME/.config/fd/ignore" "mine"
 }
 
 @test "init refuses addresses with a login, a command or a token in them" {
