@@ -19,9 +19,7 @@
 #                                            "all" for the one in [[tool]].
 #   MANIFEST_tool_<tool>_LINKS               lines of: path, platform, destination
 #   MANIFEST_tool_<tool>_CLONES              lines of: repo and destination
-#   MANIFEST_tool_<tool>_HAS_HOOK            "1" when hooks/<tool>.sh exists
-#   MANIFEST_tool_<tool>_IS_SET_UP           "1" when it is in config/ or in
-#                                            dotyard.conf, and not only a hook
+# find-hooks.sh adds variables for the tool's hook.
 
 # true once the manifests have been read.
 MANIFEST_LOADED=false
@@ -157,7 +155,8 @@ keep_manifest_line() {
 add_tool_of_user() {
   if name_can_be_a_tool "$1"; then
     set_tool_variable_prefix "$1"
-    printf -v "${TOOL_VARIABLE_PREFIX}_IS_SET_UP" '1'
+    # add can do this for a tool that was only a hook until now.
+    printf -v "${TOOL_VARIABLE_PREFIX}_IS_ONLY_HOOK" ''
     MANIFEST_TOOL_NAMES+="$1"$'\n'
   fi
 }
@@ -190,33 +189,6 @@ load_tools_from_repo() {
     if [[ -e $config_path ]]; then
       add_tool_of_user "${config_path##*/}"
     fi
-  done
-}
-
-# Finds the hooks and keeps which tools have one. A tool can be only a hook. A hook
-# with a name that can't be a tool is skipped.
-load_hook_names() {
-  local hook_path tool high_priority_hooks
-  if [[ -z $HOOKS_DIR || ! -d $HOOKS_DIR ]]; then
-    return 0
-  fi
-  # A hook can have a line PRIORITY=high. One grep for all hooks is faster.
-  high_priority_hooks="$(grep -l '^PRIORITY=high' "$HOOKS_DIR"/*.sh 2>/dev/null)" || true
-  for hook_path in "$HOOKS_DIR"/*.sh; do
-    # Without any hook, the loop gets the pattern itself.
-    [[ -f $hook_path ]] || continue
-    # Only the file name, without .sh.
-    tool="${hook_path##*/}"
-    tool="${tool%.sh}"
-    if ! name_can_be_a_tool "$tool"; then
-      continue
-    fi
-    set_tool_variable_prefix "$tool"
-    printf -v "${TOOL_VARIABLE_PREFIX}_HAS_HOOK" '1'
-    if is_line_in_list "$hook_path" "$high_priority_hooks"; then
-      keep_manifest_line user "$tool" tool "" priority high
-    fi
-    MANIFEST_TOOL_NAMES+="$tool"$'\n'
   done
 }
 

@@ -22,6 +22,7 @@ core/sudo-password.sh
 config/read-conf-file.sh
 config/load-settings.sh
 config/load-manifest.sh
+config/find-hooks.sh
 config/manifest-questions.sh
 config/tool-manifest-fields.sh
 config/write-tool-sections.sh
@@ -52,6 +53,7 @@ link/replace-folder-links.sh
 link/create-symlink.sh
 link/link-tool-configs.sh
 link/remove-links.sh
+link/check-hook-file.sh
 link/run-hooks.sh
 link/set-up-tool.sh
 

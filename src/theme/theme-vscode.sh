@@ -96,7 +96,8 @@ set_theme_in_vscode_editor() {
   if [[ -z $editor_command ]]; then
     return 0
   fi
-  # The vscode hook in the dotfiles repo makes and installs this extension.
+  # The user's own vscode hook, in ~/.config/dotyard/hooks/, makes and installs
+  # this extension.
   if [[ -n $extension && $extension != local.dotfiles-themes ]] &&
     ! "$editor_command" --list-extensions 2>/dev/null | grep -Fxiq "$extension"; then
     if ! "$editor_command" --install-extension "$extension" >/dev/null 2>&1; then

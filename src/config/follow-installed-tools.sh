@@ -1,9 +1,10 @@
 # Keeps dotyard.conf matching what is really installed.
 #
 # A tool installed or removed outside dotyard is added to dotyard.conf or taken
-# off it. A file with the tools that were installed at the end of the last run
-# shows what changed since then. Without it, a tool that the user added to
-# dotyard.conf by hand would look like one that was removed.
+# off it. A tool with a hook is never added by itself. A file with the tools that
+# were installed at the end of the last run shows what changed since then. Without
+# it, a tool that the user added to dotyard.conf by hand would look like one that
+# was removed.
 
 # The tools that were installed at the end of the last run, one per line.
 INSTALLED_TOOLS_FILE="$LOG_DIR/installed"
@@ -57,8 +58,21 @@ print_lines_not_in_list() {
   done <<<"$1"
 }
 
-# Adds the tools that are installed to dotyard.conf, and takes off the ones that
-# were removed. Does nothing when the config files weren't read.
+# Prints a list of tools without the ones that have a hook that runs here. Such a
+# tool is never added to dotyard.conf by itself: its hook would then run although
+# the user didn't pick the tool.
+#   $1: the tools, one per line
+leave_out_tools_with_hooks() {
+  local tool
+  while IFS= read -r tool; do
+    if [[ -n $tool ]] && ! tool_has_hook "$tool"; then
+      printf '%s\n' "$tool"
+    fi
+  done <<<"$1"
+}
+
+# Adds the installed tools without a hook to dotyard.conf, and takes off the tools
+# that were removed. Does nothing when the config files weren't read.
 match_config_to_installed_tools() {
   if [[ $MACHINE_CONFIG_LOADED != true || $MANIFEST_LOADED != true ]]; then
     return 0
@@ -80,6 +94,7 @@ match_config_to_installed_tools() {
   required_tools="$(print_lines_not_in_list "$REQUIRED_TOOL_NAMES" "$removed_tools")"$'\n'
   other_tools="$(print_lines_not_in_list "$OTHER_TOOL_NAMES" "$removed_tools")"$'\n'
   new_tools="$(print_lines_not_in_list "$installed_now" "$required_tools$other_tools")"
+  new_tools="$(leave_out_tools_with_hooks "$new_tools")"
   other_tools+="$new_tools"$'\n'
   # Not quoted on purpose: one word for each tool.
   for tool in $removed_tools; do

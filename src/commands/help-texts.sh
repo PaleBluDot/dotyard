@@ -73,8 +73,8 @@ is used: the system's own, yay or paru, mise, cargo, npm.
 A tool with nothing to install here (a package of -) is still linked, and
 dotyard checks that its command is there. A tool that isn't used on this
 platform is skipped. Repos under [[clone]] are cloned once the links are in
-place, only when missing (an existing clone is never touched). Then
-config/dotfiles/hooks/<tool>.sh runs, if there is one.
+place, only when missing (an existing clone is never touched). Then your own
+hook for the tool runs, if there is one in ~/.config/dotyard/hooks/.
 
 A tool that used to link its whole folder and now links files inside it:
 the old folder link becomes a real folder, and clones that were made

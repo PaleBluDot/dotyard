@@ -113,8 +113,8 @@ starship" "$output"
   assert_exit_code 2
   # A hook or a section doesn't change that, and neither does a hook with a name
   # that no tool can have.
-  mkdir "$DOTFILES_REPO/config/dotfiles/hooks"
-  touch "$DOTFILES_REPO/config/dotfiles/hooks/shell.sh" "$DOTFILES_REPO/config/dotfiles/hooks/my tool.sh"
+  mkdir -p "$FAKE_HOME/.config/dotyard/hooks"
+  touch "$FAKE_HOME/.config/dotyard/hooks/shell.sh" "$FAKE_HOME/.config/dotyard/hooks/my tool.sh"
   create_dotyard_conf '[[theme.link]]' 'colors = ~/colors'
   run --separate-stderr dotyard list tools
   assert_same_text "fd

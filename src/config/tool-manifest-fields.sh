@@ -38,7 +38,7 @@ set_listed_package() {
   # The default: the tool's own name, with the system's package manager. Not for
   # a tool that is only a hook.
   if [[ $manager == "$PKG_MANAGER" ]] && tool_field_equals "$tool" SOURCE_package "" &&
-    tool_field_equals "$tool" IS_SET_UP 1; then
+    ! tool_field_equals "$tool" IS_ONLY_HOOK 1; then
     LISTED_PACKAGE="$tool"
     return 0
   fi

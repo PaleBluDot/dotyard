@@ -26,7 +26,7 @@ check_created_manifests() {
   create_manifest fd.conf '[[package]]' 'apt = fd-find' '[[link]]' 'folder = ~/elsewhere'
   check_created_manifests
   assert_exit_code 0
-  assert_same_text "1 manifests and 0 hooks are fine" "$output"
+  assert_same_text "1 manifests are fine" "$output"
 }
 
 @test "check-manifests finds unknown sections, keys and managers" {

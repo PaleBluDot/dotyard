@@ -39,6 +39,22 @@ create_new_commit_on_origin() {
   assert_same_text "$commit_before" "$(git -C "$DOTFILES_REPO" rev-parse HEAD)"
 }
 
+@test "update runs the hooks of the tools in dotyard.conf, and no others" {
+  local hooks_folder="$FAKE_HOME/.config/dotyard/hooks" tool
+  dotyard link git
+  mkdir -p "$hooks_folder"
+  for tool in git fd; do
+    # Single quotes: the hook has to fill these in, not this test.
+    echo 'echo "$DOTYARD_TOOL hook ran for $DOTYARD_COMMAND"' >"$hooks_folder/$tool.sh"
+  done
+  chmod -R go-w "$FAKE_HOME/.config/dotyard"
+  create_new_commit_on_origin
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_contains "$output" "git hook ran for update"
+  assert_not_contains "$output" "fd hook ran"
+}
+
 @test "update without an upstream fails with a message" {
   run --separate-stderr dotyard update
   assert_exit_code 1

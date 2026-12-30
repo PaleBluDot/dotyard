@@ -37,7 +37,6 @@ install_with_old_installer() {
   assert_same_text "$INSTALL_FOLDER/dotyard" "$(readlink "$COMMAND_LINK")"
   # All files that ship with dotyard came along.
   assert_same_text "$(ls "$PROJECT_FOLDER/manifests")" "$(ls "$INSTALL_FOLDER/manifests")"
-  assert_same_text "$(ls "$PROJECT_FOLDER/hooks")" "$(ls "$INSTALL_FOLDER/hooks")"
 }
 
 @test "a piped install works without git" {

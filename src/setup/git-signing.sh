@@ -23,8 +23,9 @@ print_op_ssh_sign_path() {
 }
 
 # Says whether git signs through the ssh-agent here: on Linux without the
-# 1Password app, when systemd has an ssh-agent for the user. The ssh hook in the
-# dotfiles repo turns that on, and the sshkeys function there loads the key.
+# 1Password app, when systemd has an ssh-agent for the user. The user's own ssh
+# hook, in ~/.config/dotyard/hooks/, turns that on, and the sshkeys function in
+# the dotfiles repo loads the key.
 git_signs_through_ssh_agent() {
   [[ $DOTYARD_OS == linux && -z $(print_op_ssh_sign_path) ]] &&
     command -v systemctl >/dev/null 2>&1 &&
@@ -47,7 +48,8 @@ print_agent_signing_config() {
   printf '%s\n' \
     "# GENERATED FILE: do not edit. dotfiles writes this for this machine's OS." \
     "# No 1Password app here: git signs with its default, ssh-keygen, through the" \
-    "# systemd ssh-agent (hooks/ssh.sh turns it on; sshkeys loads the key)."
+    "# systemd ssh-agent (~/.config/dotyard/hooks/ssh.sh turns it on; sshkeys" \
+    "# loads the key)."
 }
 
 # Writes local.gitconfig when it is missing or wrong, and sets

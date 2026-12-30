@@ -29,7 +29,7 @@ exists in their own images, or for a GitHub-hosted runner.
 
 | Path | What it holds |
 |---|---|
-| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo. `hooks.bats` runs the hooks on their own, `check-manifests.bats` runs that script, and `read-conf-file.bats` tests the reader of `.conf` files |
+| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo. `run-hooks.bats` tests when dotyard runs a hook, `check-manifests.bats` runs that script, and `read-conf-file.bats` tests the reader of `.conf` files |
 | `tests/real-packages/` | One machine from new to wiped, with the real ones |
 | `tests/fake-machine.bash` | Makes the fake home, runs dotyard on it, and has the `assert_` checks |
 | `tests/fake-release.bash` | Makes pretend releases of dotyard, to install and update from |

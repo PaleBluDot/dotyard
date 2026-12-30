@@ -2,12 +2,12 @@
 #
 # These are the files:
 #   config/<tool>                     in the dotfiles repo: the configs of a tool
-#   config/dotfiles/hooks/<tool>.sh   in the dotfiles repo: extra steps for one
-#                                     tool (optional)
 #   manifests/<tool>.conf             ships with dotyard: the package, links and
 #                                     clones of a tool, where the defaults are wrong
 #   ~/.config/dotyard/dotyard.conf    what this machine uses: its settings and
 #                                     tools, and the user's changes to the manifests
+#   ~/.config/dotyard/hooks/          the user's own scripts to install a tool or
+#                                     do extra steps for it (optional)
 
 # Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"

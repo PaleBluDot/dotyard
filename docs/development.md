@@ -84,9 +84,9 @@ A new flag goes in `print_flag_table`, in the same file, and in
 
 ## Use the files that ship with dotyard
 
-`print_shipped_files_folder` prints the folder that has `manifests/` and `hooks/`,
-for a clone, a release and a package. When they aren't there, it prints an error
-and returns 1, so only call it when a command needs them.
+`print_shipped_files_folder` prints the folder that has `manifests/`, for a clone,
+a release and a package. When it isn't there, it prints an error and returns 1, so
+only call it when a command needs it.
 
 ## The Windows installer
 

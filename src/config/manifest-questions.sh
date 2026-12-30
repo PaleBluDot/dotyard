@@ -41,7 +41,7 @@ tool_field_equals() {
   [[ ${!variable_name:-} == "$3" ]]
 }
 
-# Says whether a tool has a hook.
+# Says whether a tool has a hook that runs on this machine.
 #   $1: the tool
 tool_has_hook() {
   tool_field_equals "$1" HAS_HOOK 1
@@ -93,15 +93,17 @@ tool_has_package_here() {
 }
 
 # Says whether a tool is used on this machine: it is for this platform, and a
-# package manager or its hook can install it.
+# package manager or the user's hook can install it.
 #   $1: the tool
 tool_is_used_here() {
   if tool_misses_graphical_interface "$1" || ! tool_is_for_this_platform "$1"; then
     return 1
   fi
-  # A hook takes care of the platforms that have no package. Without a package
-  # section, the default package counts everywhere.
-  tool_has_hook "$1" || tool_field_equals "$1" SOURCE_package "" || tool_has_package_here "$1"
+  # The user's hook takes care of the platforms that have no package. Without a
+  # package section, the default package counts everywhere. A tool that is only a
+  # hook doesn't have that default.
+  tool_has_hook "$1" || tool_has_package_here "$1" ||
+    { tool_field_equals "$1" SOURCE_package "" && ! tool_field_equals "$1" IS_ONLY_HOOK 1; }
 }
 
 # Prints why a tool isn't used here, for messages.
@@ -111,8 +113,10 @@ explain_why_not_used() {
     echo "gui = true, and this machine has no graphical interface"
   elif ! tool_is_for_this_platform "$1"; then
     echo "its platforms line doesn't have this one"
+  elif tool_field_equals "$1" IS_ONLY_HOOK 1; then
+    echo "its hook isn't for this platform"
   else
-    echo "no package manager here has it"
+    echo "no package manager here has it; $HOOK_HINT"
   fi
 }
 

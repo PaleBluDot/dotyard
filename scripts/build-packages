@@ -45,14 +45,14 @@ WORK_FOLDER="$(mktemp -d)"
 trap 'rm -rf "$WORK_FOLDER"' EXIT
 
 # Unpack the archive into the work folder, and check that it has everything
-# the recipes install. A release can be made without manifests/ and hooks/,
+# the recipes install. A release can be made without manifests/,
 # but the packages can't.
 # Arguments: none
 # Exits:     1 when something is missing
 unpack_archive() {
   local needed_path
   tar --extract --gzip --file="$ARCHIVE_PATH" --directory="$WORK_FOLDER"
-  for needed_path in dotyard README.md manifests hooks completions man; do
+  for needed_path in dotyard README.md manifests completions man; do
     [[ -e $WORK_FOLDER/$ARCHIVE_FOLDER_NAME/$needed_path ]] ||
       exit_with_error "$ARCHIVE_PATH has no $needed_path"
   done

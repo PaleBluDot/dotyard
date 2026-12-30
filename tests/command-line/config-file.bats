@@ -297,8 +297,11 @@ assert_unusable_config_is_reported() {
 # can do while dotyard runs. The hook runs before dotyard adds starship.
 # Argument 1: the line.
 create_hook_that_edits_config() {
-  mkdir "$DOTFILES_REPO/config/dotfiles/hooks"
-  echo "echo '$1' >>'$DOTYARD_CONFIG_FILE'" >"$DOTFILES_REPO/config/dotfiles/hooks/starship.sh"
+  local hooks_folder="$FAKE_HOME/.config/dotyard/hooks"
+  mkdir "$hooks_folder"
+  echo "echo '$1' >>'$DOTYARD_CONFIG_FILE'" >"$hooks_folder/starship.sh"
+  # dotyard only runs a hook that nobody else can write to.
+  chmod -R go-w "$FAKE_HOME/.config/dotyard"
 }
 
 @test "a tool the user adds during a run stays in dotyard.conf" {

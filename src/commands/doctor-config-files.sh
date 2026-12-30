@@ -43,21 +43,10 @@ check_manifest() {
     return 0
   fi
   MANIFEST_IS_VALID=true
-  report_passed_check "tools: $(list_manifest_tools | grep -c .) found, $(count_hooks) hooks ($DOTYARD_REPO)"
+  report_passed_check "tools: $(list_manifest_tools | grep -c .) found ($DOTYARD_REPO)"
   if [[ -f $DOTYARD_REPO/config/dotfiles/config.yaml ]]; then
     log warn "config/dotfiles/config.yaml is the old layout. Delete it once dotyard.conf is written"
   fi
-}
-
-# Prints how many hooks the dotfiles repo has.
-count_hooks() {
-  local hook_path hook_count=0
-  for hook_path in "$HOOKS_DIR"/*.sh; do
-    if [[ -f $hook_path ]]; then
-      hook_count=$((hook_count + 1))
-    fi
-  done
-  echo "$hook_count"
 }
 
 # Checks that dotyard.conf is there and can be read, and that its tools exist.
