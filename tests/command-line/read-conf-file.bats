@@ -217,7 +217,7 @@ git # mine
 [[link]]
 [[.link]]
 EOF
-  assert_mistakes settings '2: unknown key colour in [[settings]] (use one of: repo shell log_file backup_suffix check_for_updates)
+  assert_mistakes settings '2: unknown key colour in [[settings]] (use one of: repo shell log_file backup_suffix check_for_updates password_manager keep_password_session)
 3: "theme" must be a [[section]], a "key = value" or a # comment
 6: [[tools]] takes one tool name on each line, and nothing else
 7: [[tools]] takes one tool name on each line, and nothing else
@@ -481,13 +481,17 @@ gui = false
 shell = tcsh
 backup_suffix = a/b
 log_file = dotyard.log
+password_manager = something
+keep_password_session = yes
 EOF
   assert_mistakes settings '2: check_for_updates must be true or false
 3: unknown section [[hooks]] (use [[settings]], [[packages]], [[required]], [[tools]], or a section of a tool'\''s manifest, such as [[fd.package]])
 6: gui must be true, or left out
 8: shell must be one of: zsh bash fish
 9: backup_suffix can have only letters, numbers, ., _ and -, such as .bak
-10: log_file must be the full path of a file, such as ~/dotyard.log'
+10: log_file must be the full path of a file, such as ~/dotyard.log
+11: password_manager must be one of: none 1password
+12: keep_password_session must be true or false'
 }
 
 @test "conf file: wrong values in a manifest are mistakes" {

@@ -15,12 +15,9 @@ setup() {
   choose_password_manager 1password
 }
 
-# Sets password_manager. Not in dotyard.conf yet, because the list of settings there
-# doesn't have it: dotyard keeps a setting in a variable with this name, with an = sign
-# in front of the value.
-# Argument 1: the manager.
+# Makes a dotyard.conf with password_manager in it. Argument 1: the manager.
 choose_password_manager() {
-  EXTRA_ENVIRONMENT=("SETTING_password_manager==$1")
+  printf '[[settings]]\npassword_manager = %s\n' "$1" >"$DOTYARD_CONFIG_FILE"
 }
 
 # Lets git's file have a secret, as after a yes in an earlier run.
@@ -132,7 +129,7 @@ assert_setting_is_named() {
 }
 
 @test "secret:// without a manager stops, and names the setting" {
-  EXTRA_ENVIRONMENT=()
+  rm "$DOTYARD_CONFIG_FILE"
   assert_setting_is_named
 }
 
@@ -141,13 +138,19 @@ assert_setting_is_named() {
   assert_setting_is_named
 }
 
-@test "secret:// with a manager that dotyard doesn't know stops, and names the setting" {
+@test "secret:// with a manager that dotyard doesn't know stops, and doctor names the setting" {
   choose_password_manager something
-  assert_setting_is_named
+  echo "{{ secret://vault/item/field }}" >"$SECRET_SOURCE"
+  run --separate-stderr dotyard link --force git
+  assert_exit_code 1
+  assert_contains "$stderr" "run dotyard doctor to see what is wrong"
+  run --separate-stderr dotyard doctor
+  assert_contains "$output$stderr" "password_manager must be one of: none 1password"
+  assert_nothing_at "$SECRET_FILE"
 }
 
 @test "op:// works without a manager" {
-  EXTRA_ENVIRONMENT=()
+  rm "$DOTYARD_CONFIG_FILE"
   allow_secret "op://vault/item/field"
   echo "{{ op://vault/item/field }}" >"$SECRET_SOURCE"
   run --separate-stderr dotyard link git
@@ -350,7 +353,9 @@ prepare_sign_in() {
   skip_without_terminal_support
   prepare_sign_in
   # The background process looks every second whether it can stop.
-  EXTRA_ENVIRONMENT+=("SETTING_keep_password_session==true" "OPSIGNIN_INTERVAL=1")
+  EXTRA_ENVIRONMENT+=("OPSIGNIN_INTERVAL=1")
+  # Right after the line with password_manager.
+  echo "keep_password_session = true" >>"$DOTYARD_CONFIG_FILE"
   run dotyard_with_answer "" link git
   assert_exit_code 0
   assert_same_text "-rw-------" "$(ls -l "$FAKE_MACHINE/memory/op-session" | cut -c1-10)"
@@ -463,7 +468,7 @@ JSON
 }
 
 @test "SSH keys without a manager: names the setting" {
-  EXTRA_ENVIRONMENT=()
+  rm "$DOTYARD_CONFIG_FILE"
   run_dotyard_function list_ssh_keys Keys
   assert_exit_code 1
   assert_contains "$stderr" "password_manager"

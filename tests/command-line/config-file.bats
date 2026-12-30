@@ -340,7 +340,7 @@ write_config_file() {
   run --separate-stderr dotyard doctor
   assert_exit_code 1
   # Before the other checks, so these are the first words.
-  assert_same_text "[ERROR] ~/.config/dotyard/dotyard.conf:2: \"shel = zsh\": unknown key shel in [[settings]] (use one of: repo shell log_file backup_suffix check_for_updates)" \
+  assert_same_text "[ERROR] ~/.config/dotyard/dotyard.conf:2: \"shel = zsh\": unknown key shel in [[settings]] (use one of: repo shell log_file backup_suffix check_for_updates password_manager keep_password_session)" \
     "${stderr%%$'\n'*}"
 }
 

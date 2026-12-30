@@ -5,8 +5,8 @@
 # password_manager in dotyard.conf chooses one.
 #
 # To add a manager:
-#   1. Add one word to PASSWORD_MANAGERS below, such as bitwarden. That is also the
-#      value of the setting.
+#   1. Add one word to PASSWORD_MANAGERS in src/config/sections/settings.sh, such as
+#      bitwarden. That is also the value of the setting.
 #   2. Write src/passwords/<word>.sh and add it to src/modules.list. It has these
 #      functions, with the word at the end. A - in the word becomes _ there:
 #        print_program_for_<word>
@@ -31,9 +31,6 @@
 # A secret may never be an argument of a program: everybody on the machine can see
 # those. It may not go to log either, and a private key never goes to a file.
 
-# Every password manager that dotyard knows, with a space between.
-PASSWORD_MANAGERS="1password"
-
 # Prints the manager that dotyard.conf chooses: a word, or none.
 print_password_manager() {
   local manager
@@ -41,18 +38,13 @@ print_password_manager() {
   echo "${manager:-none}"
 }
 
-# Checks that this machine has a manager that dotyard knows.
+# Checks that a manager is chosen. A word that dotyard doesn't know is a mistake in
+# dotyard.conf, which has stopped the run already.
 #   $1: what needs it, for the message
 # Exit code: 1 when it hasn't, after saying which setting to change.
 check_password_manager_is_chosen() {
-  local manager
-  manager="$(print_password_manager)"
-  if [[ $manager == none ]]; then
+  if [[ $(print_password_manager) == none ]]; then
     log error "$1 needs a password manager, and none is chosen; set password_manager under [[settings]] in dotyard.conf to one of: $PASSWORD_MANAGERS"
-    return 1
-  fi
-  if ! list_has_word "$PASSWORD_MANAGERS" "$manager"; then
-    log error "$1 needs a password manager, but password_manager in dotyard.conf must be one of: none $PASSWORD_MANAGERS"
     return 1
   fi
 }

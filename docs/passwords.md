@@ -71,12 +71,22 @@ run ends, the session is gone. Hooks, package managers and other programs that d
 starts don't get it, also not when your shell was signed in already. A hook that uses `op`
 has to sign in itself.
 
+To stay signed in until shutdown on Linux, add this under `[[settings]]`:
+
+```ini
+keep_password_session = true
+```
+
+dotyard then keeps the session in `$XDG_RUNTIME_DIR/op-session`, for your other shells and
+runs, and a background process keeps it from ending. That file is in memory, and only you
+can read it. Until shutdown, every program that runs as you can read your vaults.
+
 ## Add a password manager to dotyard
 
 This is for work on dotyard itself. dotyard never loads a password manager from your own
 folders or your dotfiles repo.
 
-1. Add one word to `PASSWORD_MANAGERS` in `src/passwords/password-manager.sh`.
+1. Add one word to `PASSWORD_MANAGERS` in `src/config/sections/settings.sh`.
 2. Write `src/passwords/<word>.sh`, and add it to `src/modules.list`.
 
 The comment at the top of `password-manager.sh` lists the five functions that the new file

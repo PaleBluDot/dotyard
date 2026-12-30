@@ -36,8 +36,7 @@ add_new_secrets_of_file() {
     filled_file_has_source "$HOME/$destination" "$(calculate_sha256 <"$source_path")"; then
     return 0
   fi
-  if file_has_secret_references "$source_path" &&
-    ! list_has_word "$PASSWORD_MANAGERS" "$(print_password_manager)"; then
+  if file_has_secret_references "$source_path" && [[ $(print_password_manager) == none ]]; then
     return 0
   fi
   # A file with a mistake in it isn't filled in. create_file_with_secrets says why.
