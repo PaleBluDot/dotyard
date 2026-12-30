@@ -3,78 +3,69 @@
 # With pacman, all installed packages are listed once and remembered, because
 # asking about each one is slow.
 
-# Print the installed version of a package, or return 1 if it isn't
-# installed. Asks the package manager, because a package name often isn't
-# a command (bind provides dig and nslookup).
-# Several names (a list in manifest.yml): all must be installed; prints the
-# first one's version.
-package_version() {
-  local name first="" version
-  for name in $1; do
-    if ! version="$(_package_version_one "$name")"; then
-      return 1
-    fi
-    first="${first:-$version}"
-  done
-  if [[ -z $first ]]; then
-    return 1
-  fi
-  echo "$first"
-}
+# true while PACMAN_PACKAGE_VERSIONS holds the installed packages.
+PACMAN_PACKAGES_LOADED=false
 
-# Every installed pacman package and its version, read once in the main
-# shell (pkg_cache_load) so each $(…) check is a lookup instead of a pacman
-# call (~60 ms each, once per tool on every screen). A name that isn't in
-# it still asks pacman: pacman -Q also finds provided names (sh -> bash).
-# Needs an associative array (Bash 4); pacman machines have Bash 5.
-PKG_CACHE_LOADED=false
-pkg_cache_load() {
-  PKG_CACHE_LOADED=false
+# Lists every installed pacman package once, into PACMAN_PACKAGE_VERSIONS. Does
+# nothing with another package manager. Call it directly, not inside $(...),
+# which would lose the list.
+load_pacman_packages() {
+  local package_list package version
+  PACMAN_PACKAGES_LOADED=false
+  # The list with names below needs Bash 4. Every system with pacman has it.
   if [[ $PKG_MANAGER != pacman ]] || ((BASH_VERSINFO[0] < 4)) || ! command -v pacman >/dev/null 2>&1; then
     return 0
   fi
-  local list name version
-  list="$(pacman -Q 2>/dev/null)" || return 0
-  unset PKG_VERSIONS
-  declare -gA PKG_VERSIONS=()
-  while read -r name version; do
-    PKG_VERSIONS[$name]="$version"
-  done <<<"$list"
-  PKG_CACHE_LOADED=true
+  package_list="$(pacman -Q 2>/dev/null)" || return 0
+  unset PACMAN_PACKAGE_VERSIONS
+  declare -gA PACMAN_PACKAGE_VERSIONS=()
+  while read -r package version; do
+    PACMAN_PACKAGE_VERSIONS[$package]="$version"
+  done <<<"$package_list"
+  PACMAN_PACKAGES_LOADED=true
 }
 
-_package_version_one() {
-  local package="$1" output
+# Prints the installed version of one package.
+#   $1: the package
+# Exit code: 1 when it isn't installed.
+print_one_package_version() {
+  local package="$1" answer
   case "$PKG_MANAGER" in
     pacman)
-      # aur/<name>: installed from the AUR, but pacman -Q knows it all the same.
+      # aur/<name> in manifest.yml means it comes from the AUR. Once installed,
+      # pacman knows it by its plain name.
       package="${package#aur/}"
-      if [[ $PKG_CACHE_LOADED == true && -n ${PKG_VERSIONS[$package]:-} ]]; then
-        echo "${PKG_VERSIONS[$package]}"
+      if [[ $PACMAN_PACKAGES_LOADED == true && -n ${PACMAN_PACKAGE_VERSIONS[$package]:-} ]]; then
+        echo "${PACMAN_PACKAGE_VERSIONS[$package]}"
         return 0
       fi
-      output="$(pacman -Q "$package" 2>/dev/null)" || return 1
-      echo "${output#* }"
+      # Not in the list: ask anyway. pacman also finds a package by a name that
+      # it provides, such as bash for sh.
+      answer="$(pacman -Q "$package" 2>/dev/null)" || return 1
+      # "name version": keep what comes after the space.
+      echo "${answer#* }"
       ;;
     apt)
-      output="$(dpkg-query -W -f='${Status} ${Version}' "$package" 2>/dev/null)" || return 1
-      case "$output" in
-        "install ok installed "*) echo "${output##* }" ;;
+      answer="$(dpkg-query -W -f='${Status} ${Version}' "$package" 2>/dev/null)" || return 1
+      # A package that was removed can still be in the list, with another status.
+      case "$answer" in
+        "install ok installed "*) echo "${answer##* }" ;;
         *) return 1 ;;
       esac
       ;;
     dnf)
-      output="$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$package" 2>/dev/null)" || return 1
-      echo "$output"
+      answer="$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$package" 2>/dev/null)" || return 1
+      echo "$answer"
       ;;
     brew)
-      output="$(brew list --versions "$package" 2>/dev/null)" || return 1
-      if [[ -z $output ]]; then
+      answer="$(brew list --versions "$package" 2>/dev/null)" || return 1
+      if [[ -z $answer ]]; then
         return 1
       fi
-      echo "${output#* }"
+      echo "${answer#* }"
       ;;
     winget)
+      # winget has no simple way to print only the version.
       winget list -e --id "$package" >/dev/null 2>&1 || return 1
       echo "installed"
       ;;
@@ -84,47 +75,66 @@ _package_version_one() {
   esac
 }
 
-# Print the version the package manager would install, or nothing.
-# Used by dry runs, before anything is installed.
-package_available_version() {
-  local package="${1%% *}" output
+# Prints the installed version of a tool's package. With several packages, they
+# all have to be installed, and it prints the version of the first one.
+#   $1: the package, or several with spaces between
+# Exit code: 1 when one of them isn't installed.
+print_package_version() {
+  local package version first_version=""
+  # Not quoted on purpose: one word for each package.
+  for package in $1; do
+    version="$(print_one_package_version "$package")" || return 1
+    first_version="${first_version:-$version}"
+  done
+  if [[ -z $first_version ]]; then
+    return 1
+  fi
+  echo "$first_version"
+}
+
+# Prints the version that would be installed. Nothing when that can't be found
+# out. Dry runs show it.
+#   $1: the package, or several with spaces between. Only the first one counts.
+print_available_version() {
+  local package="${1%% *}" answer
   case "$PKG_MANAGER" in
     pacman)
       if [[ $package == aur/* ]]; then
-        output="$(yay -Si "${package#aur/}" 2>/dev/null)" || return 0
-      elif ! output="$(pacman -Si "$package" 2>/dev/null)"; then
-        # not in the repos here: the AUR version, as _pm would install it
+        answer="$(yay -Si "${package#aur/}" 2>/dev/null)" || return 0
+      elif ! answer="$(pacman -Si "$package" 2>/dev/null)"; then
+        # Not in pacman's repos: look in the AUR, as installing would do.
         command -v yay >/dev/null 2>&1 || return 0
-        output="$(yay -Si "$package" 2>/dev/null)" || return 0
+        answer="$(yay -Si "$package" 2>/dev/null)" || return 0
       fi
-      awk -F': ' '/^Version/ { print $2; exit }' <<<"$output"
+      awk -F': ' '/^Version/ { print $2; exit }' <<<"$answer"
       ;;
     apt)
-      output="$(apt-cache policy "$package" 2>/dev/null)" || return 0
-      awk '/Candidate:/ { if ($2 != "(none)") print $2; exit }' <<<"$output"
+      answer="$(apt-cache policy "$package" 2>/dev/null)" || return 0
+      awk '/Candidate:/ { if ($2 != "(none)") print $2; exit }' <<<"$answer"
       ;;
     dnf)
       dnf repoquery --latest-limit 1 --qf '%{version}-%{release}' "$package" 2>/dev/null | head -n 1 || true
       ;;
     brew)
-      output="$(brew info "$package" 2>/dev/null)" || return 0
-      # First line: "==> name: stable 1.2.3 (bottled)"
-      awk 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "stable") { print $(i + 1); exit } }' <<<"$output"
+      answer="$(brew info "$package" 2>/dev/null)" || return 0
+      # The first line is "==> name: stable 1.2.3 (bottled)". Print the word
+      # after "stable".
+      awk 'NR == 1 { for (word = 1; word <= NF; word++) if ($word == "stable") { print $(word + 1); exit } }' <<<"$answer"
       ;;
     winget)
-      output="$(winget show -e --id "$package" 2>/dev/null)" || return 0
-      awk -F': ' '/^Version/ { print $2; exit }' <<<"$output"
+      answer="$(winget show -e --id "$package" 2>/dev/null)" || return 0
+      awk -F': ' '/^Version/ { print $2; exit }' <<<"$answer"
       ;;
   esac
 }
 
-# "name (version)" for summaries: the installed version, or in a dry run
-# the version that would be installed.
-_with_version() {
-  local name="$1" version="$2"
-  if [[ -n $version ]]; then
-    echo "$name ($version)"
+# Prints "name (version)", or only the name without a version.
+#   $1: the name
+#   $2: the version, or nothing
+print_name_with_version() {
+  if [[ -n $2 ]]; then
+    echo "$1 ($2)"
   else
-    echo "$name"
+    echo "$1"
   fi
 }

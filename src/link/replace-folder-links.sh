@@ -1,87 +1,132 @@
 # Replaces an old link to a whole config folder with a real folder.
 #
-# Needed when a tool used to link its whole folder and now links only parts of
-# it. Otherwise the new links would end up inside the dotfiles repo.
+# Needed when a tool used to link its whole folder (~/.config/zsh to config/zsh)
+# and now links only the files in it. Otherwise the new links would end up
+# inside the dotfiles repo.
 
-# A tool that used to link its whole folder (~/.config/aether -> config/aether)
-# and now links parts of it: the old folder link is replaced by a real folder,
-# or the new links would land inside the repo. Clones that were made through
-# the old folder link (~/.config/zsh/oh-my-zsh, really config/zsh/oh-my-zsh)
-# are moved out of the repo into the real folder, so they aren't left
-# behind in the repo or cloned a second time.
-UNFOLDED=""   # folder links replaced (or, in a dry run, that would have been)
-_unfold_tool_link() {
-  local tool="$1" src dest parent target repo cdest old new moves moved skip
-  while IFS=$'\t' read -r src dest; do
-    [[ $dest == /* || -z $dest ]] && continue
-    parent="$(dirname "$HOME/$dest")"
-    [[ $'\n'$UNFOLDED$'\n' == *$'\n'"$parent"$'\n'* ]] && continue
-    if [[ -L $parent ]]; then
-      target="$(_physical "$parent")"
-      if [[ $target == "$(_physical "$DOTYARD_REPO/config/$tool")" ]]; then
-        # Clones under the folder. One inside another (a plugin inside
-        # oh-my-zsh) moves along with it, so it isn't moved on its own.
-        moves=""
-        while IFS=$'\t' read -r repo cdest; do
-          new="$HOME/$cdest"
-          [[ $new == "$parent"/* ]] || continue
-          old="$target/${new#"$parent"/}"
-          [[ -d $old/.git ]] || continue
-          skip=false
-          while IFS=$'\t' read -r moved _; do
-            [[ -n $moved && $old == "$moved"/* ]] && skip=true
-          done <<<"$moves"
-          [[ $skip == true ]] && continue
-          # Only what git ignores: never move something the repo tracks.
-          git -C "$DOTYARD_REPO" check-ignore -q "$old" 2>/dev/null || continue
-          moves+="$old"$'\t'"$new"$'\n'
-        done < <(tool_clones "$tool")
-        run_cmd rm "$parent"
-        run_cmd mkdir -p "$parent"
-        UNFOLDED+="$parent"$'\n'
-        if [[ $DRY_RUN != true ]]; then
-          log info "$tool: $(_tilde "$parent") linked the whole folder; it's a real folder now, with links and copies inside"
-        fi
-        while IFS=$'\t' read -r old new; do
-          [[ -z $old ]] && continue
-          run_cmd mkdir -p "$(dirname "$new")"
-          run_cmd mv "$old" "$new"
-          if [[ $DRY_RUN != true ]]; then
-            log info "$tool: moved the clone ${old#"$(_physical "$DOTYARD_REPO")"/} out of the repo to $(_tilde "$new")"
-          fi
-        done <<<"$moves"
-      fi
+# The folders whose link was replaced, or would be in a dry run. One per line.
+REPLACED_FOLDER_LINKS=""
+
+# Prints the folders in the home folder that the links of a tool go in, one per
+# line and each one once.
+#   $1: the tool
+list_folders_with_links() {
+  local source destination folder listed_folders=""
+  while IFS=$'\t' read -r source destination; do
+    # A full path is a system file.
+    if [[ -z $destination || $destination == /* ]]; then
+      continue
     fi
-  done < <(tool_links "$tool")
+    folder="$(dirname "$HOME/$destination")"
+    if ! is_line_in_list "$folder" "$listed_folders"; then
+      listed_folders+="$folder"$'\n'
+      echo "$folder"
+    fi
+  done < <(list_tool_links "$1")
 }
 
-# True when path is under a folder link that _unfold_tool_link replaced. In
-# a dry run the link is still there, so such a path looks like it's inside
-# the repo; it isn't once the folder is real.
-_under_unfolded() {
-  local path="$1" folder
+# Says whether a folder is a link to the config folder of a tool.
+#   $1: the tool
+#   $2: the full path of the folder
+folder_is_link_to_tool_config() {
+  [[ -L $2 && $(resolve_symlinks "$2") == "$(resolve_symlinks "$DOTYARD_REPO/config/$1")" ]]
+}
+
+# Prints the clones of a tool that were made through a link to its folder, so
+# that they are really in the repo. One per line: where it is in the repo, a
+# tab, and where it has to go. Only clones that git ignores: what the repo
+# tracks is never moved.
+#   $1: the tool
+#   $2: the full path of the link to the folder
+list_clones_in_repo() {
+  local tool="$1" linked_folder="$2" real_folder repo destination new_path old_path listed_clones="" listed_clone
+  local is_inside_other_clone
+  real_folder="$(resolve_symlinks "$linked_folder")"
+  while IFS=$'\t' read -r repo destination; do
+    new_path="$HOME/$destination"
+    [[ $new_path == "$linked_folder"/* ]] || continue
+    old_path="$real_folder/${new_path#"$linked_folder"/}"
+    [[ -d $old_path/.git ]] || continue
+
+    # A clone inside another one, such as a plugin, moves along with that one.
+    is_inside_other_clone=false
+    while IFS= read -r listed_clone; do
+      if [[ -n $listed_clone && $old_path == "$listed_clone"/* ]]; then
+        is_inside_other_clone=true
+      fi
+    done <<<"$listed_clones"
+
+    if [[ $is_inside_other_clone == false ]] && git_ignores_path "$old_path"; then
+      listed_clones+="$old_path"$'\n'
+      printf '%s\t%s\n' "$old_path" "$new_path"
+    fi
+  done < <(list_tool_clones "$tool")
+}
+
+# Replaces the link to a folder with a real, empty folder, and moves the clones
+# out of the repo into it.
+#   $1: the tool
+#   $2: the full path of the link
+replace_folder_link() {
+  local tool="$1" folder="$2" clones_to_move old_path new_path
+  # Look for the clones first: they can only be found while the link is there.
+  clones_to_move="$(list_clones_in_repo "$tool" "$folder")"
+  run_cmd rm "$folder"
+  run_cmd mkdir -p "$folder"
+  REPLACED_FOLDER_LINKS+="$folder"$'\n'
+  if [[ $DRY_RUN != true ]]; then
+    log info "$tool: $(shorten_home_path "$folder") linked the whole folder; it's a real folder now, with links and copies inside"
+  fi
+  while IFS=$'\t' read -r old_path new_path; do
+    [[ -n $old_path ]] || continue
+    run_cmd mkdir -p "$(dirname "$new_path")"
+    run_cmd mv "$old_path" "$new_path"
+    if [[ $DRY_RUN != true ]]; then
+      log info "$tool: moved the clone ${old_path#"$(resolve_symlinks "$DOTYARD_REPO")"/} out of the repo to $(shorten_home_path "$new_path")"
+    fi
+  done <<<"$clones_to_move"
+}
+
+# Replaces all links to a whole folder that are in the way of a tool's links.
+#   $1: the tool
+replace_folder_links() {
+  local tool="$1" folder
   while IFS= read -r folder; do
-    [[ -n $folder && $path == "$folder"/* ]] && return 0
-  done <<<"$UNFOLDED"
+    # In a dry run the link is still there, so look at the list too.
+    if ! is_line_in_list "$folder" "$REPLACED_FOLDER_LINKS" && folder_is_link_to_tool_config "$tool" "$folder"; then
+      replace_folder_link "$tool" "$folder"
+    fi
+  done < <(list_folders_with_links "$tool")
+}
+
+# Says whether this is a dry run and a path is in a folder whose link would have
+# been replaced. The link is still there then, so the path looks as if it is in
+# the repo.
+#   $1: the full path
+is_under_replaced_folder_link() {
+  local folder
+  if [[ $DRY_RUN != true ]]; then
+    return 1
+  fi
+  while IFS= read -r folder; do
+    if [[ -n $folder && $1 == "$folder"/* ]]; then
+      return 0
+    fi
+  done <<<"$REPLACED_FOLDER_LINKS"
   return 1
 }
 
-# unlink, wipe: an old whole-folder link (~/.config/zsh -> config/zsh) from
-# before the tool linked files inside it. manifest.yml doesn't list it any
-# more, so _unlink_configs wouldn't remove it.
-_unlink_old_folder_link() {
-  local tool="$1" src dest parent done_list=""
-  while IFS=$'\t' read -r src dest; do
-    [[ $dest == /* || -z $dest ]] && continue
-    parent="$(dirname "$HOME/$dest")"
-    [[ $'\n'$done_list$'\n' == *$'\n'"$parent"$'\n'* ]] && continue
-    done_list+="$parent"$'\n'
-    if [[ -L $parent && $(_physical "$parent") == "$(_physical "$DOTYARD_REPO/config/$tool")" ]]; then
-      CHANGED=true
-      run_cmd rm "$parent"
+# For unlink and wipe: removes old links to a whole folder. manifest.yml doesn't
+# have them any more, so unlink_tool_configs doesn't know them.
+#   $1: the tool
+remove_old_folder_links() {
+  local tool="$1" folder
+  while IFS= read -r folder; do
+    if folder_is_link_to_tool_config "$tool" "$folder"; then
+      run_cmd rm "$folder"
       if [[ $DRY_RUN != true ]]; then
-        log success "$tool: unlinked the old folder link $(_tilde "$parent")"
+        log success "$tool: unlinked the old folder link $(shorten_home_path "$folder")"
       fi
     fi
-  done < <(tool_links "$tool")
+  done < <(list_folders_with_links "$tool")
 }

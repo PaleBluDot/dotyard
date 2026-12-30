@@ -1,102 +1,122 @@
 # Keeps config.yml matching what is really installed.
 #
 # A tool installed or removed outside dotyard is added to config.yml or taken
-# off it. The list from the end of the last run shows what changed since then.
+# off it. A file with the tools that were installed at the end of the last run
+# shows what changed since then. Without it, a tool that the user added to
+# config.yml by hand would look like one that was removed.
 
-# config.yml lists the tools installed here: one installed outside dotyard
-# goes into tools:, one removed outside dotyard comes off. INSTALLED_STATE
-# remembers what was installed at the end of the last run, so a tool added
-# to the file by hand (not installed yet: link installs it) isn't mistaken
-# for one that was removed. Names that aren't tools used here, and which
-# list a tool is in, are left as they are.
-INSTALLED_STATE="$LOG_DIR/installed"
-SYNC_READY=false
+# The tools that were installed at the end of the last run, one per line.
+INSTALLED_TOOLS_FILE="$LOG_DIR/installed"
 
-# "name" is one of the lines in $2.
-_in_lines() {
-  [[ $'\n'$2$'\n' == *$'\n'"$1"$'\n'* ]]
-}
+# true once config.yml was compared with what is installed. Without that, the
+# file above isn't written: this run may not even have read the tools.
+INSTALLED_TOOLS_KNOWN=false
 
-# The tools used here that are installed now, one per line.
-_installed_now() {
+# Prints the tools used on this machine that are installed now, one per line.
+list_installed_tools() {
   local tool
   while IFS= read -r tool; do
-    if _tool_is_used_here "$tool" && _tool_is_installed "$tool"; then
+    if tool_is_used_here "$tool" && tool_is_installed "$tool"; then
       echo "$tool"
     fi
-  done < <(manifest_tools)
+  done < <(list_manifest_tools)
 }
 
-_config_sync() {
-  if [[ $MACHINE_LOADED != true || -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
+# Prints the tools in config.yml that were removed outside dotyard, one per
+# line. Names that aren't tools of this machine are left alone.
+#   $1: the tools installed now, one per line
+list_tools_removed_outside_dotyard() {
+  local installed_now="$1" installed_before="" tool
+  if [[ -f $INSTALLED_TOOLS_FILE ]]; then
+    installed_before="$(<"$INSTALLED_TOOLS_FILE")"
+  fi
+  while IFS= read -r tool; do
+    if [[ -z $tool ]] || ! tool_exists "$tool" || ! tool_is_used_here "$tool" ||
+      is_line_in_list "$tool" "$installed_now"; then
+      continue
+    fi
+    # Not installed now, and not at the end of the last run either: the user
+    # added it by hand, and dotyard link will install it.
+    if [[ -f $INSTALLED_TOOLS_FILE ]] && ! is_line_in_list "$tool" "$installed_before"; then
+      continue
+    fi
+    echo "$tool"
+  done <<<"$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES"
+}
+
+# Prints the lines of a list that aren't in another list. Every line ends in a
+# newline.
+#   $1: the list, one per line
+#   $2: the lines to leave out
+print_lines_not_in_list() {
+  local line
+  while IFS= read -r line; do
+    if [[ -n $line ]] && ! is_line_in_list "$line" "$2"; then
+      printf '%s\n' "$line"
+    fi
+  done <<<"$1"
+}
+
+# Adds the tools that are installed to config.yml, and takes off the ones that
+# were removed. Does nothing when the config files weren't read.
+match_config_to_installed_tools() {
+  if [[ $MACHINE_CONFIG_LOADED != true || -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
     return 0
   fi
   if [[ ! -f $DOTYARD_CONFIG && $DRY_RUN != true ]]; then
     return 0
   fi
-  SYNC_READY=true
-  local now before="" have_state=false name required="" used="" added="" dropped=""
-  now="$(_installed_now)"
-  if [[ -f $INSTALLED_STATE ]]; then
-    have_state=true
-    before="$(<"$INSTALLED_STATE")"
-  fi
-  # Listed but not installed: removed outside dotyard when it was
-  # installed last time (or there's no last time yet); otherwise added by
-  # hand, and kept for link to install.
-  local list kept
-  for list in required used; do
-    kept=""
-    while IFS= read -r name; do
-      [[ -n $name ]] || continue
-      if _tool_exists "$name" && _tool_is_used_here "$name" && ! _in_lines "$name" "$now" &&
-        { [[ $have_state != true ]] || _in_lines "$name" "$before"; }; then
-        dropped="${dropped:+$dropped }$name"
-        continue
-      fi
-      kept+="$name"$'\n'
-    done <<<"$(if [[ $list == required ]]; then printf '%s' "$CFG_REQUIRED"; else printf '%s' "$CFG_USED"; fi)"
-    if [[ $list == required ]]; then required="$kept"; else used="$kept"; fi
-  done
-  # Installed but not listed: into tools:.
-  while IFS= read -r name; do
-    [[ -n $name ]] || continue
-    if ! _in_lines "$name" "$required$used"; then
-      used+="$name"$'\n'
-      added="${added:+$added }$name"
-    fi
-  done <<<"$now"
+  INSTALLED_TOOLS_KNOWN=true
 
-  if [[ -n $added || -n $dropped ]]; then
+  local installed_now removed_tools new_tools required_tools other_tools
+  installed_now="$(list_installed_tools)"
+  removed_tools="$(list_tools_removed_outside_dotyard "$installed_now")"
+  # $(...) takes off the last newline, and the lists need it.
+  required_tools="$(print_lines_not_in_list "$REQUIRED_TOOL_NAMES" "$removed_tools")"$'\n'
+  other_tools="$(print_lines_not_in_list "$OTHER_TOOL_NAMES" "$removed_tools")"$'\n'
+  new_tools="$(print_lines_not_in_list "$installed_now" "$required_tools$other_tools")"
+  other_tools+="$new_tools"$'\n'
+
+  if [[ -n $new_tools || -n $removed_tools ]]; then
+    # In a message the tools go on one line.
+    local shown_new_tools="${new_tools//$'\n'/ }" shown_removed_tools="${removed_tools//$'\n'/ }"
     if [[ $DRY_RUN == true ]]; then
-      [[ -z $added ]] || log info "dry run, config.yml: would add (installed here): $added"
-      [[ -z $dropped ]] || log info "dry run, config.yml: would take off (not installed): $dropped"
-    elif _config_write "$required" "$used"; then
-      [[ -z $added ]] || log info "config.yml: added (installed here): $added"
-      [[ -z $dropped ]] || log info "config.yml: took off (not installed any more): $dropped"
+      if [[ -n $new_tools ]]; then
+        log info "dry run, config.yml: would add (installed here): $shown_new_tools"
+      fi
+      if [[ -n $removed_tools ]]; then
+        log info "dry run, config.yml: would take off (not installed): $shown_removed_tools"
+      fi
     else
-      return 0
+      write_config_tool_lists "$required_tools" "$other_tools" || return 0
+      if [[ -n $new_tools ]]; then
+        log info "config.yml: added (installed here): $shown_new_tools"
+      fi
+      if [[ -n $removed_tools ]]; then
+        log info "config.yml: took off (not installed any more): $shown_removed_tools"
+      fi
     fi
-    CFG_REQUIRED="$required"
-    CFG_USED="$used"
+    REQUIRED_TOOL_NAMES="$required_tools"
+    OTHER_TOOL_NAMES="$other_tools"
   fi
-  _installed_state_save "$now"
+  write_installed_tools_file "$installed_now"
 }
 
-# Write INSTALLED_STATE (not in a dry run). No argument: look again, with a
-# fresh package list (the run may have installed or removed packages).
-_installed_state_save() {
-  if [[ $DRY_RUN == true || ${SYNC_READY:-} != true ]]; then
+# Saves the tools that are installed now, for the next run. Called at the end of
+# a run that may have installed or removed something, so it looks again.
+save_installed_tools() {
+  if [[ $DRY_RUN == true || $INSTALLED_TOOLS_KNOWN != true ]]; then
     return 0
   fi
-  local now
-  if [[ $# -gt 0 ]]; then
-    now="$1"
-  else
-    pkg_cache_load
-    now="$(_installed_now)"
-  fi
-  if mkdir -p "$(dirname "$INSTALLED_STATE")" 2>/dev/null; then
-    printf '%s\n' "$now" >"$INSTALLED_STATE" 2>/dev/null || true
+  load_pacman_packages
+  write_installed_tools_file "$(list_installed_tools)"
+}
+
+# Writes INSTALLED_TOOLS_FILE. Not in a dry run. A folder that can't be written
+# is no reason to stop.
+#   $1: the tools, one per line
+write_installed_tools_file() {
+  if [[ $DRY_RUN != true ]] && mkdir -p "$LOG_DIR" 2>/dev/null; then
+    printf '%s\n' "$1" >"$INSTALLED_TOOLS_FILE" 2>/dev/null || true
   fi
 }

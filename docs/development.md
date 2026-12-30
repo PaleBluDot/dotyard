@@ -14,14 +14,15 @@ combining them.
 | `src/theme/` | Colour themes on machines without Omarchy. |
 | `src/setup/` | Setting up dotyard itself, git signing and SSH keys. |
 | `src/ui/` | What the user sees and answers. |
-| `src/commands/` | One file per command. |
+| `src/commands/` | The commands. A long one has more than one file. |
 | `src/main.sh` | Reads the command line and runs the command |
 | `src/modules.list` | Every file in `src/`, in the order they are loaded |
 | `dotyard` | The launcher: runs dotyard from a clone, without building |
 | `bootstrap.ps1` | Installs dotyard on Windows. Released as it is, not built |
 | `scripts/build` | Combines `src/` into `dist/dotyard`. Not part of a release |
 
-Every file starts with a comment on what it is for.
+Every file starts with a comment on what it is for. See
+[Names and comments](#names-and-comments).
 
 ## Run your changes
 
@@ -30,9 +31,10 @@ It does real work on your machine: it writes a config and a log, and `link`
 installs tools. Use a container or `--dry-run` to try things. `--dry-run`
 still writes the log.
 
-When a command fails, the error names a line number. From a clone, that is the
-line in one of the `src/` files. In the combined file, it is the line in that
-file, where a `# ════ src/... ════` line shows which file the code came from.
+When a command fails, the error says where. From a clone that is the file and the
+line, such as `src/link/clone-repos.sh line 42`. In the combined file it is only
+the line in that file, where a `# ════ src/... ════` line shows which file the code
+came from.
 
 ## Build the single file
 
@@ -51,7 +53,7 @@ installs dotyard. The launcher can't do that, because it needs `src/` next to it
 ## Add a file
 
 1. Put it in the folder that fits, with a name that says what it does and a
-   comment at the top saying what it is for. Aim for under 400 lines.
+   comment at the top saying what it is for. Keep it under about 300 lines.
 2. Add its path to `src/modules.list`. Functions can be used before the file
    that has them, but a variable that is read while loading has to be set in an
    earlier file.
@@ -63,10 +65,12 @@ the `src/` file when dotyard runs from a clone.
 ## Add a command
 
 1. Write `cmd_<name>` in `src/commands/<name>.sh` and add it to `modules.list`.
-2. In `src/main.sh`, add the name to the list of known commands and to the last
-   `case`, which runs it. The `case` blocks between those two say what a
-   command needs first, such as the package list. Check that they fit.
-3. In `src/commands/help.sh`, add its help text, and add it to the overview.
+2. In `src/main.sh`, add the name to `check_command_exists`. `main` then runs
+   `cmd_<name>`. `prepare_command` says what a command needs first, such as the
+   package list. Check that it fits.
+3. In `src/commands/help-texts.sh`, add `show_help_for_<name>`. In
+   `src/commands/help.sh`, call it from `cmd_help` and add the command to the
+   overview.
 4. In `src/core/command-line.sh`, add it to the flags it supports.
 
 ## The Windows installer
@@ -82,5 +86,50 @@ yet, so try a change on a real Windows machine.
 - It has to work on Bash 3.2, so no associative arrays, `mapfile` or `${name,,}`.
 - `--dry-run` changes nothing and never asks for sudo. Use `run_cmd` for
   commands that change something.
-- Don't indent the function in `src/theme/theme-set.sh`: the text blocks in it
-  have to start at the beginning of the line.
+- Keep it simple. Write the plain way, not the short or clever way.
+- Give a theme function a name with "theme" in it. dotyard renders the theme again
+  when the code of one of those functions changes.
+- `if some_function` and `some_function || ...` make Bash ignore failed commands
+  inside that function. Check each step in it that matters with `|| return 1`.
+
+## Names and comments
+
+**Names** say what something is or does, without looking anything up:
+`install_missing_package`, not `do_pkg`. That goes for files, functions, variables
+and loop counters. Avoid words that fit everything, such as `data`, `tmp`, `misc`
+and `helpers`.
+
+| Kind | How | Example |
+|---|---|---|
+| Function that does something | A verb first | `remove_tool_clones` |
+| Prints its answer | `print_`, or `list_` for one per line | `print_tool_package`, `list_tool_links` |
+| Puts its answer in a variable | `set_`. The variable has the same name in capitals | `set_link_state` sets `LINK_STATE` |
+| Answers yes or no with its exit code | Reads as a statement | `tool_is_installed` |
+| Stops the run when something is missing | `require_` | `require_manifest` |
+| Command | `cmd_` and the name of the command | `cmd_link` |
+| Variable shared between functions | Capitals | `SELECTED_TOOLS` |
+| Variable inside one function | Small letters, always `local` | `destination_path` |
+
+`$(print_...)` starts a new process, which is slow in a loop over every tool. That
+is what the `set_` functions are for.
+
+**Functions** do one job. Split one that needs headings to follow it.
+
+**Comments** are short, true and in plain words:
+
+- Every file starts with what it is for.
+- Every function has a comment that says what it does, its arguments, what it
+  prints or sets, and its exit codes when they mean something.
+- Every shared variable has a comment where it is first set.
+- Say why, at every step where that isn't obvious.
+- Change the comment together with the code. Don't refer to issue numbers or old
+  plans.
+
+```bash
+# Clones a repo when it isn't there yet. A clone that is there is never changed.
+#   $1: the tool
+#   $2: the URL of the repo
+#   $3: the destination, a path in the home folder
+# Exit code: 1 when the clone isn't there afterwards.
+clone_repo() {
+```

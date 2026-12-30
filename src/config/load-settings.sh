@@ -1,65 +1,81 @@
 # Reads the config files at the start of a run and applies the settings.
 #
-# load_settings reads manifest.yml and config.yml, then sets the theme, the
-# backup suffix and the log file. _require_config stops commands that can't
-# work without a readable manifest.yml.
+# There are two config files, and the hooks:
+#   config/dotfiles/manifest.yml      in the dotfiles repo: every tool, with its
+#                                     package, links and clones
+#   config/dotfiles/hooks/<tool>.sh   in the dotfiles repo: extra steps for one
+#                                     tool (optional)
+#   ~/.config/dotyard/config.yml      what this machine uses: its settings and
+#                                     tools
 
-# ════════════════════════════════════════════════════════════════════════
-# CONFIG FILES (#51)
-#   config/dotfiles/manifest.yml      every tool: package, links, clones (repo)
-#   config/dotfiles/hooks/<tool>.sh   extra steps for a tool (repo, optional)
-#   ~/.config/dotyard/config.yml      this machine: settings, required, tools
-# ════════════════════════════════════════════════════════════════════════
-
+# Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"
-THEME="starburst"   # settings.theme: the theme machines without Omarchy use
 
-# Run one yq query against a file (default: manifest.yml).
-_yq() {
+# The theme for machines without Omarchy.
+THEME="starburst"
+
+# Prints the answer to a question about a YAML file. Uses mikefarah's yq.
+#   $1: the question, in yq's language
+#   $2: the file. Default: manifest.yml.
+query_yaml() {
   yq eval "$1" "${2:-$DOTYARD_TOOLS}"
 }
 
-# Read both files, once they can be read: manifest.yml (and the hooks),
-# then this machine's config.yml (written from the old config.yaml on the
-# first run after #51), then its settings. Unset = built-in default.
-# Runs in the main shell: a first read inside $(…) or < <(…) would be lost
-# with the subshell.
+# Says whether there is a manifest.yml and a yq to read it with.
+manifest_can_be_read() {
+  [[ -n $DOTYARD_TOOLS && -f $DOTYARD_TOOLS ]] && command -v yq >/dev/null 2>&1
+}
+
+# Reads manifest.yml, the hooks and config.yml, and applies the settings. Does
+# nothing when manifest.yml can't be read yet.
+#
+# Call this directly, not inside $(...). That would be a separate process, and
+# everything it read would be lost when that process ends.
 load_settings() {
-  if [[ -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]] || ! command -v yq >/dev/null 2>&1; then
+  if ! manifest_can_be_read; then
     return 0
   fi
-  _cfg_load
-  # In the main shell, so every $(…) after it has the answer.
-  _gui_here || true
-  case "$LOG_CMD" in
+  load_manifest
+  # Asked once here, so that every $(...) after this has the answer already.
+  has_graphical_interface || true
+  # help and list only read, so they don't make a config.yml.
+  case "$COMMAND_NAME" in
     help | list) ;;
-    *) _config_migrate ;;
+    *) create_first_config ;;
   esac
-  _machine_load
+  load_machine_config
+
+  # A setting that isn't in config.yml keeps its default.
   local value
-  value="$(_cfg_setting theme)"
+  value="$(print_setting theme)"
   THEME="${value:-$THEME}"
-  value="$(_cfg_setting backup_suffix)"
-  if [[ -n $value ]]; then
-    BACKUP_SUFFIX="$value"
-  fi
-  value="$(_cfg_setting log_file)"
-  # "~" in YAML is plain text; ${value/#\~/$HOME} turns a leading ~ into $HOME.
-  value="${value/#\~/$HOME}"
-  if [[ -n $value && $value != "$LOG_FILE" ]]; then
-    if mkdir -p "$(dirname "$value")" 2>/dev/null && touch "$value" 2>/dev/null; then
-      log debug "settings.log_file: logging to $value from here on"
-      LOG_FILE="$value"
-    else
-      log warn "settings.log_file: can't write $value; still logging to ${LOG_FILE:-the terminal only}"
-    fi
-  fi
+  value="$(print_setting backup_suffix)"
+  BACKUP_SUFFIX="${value:-$BACKUP_SUFFIX}"
+  use_log_file_setting
   log debug "settings: backup_suffix=$BACKUP_SUFFIX log_file=${LOG_FILE:-<none>}"
 }
 
-# Commands that read the tools need manifest.yml and yq. config.yml may
-# be missing (a new machine): it's written by the first link.
-_require_config() {
+# Changes LOG_FILE to the log_file setting, when it is set and can be written.
+use_log_file_setting() {
+  local wanted_log_file
+  wanted_log_file="$(print_setting log_file)"
+  # In YAML a ~ is just a character. Turn one at the start into the home folder.
+  wanted_log_file="${wanted_log_file/#\~/$HOME}"
+  if [[ -z $wanted_log_file || $wanted_log_file == "$LOG_FILE" ]]; then
+    return 0
+  fi
+  if mkdir -p "$(dirname "$wanted_log_file")" 2>/dev/null && touch "$wanted_log_file" 2>/dev/null; then
+    log debug "settings.log_file: logging to $wanted_log_file from here on"
+    LOG_FILE="$wanted_log_file"
+  else
+    log warn "settings.log_file: can't write $wanted_log_file; still logging to ${LOG_FILE:-the terminal only}"
+  fi
+}
+
+# Stops the run with exit code 1 when the tools can't be read, and says what to
+# do. For commands that need them. config.yml may be missing: that is normal on
+# a new machine.
+require_manifest() {
   if [[ -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
     log error "manifest.yml not found${DOTYARD_TOOLS:+ at $DOTYARD_TOOLS}; run: dotyard doctor"
     exit 1
@@ -68,7 +84,7 @@ _require_config() {
     log error "yq is not installed; run: dotyard doctor"
     exit 1
   fi
-  if [[ $CFG_LOADED != true ]]; then
+  if [[ $MANIFEST_LOADED != true ]]; then
     log error "manifest.yml can't be read; run: dotyard doctor"
     exit 1
   fi

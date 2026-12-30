@@ -1,77 +1,94 @@
 # Finds the user's dotfiles repo and the folder dotyard itself is in.
 #
-# resolve_dotfiles sets DOTYARD_REPO (the dotfiles repo), SCRIPT_DIR (dotyard's
-# own folder), RUNNING_FROM_FILE (false from curl | bash), and the paths of the
-# manifest, the hooks and config.yml.
+# find_dotfiles_repo sets DOTYARD_REPO (the dotfiles repo), DOTYARD_FOLDER
+# (dotyard's own folder), RUNNING_FROM_FILE (false when piped into bash), and
+# the paths of the manifest, the hooks and config.yml.
 
-# The real folder a file is in, following symlinks to it. Nothing (and
-# false) when that folder doesn't exist.
-_real_dir() {
-  local src="$1" target
-  while [[ -L $src ]]; do
-    target="$(readlink "$src")"
-    case "$target" in
-      /*) src="$target" ;;
-      *)  src="$(dirname "$src")/$target" ;;
+# The folder dotyard is in, for the link of its own command. Empty when dotyard
+# is piped into bash.
+DOTYARD_FOLDER=""
+
+# Prints the folder a file is really in, after following links to it.
+#   $1: the file
+# Exit code: not 0 when that folder doesn't exist.
+folder_of_real_file() {
+  local file_path="$1" link_target
+  while [[ -L $file_path ]]; do
+    link_target="$(readlink "$file_path")"
+    case "$link_target" in
+      /*) file_path="$link_target" ;;
+      # A relative link starts from the folder the link is in.
+      *) file_path="$(dirname "$file_path")/$link_target" ;;
     esac
   done
-  (cd "$(dirname "$src")" 2>/dev/null && pwd -P)
+  (cd "$(dirname "$file_path")" 2>/dev/null && pwd -P)
 }
 
-# DOTYARD_REPO is the dotfiles repo (config/). It comes from the environment
-# when set. Otherwise: the folder this script lives in, following symlinks,
-# then the repo ~/.local/bin/dotfiles links to, then SUGGESTED_REPO_DIR,
-# each only when it has a manifest.yml.
-# SCRIPT_DIR is the folder this script lives in, for its own command link.
-# SELF_FILE is the file the user started. The launcher and the combined file
-# set it on their first lines, because in here BASH_SOURCE would name this
-# src/ file instead. It is empty from curl | bash.
-SCRIPT_DIR=""
-resolve_dotfiles() {
+# Says whether a folder is a dotfiles repo that dotyard can use.
+#   $1: the folder
+folder_has_manifest() {
+  [[ -f $1/config/dotfiles/manifest.yml ]]
+}
+
+# Sets DOTYARD_REPO to the first of these that has a manifest.yml: dotyard's
+# own folder, the repo that ~/.local/bin/dotfiles links to, and the suggested
+# folder. Sets it to nothing when none of them has.
+search_dotfiles_repo() {
+  local old_command_link="$HOME/.local/bin/dotfiles" linked_repo=""
+  DOTYARD_REPO=""
+  # Piped into bash there is no own folder, and only dotyard gets installed.
+  if [[ $RUNNING_FROM_FILE != true ]]; then
+    log debug "DOTYARD_REPO not set and the script isn't running from a file (curl | bash?)"
+    return 0
+  fi
+  if [[ -L $old_command_link && -e $old_command_link ]]; then
+    linked_repo="$(folder_of_real_file "$old_command_link")" || linked_repo=""
+  fi
+  if folder_has_manifest "$DOTYARD_FOLDER"; then
+    DOTYARD_REPO="$DOTYARD_FOLDER"
+    log debug "DOTYARD_REPO not set; using the script's folder: $DOTYARD_REPO"
+  elif [[ -n $linked_repo ]] && folder_has_manifest "$linked_repo"; then
+    DOTYARD_REPO="$linked_repo"
+    log debug "DOTYARD_REPO not set; using the repo ~/.local/bin/dotfiles links to: $DOTYARD_REPO"
+  elif folder_has_manifest "$SUGGESTED_REPO_DIR"; then
+    DOTYARD_REPO="$SUGGESTED_REPO_DIR"
+    log debug "DOTYARD_REPO not set; using the suggested folder: $DOTYARD_REPO"
+  else
+    log debug "DOTYARD_REPO not set and no dotfiles repo found"
+  fi
+}
+
+# Finds dotyard's folder and the dotfiles repo, and sets every path that depends
+# on them. A DOTYARD_REPO in the environment is used as it is.
+find_dotfiles_repo() {
+  # SELF_FILE is the file the user started. The launcher and the combined file
+  # set it on their first lines. It is empty when dotyard is piped into bash.
   if [[ -n $SELF_FILE && -f $SELF_FILE ]]; then
     RUNNING_FROM_FILE=true
-    SCRIPT_DIR="$(_real_dir "$SELF_FILE")"
+    DOTYARD_FOLDER="$(folder_of_real_file "$SELF_FILE")"
   fi
+
   if [[ -n ${DOTYARD_REPO:-} ]]; then
     log debug "DOTYARD_REPO from the environment: $DOTYARD_REPO"
     if [[ $RUNNING_FROM_FILE == true && ! -d $DOTYARD_REPO ]]; then
       log warn "DOTYARD_REPO is set to $DOTYARD_REPO, but that folder doesn't exist"
     fi
   else
-    DOTYARD_REPO=""
-    if [[ $RUNNING_FROM_FILE == true ]]; then
-      local dir="" link="$HOME/.local/bin/dotfiles"
-      if [[ -L $link && -e $link ]]; then
-        dir="$(_real_dir "$link")" || dir=""
-      fi
-      if [[ -f $SCRIPT_DIR/config/dotfiles/manifest.yml ]]; then
-        DOTYARD_REPO="$SCRIPT_DIR"
-        log debug "DOTYARD_REPO not set; using the script's folder: $DOTYARD_REPO"
-      elif [[ -n $dir && -f $dir/config/dotfiles/manifest.yml ]]; then
-        DOTYARD_REPO="$dir"
-        log debug "DOTYARD_REPO not set; using the repo ~/.local/bin/dotfiles links to: $DOTYARD_REPO"
-      elif [[ -f $SUGGESTED_REPO_DIR/config/dotfiles/manifest.yml ]]; then
-        DOTYARD_REPO="$SUGGESTED_REPO_DIR"
-        log debug "DOTYARD_REPO not set; using the suggested folder: $DOTYARD_REPO"
-      else
-        log debug "DOTYARD_REPO not set and no dotfiles repo found"
-      fi
-    else
-      log debug "DOTYARD_REPO not set and the script isn't running from a file (curl | bash?)"
-    fi
+    search_dotfiles_repo
   fi
 
-  # Two files: every tool (manifest.yml, in the repo), and what this machine
-  # uses (config.yml, a real file in ~/.config/dotyard, never committed).
+  # In the repo: the list of all tools, manifest.yml, and the hooks.
+  DOTYARD_TOOLS=""
+  HOOKS_DIR=""
   if [[ -n $DOTYARD_REPO ]]; then
     DOTYARD_TOOLS="$DOTYARD_REPO/config/dotfiles/manifest.yml"
     HOOKS_DIR="$DOTYARD_REPO/config/dotfiles/hooks"
-  else
-    DOTYARD_TOOLS=""
-    HOOKS_DIR=""
   fi
+  # Outside the repo, never committed: what this machine uses, config.yml.
   CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotyard"
   DOTYARD_CONFIG="$CONFIG_DIR/config.yml"
+
+  # Exported for the hooks.
   export DOTYARD_REPO DOTYARD_CONFIG
   log debug "DOTYARD_TOOLS: ${DOTYARD_TOOLS:-<none>} DOTYARD_CONFIG: $DOTYARD_CONFIG"
 }

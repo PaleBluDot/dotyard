@@ -1,35 +1,37 @@
 # Chooses which tools a command works on.
-#
-# _pick_tools fills TOOLS with the tools named on the command line, or with
-# every tool in config.yml when none are named.
 
-# Tools to act on, into TOOLS (in run order): the ones named, or every tool
-# in config.yml. Unknown names stop the run before anything changes.
-TOOLS=()
-_pick_tools() {
-  local cmd="$1" tool
+# The tools of this run, in the order they are handled. Set by choose_tools.
+SELECTED_TOOLS=()
+
+# Fills SELECTED_TOOLS with the tools named on the command line, or with every
+# tool in config.yml when none are named. An unknown name stops the run with
+# exit code 2, before anything has changed.
+#   $1: the command, for messages
+#   $2 and on: the tools
+choose_tools() {
+  local command_name="$1" tool
   shift
-  TOOLS=()
-  if [[ $# -gt 0 ]]; then
-    for tool in "$@"; do
-      if ! _tool_exists "$tool"; then
-        log error "unknown tool: $tool (tools: $(_tool_names))"
-        exit 2
-      fi
-    done
-    while IFS= read -r tool; do
-      TOOLS+=("$tool")
-    done < <(_order_tools "$@")
-  else
-    # shellcheck disable=SC2046
-    while IFS= read -r tool; do
-      TOOLS+=("$tool")
-    done < <(_order_tools $(_listed_tools))
-    if [[ ${#TOOLS[@]} -eq 0 && $cmd == update ]]; then
-      log info "update: no tools in config.yml yet; no hooks to run"
-    elif [[ ${#TOOLS[@]} -eq 0 ]]; then
-      log info "$cmd: no tools in config.yml yet; name one: dotyard $cmd <tool> (or run dotyard to pick)"
+  for tool in "$@"; do
+    if ! tool_exists "$tool"; then
+      log error "unknown tool: $tool (tools: $(join_manifest_tool_names))"
+      exit 2
     fi
+  done
+  if [[ $# -eq 0 ]]; then
+    # Not quoted on purpose: every line has to become an argument of its own.
+    # shellcheck disable=SC2046
+    set -- $(list_config_tools)
   fi
-  log debug "$cmd: tools: ${TOOLS[*]:-<none>}"
+
+  SELECTED_TOOLS=()
+  while IFS= read -r tool; do
+    SELECTED_TOOLS+=("$tool")
+  done < <(sort_tools_in_run_order "$@")
+
+  if [[ ${#SELECTED_TOOLS[@]} -eq 0 && $command_name == update ]]; then
+    log info "update: no tools in config.yml yet; no hooks to run"
+  elif [[ ${#SELECTED_TOOLS[@]} -eq 0 ]]; then
+    log info "$command_name: no tools in config.yml yet; name one: dotyard $command_name <tool> (or run dotyard to pick)"
+  fi
+  log debug "$command_name: tools: ${SELECTED_TOOLS[*]:-<none>}"
 }

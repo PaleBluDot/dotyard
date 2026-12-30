@@ -12,17 +12,6 @@ external-sources=true
 # purpose: it prints ~/... in messages, and compares it as text.
 disable=SC2088
 
-# "This array is used as plain text" (both rules). dotyard uses the name
-# "cmd" for an array in one function and for text in others. shellcheck
-# doesn't see that these are separate local variables.
-disable=SC2128
-disable=SC2178
-
-# "Quotes in this variable are plain text" (both rules). False alarm on
-# dotyard's CFG_SEP and on a piece of code it hands to another bash.
-disable=SC2089
-disable=SC2090
-
 # "Variable is never used". dotyard's files and the tests set variables that
 # another file reads, and shellcheck looks at one file at a time.
 disable=SC2034

@@ -1,71 +1,47 @@
 # Sets up or removes one tool from start to finish.
 #
-# _link_tool installs the package, links the configs, clones the repos, runs the
-# hook and updates config.yml. _unlink_tool undoes that. The link and unlink
-# commands and the setup screen all use these two.
+# The link and unlink commands and the setup screen all use these two functions.
 
-# Install, link, clone and run the hook for one tool, then put it in
-# config.yml: $2 = tools (link), required (link --required), or keep
-# (update: config.yml stays as it is). Returns 1 on failure, and then
-# config.yml isn't changed. Links even when there was nothing to install
-# (plan Section 18).
-_link_tool() {
-  local tool="$1" as="${2:-keep}"
-  if ! _install_package "$tool"; then
-    return 1
+# true = removing a tool leaves config.yml as it is. Only wipe sets it.
+KEEP_CONFIG=false
+
+# Installs a tool's package, puts its configs in place, clones its repos, runs
+# its hook, and adds it to config.yml. Stops at the first step that fails, and
+# config.yml then stays as it was.
+#   $1: the tool
+#   $2: the list of config.yml to put it in: tools or required
+# Exit code: 1 when a step failed.
+set_up_tool() {
+  local tool="$1" config_list="$2"
+  install_tool_package "$tool" || return 1
+  link_tool_configs "$tool" || return 1
+  run_tool_hook "$tool" || return 1
+  # A tool that is already required stays required.
+  if [[ $config_list == tools ]] && tool_is_in_config "$tool"; then
+    return 0
   fi
-  if ! _link_configs "$tool"; then
-    return 1
-  fi
-  if ! _run_hook "$tool"; then
-    return 1
-  fi
-  case "$as" in
-    required) _config_set "$tool" required ;;
-    tools)
-      # Already in config.yml (also as required): left as it is.
-      if ! _tool_is_listed "$tool"; then
-        _config_set "$tool" tools
-      fi
-      ;;
-  esac
+  move_tool_to_config_list "$tool" "$config_list"
 }
 
-# "tool (version)": the installed version; for a tool not installed yet
-# in a dry run, the version that would be installed.
-_tool_with_version() {
+# Removes a tool's package, clones and links, and takes it off config.yml. Stops
+# at the first step that fails, and config.yml then stays as it was. What its
+# hook did is not undone.
+#   $1: the tool
+# Exit code: 1 when a step failed, or when the tool is required and --force
+# isn't given.
+take_down_tool() {
   local tool="$1"
-  if [[ $(_tool_installed "$tool") == true ]]; then
-    _with_version "$tool" "$(_tool_installed_version "$tool")"
-  elif [[ $DRY_RUN == true && -n $(tool_package "$tool") ]]; then
-    _with_version "$tool" "$(package_available_version "$(tool_package "$tool")")"
-  else
-    echo "$tool"
-  fi
-}
-
-# Remove the package, unlink, take the tool off config.yml. A required
-# tool needs --force (then it comes off required:). Returns 1 on failure;
-# a failed removal leaves the links and config.yml as they were. Hook
-# steps aren't undone.
-_unlink_tool() {
-  local tool="$1"
-  if _tool_is_required "$tool" && [[ $FORCE != true ]]; then
+  if tool_is_required "$tool" && [[ $FORCE != true ]]; then
     log error "$tool: required on this machine (config.yml); kept it. dotyard unlink --force $tool removes it"
     return 1
   fi
-  if ! _remove_package "$tool"; then
-    return 1
-  fi
-  # Clones before links: an old folder link may be how a clone is reached.
-  if ! _unclone_tool "$tool"; then
-    return 1
-  fi
-  if ! _unlink_configs "$tool"; then
-    return 1
-  fi
-  _unlink_old_folder_link "$tool"
+  remove_tool_package "$tool" || return 1
+  # The clones go before the links: an old link to a whole folder can be the
+  # way to a clone.
+  remove_tool_clones "$tool" || return 1
+  unlink_tool_configs "$tool" || return 1
+  remove_old_folder_links "$tool"
   if [[ $KEEP_CONFIG != true ]]; then
-    _config_set "$tool" none
+    move_tool_to_config_list "$tool" none
   fi
 }

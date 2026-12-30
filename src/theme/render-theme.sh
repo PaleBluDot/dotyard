@@ -1,62 +1,76 @@
 # Keeps the theme up to date on machines without Omarchy.
 #
-# _render_theme runs theme_set only when the theme, its colours, a template or
-# the installed tools changed. Omarchy does this by itself.
+# link, add and update call render_theme_if_changed. It applies the theme again
+# only when something changed, because that takes a moment.
 
-# Omarchy renders the templates on every theme change and runs the
-# theme-set hooks. Elsewhere (macOS, Windows, other Linux), link and update
-# keep the machine's theme current with theme_set (above): it fills
-# config/theme/templates/ (for the tools installed here) from the theme's
-# colors.toml into the same folder Omarchy uses, so every config points at
-# one place, then runs the dotfiles theme hook. settings.theme is only the
-# first theme: once one was chosen here (theme.name, by theme-set or by
-# hand), that one stays and is re-rendered. Only when the theme, its
-# colours, a template, the installed tools or theme-set changed.
-THEME_STATE_DIR="$HOME/.local/state/omarchy/current/theme"
-THEME_CHANGED=false
-_render_theme() {
-  THEME_CHANGED=false
-  # theme-set writes theme.name too, so Omarchy is found by its own command.
-  if command -v omarchy-theme-set >/dev/null 2>&1 || [[ -x ${OMARCHY_PATH:-/usr/share/omarchy}/bin/omarchy-theme-set ]]; then
+# Has a checksum of everything the current theme was made from.
+THEME_CHECKSUM_FILE="$CURRENT_THEME_FOLDER/.dotyard-stamp"
+
+# Prints the theme this machine should have. That is the one that was chosen
+# here before. The setting in config.yml is only for the first time.
+print_wanted_theme() {
+  local current_theme
+  current_theme="$(print_current_theme)"
+  if [[ -z $current_theme ]]; then
+    echo "$THEME"
+    return 0
+  fi
+  if [[ $current_theme != "$THEME" ]]; then
+    log debug "theme: $current_theme was chosen here; settings.theme ($THEME) only sets the first theme"
+  fi
+  echo "$current_theme"
+}
+
+# Prints a checksum of everything a theme is made from: its name, its colours,
+# the templates, the installed tools, and dotyard's own theme functions.
+#   $1: the theme
+#   $2: the names of the templates that are used here
+print_theme_checksum() {
+  local template_path
+  {
+    echo "$1"
+    echo "$2"
+    cat "$(print_theme_folder "$1")/colors.toml"
+    # The code of every function with "theme" in its name.
+    # shellcheck disable=SC2046
+    declare -f $(compgen -A function | grep theme)
+    cat "$DOTYARD_REPO/config/theme/tools"
+    for template_path in "$DOTYARD_REPO/config/theme/templates"/*.tpl; do
+      if [[ -f $template_path ]]; then
+        cat "$template_path"
+      fi
+    done
+  } | calculate_sha256
+}
+
+# Applies the theme when something it is made from has changed. Problems are
+# only a warning: the tools still work without the theme.
+render_theme_if_changed() {
+  local theme used_templates checksum
+  if theme_is_managed_by_omarchy; then
     log debug "theme: Omarchy renders the theme here; settings.theme is ignored"
     return 0
   fi
-  local theme="" name_file="$HOME/.local/state/omarchy/current/theme.name"
-  if [[ -f $name_file ]]; then
-    theme="$(head -n 1 "$name_file")"
-  fi
-  if [[ -n $theme ]]; then
-    if [[ -n $THEME && $theme != "$THEME" ]]; then
-      log debug "theme: $theme was chosen here; settings.theme ($THEME) only sets the first theme"
-    fi
-  elif [[ -n $THEME ]]; then
-    theme="$THEME"
-  else
-    log debug "theme: no settings.theme in config.yml; nothing to render"
-    return 0
-  fi
-  local colors="$DOTYARD_REPO/config/omarchy/themes/$theme/colors.toml"
-  if [[ ! -f $colors ]]; then
+  theme="$(print_wanted_theme)"
+  if [[ ! -f $(print_theme_folder "$theme")/colors.toml ]]; then
     log warn "theme: the theme is $theme, but config/omarchy/themes/$theme/colors.toml doesn't exist"
     return 0
   fi
-  local stamp tpl tools
-  tools="$(theme_set --tools)"
-  stamp="$( { echo "$theme"; echo "$tools"; cat "$colors"; declare -f theme_set; cat "$DOTYARD_REPO/config/theme/tools"; for tpl in "$DOTYARD_REPO/config/theme/templates"/*.tpl; do [[ -f $tpl ]] && cat "$tpl"; done; } | _sha256)"
-  if [[ -f $THEME_STATE_DIR/.dotyard-stamp && $(<"$THEME_STATE_DIR/.dotyard-stamp") == "$stamp" ]]; then
+
+  used_templates="$(list_used_theme_templates)"
+  checksum="$(print_theme_checksum "$theme" "$used_templates")"
+  if [[ -f $THEME_CHECKSUM_FILE && $(<"$THEME_CHECKSUM_FILE") == "$checksum" ]]; then
     log debug "theme: $theme already rendered"
     return 0
   fi
   if [[ $DRY_RUN == true ]]; then
     log info "dry run, would render the theme templates for $theme and run the theme hook"
-    THEME_CHANGED=true
     return 0
   fi
-  if ! theme_set --quiet "$theme"; then
+  if ! apply_theme "$theme"; then
     log warn "theme: theme-set $theme failed"
     return 0
   fi
-  printf '%s\n' "$stamp" >"$THEME_STATE_DIR/.dotyard-stamp"
-  THEME_CHANGED=true
-  log success "theme: rendered $(grep -c '^render' <<<"$tools") templates for $theme"
+  printf '%s\n' "$checksum" >"$THEME_CHECKSUM_FILE"
+  log success "theme: rendered $(grep -c . <<<"$used_templates") templates for $theme"
 }

@@ -3,14 +3,17 @@
 # What a path really points to, whether it is inside the dotfiles repo or a
 # linked folder, and how to show it in messages (~ for the home folder).
 
-# Absolute path with every symlink resolved. Missing paths come back as is.
-_physical() {
-  local path="$1" dir
+# Prints the full path with every link in it followed. A path that doesn't exist
+# comes back as it is. When the path itself is a link to a file, only the
+# folders above it are followed.
+#   $1: the path
+resolve_symlinks() {
+  local path="$1" real_folder
   if [[ -d $path ]]; then
     (cd -P "$path" 2>/dev/null && pwd -P) || echo "$path"
   elif [[ -e $path ]]; then
-    if dir="$(cd -P "$(dirname "$path")" 2>/dev/null && pwd -P)"; then
-      echo "$dir/$(basename "$path")"
+    if real_folder="$(cd -P "$(dirname "$path")" 2>/dev/null && pwd -P)"; then
+      echo "$real_folder/$(basename "$path")"
     else
       echo "$path"
     fi
@@ -19,46 +22,55 @@ _physical() {
   fi
 }
 
-# Where a link's source lives: src is a path under config/.
-_src_path() {
+# Prints the full path of a config in the dotfiles repo.
+#   $1: its path in config/, as in manifest.yml
+config_source_path() {
   echo "$DOTYARD_REPO/config/$1"
 }
 
-# The closest part of a path that exists: /a/b/c -> /a/b if c is missing.
-_nearest_existing() {
+# Prints the closest part of a path that exists: /a/b for /a/b/c when c is
+# missing.
+#   $1: the path
+nearest_existing_path() {
   local path="$1"
+  # -e is false for a link to nothing, so -L asks for that too.
   while [[ ! -e $path && ! -L $path && $path != "/" ]]; do
     path="$(dirname "$path")"
   done
   echo "$path"
 }
 
-# True when a path is inside the repo once symlinks are resolved.
-_inside_repo() {
-  local path repo
-  path="$(_physical "$(_nearest_existing "$1")")"
-  repo="$(_physical "$DOTYARD_REPO")"
-  case "$path/" in
-    "$repo/"*) return 0 ;;
+# Says whether a path is inside the dotfiles repo once all links are followed.
+#   $1: the path. It doesn't have to exist.
+is_inside_dotfiles_repo() {
+  local real_path real_repo
+  real_path="$(resolve_symlinks "$(nearest_existing_path "$1")")"
+  real_repo="$(resolve_symlinks "$DOTYARD_REPO")"
+  # The slashes keep a folder such as dotfiles-old from matching dotfiles.
+  case "$real_path/" in
+    "$real_repo/"*) return 0 ;;
     *) return 1 ;;
   esac
 }
 
-# The closest folder above a path that is a symlink, for messages.
-_linked_parent() {
-  local path
-  path="$(dirname "$1")"
-  while [[ $path != "/" && $path != "$HOME" ]]; do
-    if [[ -L $path ]]; then
-      echo "$path"
+# Prints the closest folder above a path that is a link, for messages. Nothing
+# when there is none below the home folder.
+#   $1: the path
+nearest_linked_parent() {
+  local folder
+  folder="$(dirname "$1")"
+  while [[ $folder != "/" && $folder != "$HOME" ]]; do
+    if [[ -L $folder ]]; then
+      echo "$folder"
       return 0
     fi
-    path="$(dirname "$path")"
+    folder="$(dirname "$folder")"
   done
 }
 
-# ~/... form of a path under $HOME, for messages.
-_tilde() {
+# Prints a path for messages: ~/... when it is in the home folder.
+#   $1: the path
+shorten_home_path() {
   case "$1" in
     "$HOME"/*) echo "~/${1#"$HOME"/}" ;;
     *) echo "$1" ;;

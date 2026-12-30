@@ -6,6 +6,8 @@
 # What every other file uses: settings, logging, paths, running commands.
 core/global-settings.sh
 core/logging.sh
+core/hold-success-messages.sh
+core/end-of-run.sh
 core/find-dotfiles-repo.sh
 core/detect-platform.sh
 core/run-command.sh
@@ -16,11 +18,13 @@ core/sudo-password.sh
 
 # manifest.yml and config.yml.
 config/load-settings.sh
-config/read-manifest.sh
+config/load-manifest.sh
+config/manifest-questions.sh
 config/tool-manifest-fields.sh
 config/machine-config.sh
+config/write-machine-config.sh
 config/login-shell.sh
-config/migrate-old-config.sh
+config/create-first-config.sh
 config/follow-installed-tools.sh
 config/choose-tools.sh
 
@@ -34,22 +38,28 @@ packages/install-prerequisites.sh
 link/link-state.sh
 link/tool-state.sh
 link/system-files.sh
-link/one-password-secrets.sh
-link/create-links.sh
+link/one-password-session.sh
+link/secret-files.sh
+link/private-folders.sh
 link/clone-repos.sh
 link/replace-folder-links.sh
+link/create-symlink.sh
+link/link-tool-configs.sh
 link/remove-links.sh
 link/run-hooks.sh
 link/set-up-tool.sh
 
 # Colour themes on machines without Omarchy.
-theme/theme-set.sh
+theme/theme-files.sh
+theme/fill-theme-templates.sh
+theme/theme-vscode.sh
+theme/apply-theme.sh
 theme/render-theme.sh
 
 # Setting up dotyard itself, git signing and SSH keys.
 setup/install-dotyard.sh
 setup/git-signing.sh
-setup/ssh-keys.sh
+setup/check-ssh-agent.sh
 
 # What the user sees and answers.
 ui/ask-questions.sh
@@ -57,18 +67,27 @@ ui/run-summary.sh
 ui/banner.sh
 ui/gum-lists.sh
 ui/setup-screen.sh
+ui/pick-setup-tools.sh
+ui/pick-theme-and-shell.sh
+ui/apply-setup.sh
 
-# One file per command.
+# The commands. A long one has more than one file.
 commands/help.sh
+commands/help-texts.sh
 commands/interactive.sh
 commands/link.sh
 commands/unlink.sh
+commands/unlink-picked-tools.sh
+commands/find-installed-package.sh
 commands/add.sh
 commands/remove.sh
 commands/update.sh
 commands/status.sh
 commands/list.sh
 commands/doctor.sh
+commands/doctor-prerequisites.sh
+commands/doctor-config-files.sh
+commands/doctor-tools.sh
 commands/wipe.sh
 
 # Runs the command. Keep this one last.

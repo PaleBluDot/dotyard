@@ -1,43 +1,42 @@
-# What is shown at the end of a run.
-#
-# _summary lists what worked and what failed. _next_steps lists what is left to
-# do by hand.
+# Shows the end of a run: what was done, what failed, and what is left to do.
 
-# End-of-run summary when more than one tool was handled: only what
-# changed, and what failed. Empty lines are left out; nothing to report
-# means no summary.
-_summary() {
-  local verb="$1" changed="$2" failed="$3"
-  if [[ ${#TOOLS[@]} -le 1 || ( -z $changed && -z $failed ) ]]; then
+# Shows which tools were changed and which failed. Shows nothing for a run with
+# one tool, or when nothing happened.
+#   $1: what was done, such as linked
+#   $2: the tools it was done for, with commas between
+#   $3: the tools that failed, with commas between
+print_run_summary() {
+  local action_done="$1" changed_tools="$2" failed_tools="$3"
+  if [[ ${#SELECTED_TOOLS[@]} -le 1 ]]; then
     return 0
   fi
-  out ""
-  out "Summary:"
-  if [[ -n $changed ]]; then
-    if [[ $DRY_RUN == true ]]; then
-      out "  Test: $changed"
-    else
-      out "  $verb: $changed"
-    fi
+  if [[ -z $changed_tools && -z $failed_tools ]]; then
+    return 0
   fi
-  if [[ -n $failed ]]; then
-    out "  failed: $failed"
+  print_result ""
+  print_result "Summary:"
+  if [[ -n $changed_tools && $DRY_RUN == true ]]; then
+    print_result "  Test: $changed_tools"
+  elif [[ -n $changed_tools ]]; then
+    print_result "  $action_done: $changed_tools"
+  fi
+  if [[ -n $failed_tools ]]; then
+    print_result "  failed: $failed_tools"
   fi
 }
 
-# Things to do by hand, collected from the hooks and from tools with
-# nothing to install here. Shown at the end of link, update and the
-# interactive setup, even when the screen is quiet.
-_next_steps() {
-  local line
+# Shows what the user has to do by hand. The hooks and other steps collected
+# that in NEXT_STEPS during the run.
+print_next_steps() {
+  local next_step
   if [[ -z $NEXT_STEPS ]]; then
     return 0
   fi
-  ui ""
-  ui "Next steps:"
-  while IFS= read -r line; do
-    if [[ -n $line ]]; then
-      ui "  - $line"
+  print_always ""
+  print_always "Next steps:"
+  while IFS= read -r next_step; do
+    if [[ -n $next_step ]]; then
+      print_always "  - $next_step"
     fi
   done <<<"$NEXT_STEPS"
 }

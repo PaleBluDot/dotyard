@@ -4,6 +4,9 @@
 # is looked for, the flags (such as DRY_RUN) and where the log goes. It is
 # loaded first, because the other files read these when they load.
 
+# -e: stop at the first command that fails. -u: an unset variable is an error.
+# pipefail: a pipeline fails when any part of it fails. errtrace: the trap that
+# remembers a failed command also works inside functions.
 set -euo pipefail
 set -o errtrace
 
@@ -15,25 +18,34 @@ DOTYARD_VERSION="0.0.0-dev"
 # DOTYARD_REPO_URL in the environment override them.
 readonly SUGGESTED_REPO_DIR="$HOME/Projects/github.com/PaleBluDot/dotfiles"
 readonly DEFAULT_REPO_URL="https://github.com/PaleBluDot/dotfiles.git"
-# dotyard's own repo, for curl | bash.
+
+# dotyard's own repo, which the piped install clones.
 readonly SELF_REPO_URL="https://github.com/PaleBluDot/dotyard.git"
-ORIG_PATH="$PATH"   # PATH as the user has it (the hint in _path_check checks this)
+
+# PATH as the user has it. main adds ~/.local/bin to PATH for this run, so the
+# check that ~/.local/bin is on PATH has to look at this one.
+ORIGINAL_PATH="$PATH"
+
+# false when dotyard is piped into bash. Set by find_dotfiles_repo.
 RUNNING_FROM_FILE=false
 
-# ─── Flags (internal, never exported) ───────────────────────────────────
-DRY_RUN=false
-FORCE=false
-VERBOSE=false
+# ─── Flags ──────────────────────────────────────────────────────────────
+# Set from the command line by read_command_line, except QUIET.
+DRY_RUN=false         # -d, --dry-run: only show what would happen
+FORCE=false           # --force: no questions, no backups
+VERBOSE=false         # -v, --verbose: show every step
 NO_COLOR_FLAG=false   # --no-color: the banner without colour
 REQUIRED_FLAG=false   # --required: link adds the tools to required: in config.yml
-QUIET=false   # interactive mode: info/success and command output go to the log only
-# link/update (#24): a tool's success lines wait in TOOL_HELD while
-# TOOL_HOLD is true. The first other line prints them (something is
-# happening); a tool where nothing changed gets one line instead.
-TOOL_HOLD=false
-TOOL_HELD=""
 
-# ─── Logging state ──────────────────────────────────────────────────────
+# true on the interactive screens: info and success messages and the output of
+# commands then go to the log only.
+QUIET=false
+
+# ─── Logging ────────────────────────────────────────────────────────────
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotyard"
+
+# Empty until create_log_file has made it, or when that failed.
 LOG_FILE=""
-LOG_CMD="main"
+
+# The command that is running, such as link. Every log line has it.
+COMMAND_NAME="main"

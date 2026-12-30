@@ -1,57 +1,77 @@
 # The link command: installs tools and links their configs.
 #
-# This handles the list of tools. set-up-tool.sh does the work for each one.
+# This goes through the tools. set_up_tool in link/set-up-tool.sh does the work
+# for each one.
 
-# link [tool...]: install each tool's package if it's missing, link its
-# configs, run its hook, add it to config.yml (--required: to required:).
-# No tool = every tool in config.yml.
+# Runs dotyard link.
+#   $@: the tools, or nothing for every tool in config.yml
+# Exit code: 1 when a tool failed, 2 for wrong arguments.
 cmd_link() {
-  _require_config
-  if [[ $REQUIRED_FLAG == true && $# -eq 0 ]]; then
-    log error "link --required needs the tools to add, e.g. dotyard link --required git"
-    exit 2
-  fi
-  # settings.shell (set by hand, or a config.yml from another machine):
-  # required here, so a full link installs it; chsh after the tools.
-  local shell
-  shell="$(_cfg_setting shell)"
-  if [[ $# -eq 0 && -n $shell ]] && _tool_is_used_here "$shell" && ! _tool_is_required "$shell"; then
-    _config_set "$shell" required
-  fi
-  _pick_tools link "$@"
-  _require_sudo link ${TOOLS[@]+"${TOOLS[@]}"}
-  local tool good="" bad="" as=tools
+  local tool changed_tools="" failed_tools="" config_list=tools
+  require_manifest
   if [[ $REQUIRED_FLAG == true ]]; then
-    as=required
+    config_list=required
+    if [[ $# -eq 0 ]]; then
+      log error "link --required needs the tools to add, e.g. dotyard link --required git"
+      exit 2
+    fi
   fi
-  for tool in ${TOOLS[@]+"${TOOLS[@]}"}; do
-    CHANGED=false
-    if ! _tool_is_used_here "$tool"; then
-      if [[ $# -gt 0 ]]; then
-        log warn "$tool: not used on ${PLATFORM:-this platform} ($(_not_used_reason "$tool")); skipped"
-      else
-        log debug "$tool: not used on ${PLATFORM:-this platform}; skipped"
-      fi
+  if [[ $# -eq 0 ]]; then
+    require_shell_from_config
+  fi
+  choose_tools link "$@"
+  ask_sudo_password link ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}
+
+  for tool in ${SELECTED_TOOLS[@]+"${SELECTED_TOOLS[@]}"}; do
+    SOMETHING_CHANGED=false
+    if ! tool_is_used_here "$tool"; then
+      explain_skipped_tool "$tool" "$#"
       continue
     fi
-    _tool_hold
-    if ! _link_tool "$tool" "$as"; then
-      _tool_release
-      bad="${bad:+$bad, }$tool"
-    else
-      _tool_done "$tool"
-      if [[ $CHANGED == true ]]; then
-        good="${good:+$good, }$(_tool_with_version "$tool")"
-      fi
+    # Nothing to do gives one line per tool instead of one for every link.
+    hold_success_messages
+    if ! set_up_tool "$tool" "$config_list"; then
+      show_held_messages
+      failed_tools="${failed_tools:+$failed_tools, }$tool"
+      continue
+    fi
+    finish_held_messages "$tool"
+    if [[ $SOMETHING_CHANGED == true ]]; then
+      changed_tools="${changed_tools:+$changed_tools, }$(print_tool_with_version "$tool")"
     fi
   done
-  _render_theme
+
+  render_theme_if_changed
   if [[ $# -eq 0 ]]; then
-    _shell_apply || true
+    # When this fails, it has added a next step for the user.
+    change_login_shell || true
   fi
-  _summary linked "$good" "$bad"
-  _next_steps
-  if [[ -n $bad ]]; then
+  print_run_summary linked "$changed_tools" "$failed_tools"
+  print_next_steps
+  if [[ -n $failed_tools ]]; then
     exit 1
+  fi
+}
+
+# Makes the shell under settings: in config.yml a required tool, so that it is
+# installed. It isn't yet when the user wrote that setting by hand, or copied
+# config.yml from another machine.
+require_shell_from_config() {
+  local shell_name
+  shell_name="$(print_setting shell)"
+  if [[ -n $shell_name ]] && tool_is_used_here "$shell_name" && ! tool_is_required "$shell_name"; then
+    move_tool_to_config_list "$shell_name" required
+  fi
+}
+
+# Says that a tool isn't used on this platform. That is a warning when the user
+# named the tool.
+#   $1: the tool
+#   $2: how many tools the user named
+explain_skipped_tool() {
+  if [[ $2 -gt 0 ]]; then
+    log warn "$1: not used on ${PLATFORM:-this platform} ($(explain_why_not_used "$1")); skipped"
+  else
+    log debug "$1: not used on ${PLATFORM:-this platform}; skipped"
   fi
 }

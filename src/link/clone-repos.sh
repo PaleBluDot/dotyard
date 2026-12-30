@@ -1,77 +1,94 @@
 # Clones the git repos a tool lists under clone:, and removes them on unlink.
 
-# Clone one repo from a tool's clone: list if it isn't there yet. An
-# existing clone is never touched (oh-my-zsh updates itself). Returns 1
-# when the dest is in the way or the clone fails.
-_clone_one() {
-  local tool="$1" repo="$2" dest="$3"
-  local dest_path="$HOME/$3" shown="~/$3"
-  if [[ -z $repo || -z $dest ]]; then
+# Says whether git ignores a path in the dotfiles repo.
+#   $1: the real path, without links in it
+git_ignores_path() {
+  git -C "$DOTYARD_REPO" check-ignore -q "$1" 2>/dev/null
+}
+
+# Clones a repo when it isn't there yet. A clone that is there is never changed.
+#   $1: the tool
+#   $2: the URL of the repo
+#   $3: the destination, a path in the home folder
+# Exit code: 1 when the clone isn't there afterwards.
+clone_repo() {
+  local tool="$1" repo="$2" destination="$3" real_clone_path
+  local clone_path="$HOME/$3" shown_clone="~/$3"
+  if [[ -z $repo || -z $destination ]]; then
     log error "$tool: a clone: entry needs both repo and dest"
     return 1
   fi
-  if [[ -d $dest_path/.git ]]; then
-    log success "$tool: already cloned: $shown"
+  if [[ -d $clone_path/.git ]]; then
+    log success "$tool: already cloned: $shown_clone"
     return 0
   fi
-  if [[ -e $dest_path && -n $(ls -A "$dest_path" 2>/dev/null) ]]; then
-    log warn "$tool: $shown exists but isn't a git clone; left it alone"
+  if [[ -e $clone_path && -n $(ls -A "$clone_path" 2>/dev/null) ]]; then
+    log warn "$tool: $shown_clone exists but isn't a git clone; left it alone"
     return 1
   fi
-  # Inside the repo (through a linked folder) the clone must be gitignored,
-  # or it would show up as a nested repo in git status.
-  if [[ $DRY_RUN != true ]] && _inside_repo "$(dirname "$dest_path")" &&
-    ! git -C "$DOTYARD_REPO" check-ignore -q "$(_physical "$(dirname "$dest_path")")/$(basename "$dest_path")" 2>/dev/null; then
-    log warn "$tool: $shown is inside the repo but not gitignored; add it to .gitignore"
+  # Through a linked folder, the clone can end up in the dotfiles repo. git
+  # should ignore it there, or it shows up as a change.
+  real_clone_path="$(resolve_symlinks "$(dirname "$clone_path")")/$(basename "$clone_path")"
+  if [[ $DRY_RUN != true ]] && is_inside_dotfiles_repo "$(dirname "$clone_path")" &&
+    ! git_ignores_path "$real_clone_path"; then
+    log warn "$tool: $shown_clone is inside the repo but not gitignored; add it to .gitignore"
   fi
   if ! command -v git >/dev/null 2>&1; then
     log error "$tool: git is needed to clone $repo; run: dotyard doctor"
     return 1
   fi
-  CHANGED=true
-  log info "$tool: cloning $repo into $shown"
-  if ! run_cmd git clone --depth 1 "$repo" "$dest_path"; then
+  log info "$tool: cloning $repo into $shown_clone"
+  # --depth 1: only the newest commit, which is much faster.
+  if ! run_cmd git clone --depth 1 "$repo" "$clone_path"; then
     log error "$tool: cloning $repo failed"
     return 1
   fi
   if [[ $DRY_RUN != true ]]; then
-    log success "$tool: cloned $shown"
+    log success "$tool: cloned $shown_clone"
   fi
 }
 
-# Remove a tool's clones (unlink, wipe). Only real git clones of the repo
-# manifest.yml names are removed; anything else at that path is left alone.
-# A clone inside the repo (through an old folder link) goes only when git
-# ignores it. Run before the links come out: an old folder link is how the
-# clone is reached.
-_unclone_tool() {
-  local tool="$1" repo dest path shown url ok=true i
-  local -a pairs=()
-  while IFS= read -r repo; do
-    pairs+=("$repo")
-  done < <(tool_clones "$tool")
-  # Last clone first: plugins before the clone they sit in.
-  for ((i = ${#pairs[@]} - 1; i >= 0; i--)); do
-    IFS=$'\t' read -r repo dest <<<"${pairs[i]}"
-    path="$HOME/$dest"
-    shown="$(_tilde "$path")"
-    [[ -d $path/.git ]] || continue
-    url="$(git -C "$path" remote get-url origin 2>/dev/null || true)"
-    if [[ ${url%.git} != "${repo%.git}" ]]; then
-      log warn "$tool: $shown is a clone of ${url:-something else}, not $repo; left it alone"
-      ok=false
-      continue
-    fi
-    if _inside_repo "$path" && ! git -C "$DOTYARD_REPO" check-ignore -q "$(_physical "$path")" 2>/dev/null; then
-      log warn "$tool: $shown is inside the repo and not gitignored; left it alone"
-      ok=false
-      continue
-    fi
-    CHANGED=true
-    run_cmd rm -rf "$path"
-    if [[ $DRY_RUN != true ]]; then
-      log success "$tool: removed the clone $shown"
-    fi
+# Removes one clone, when it really is a clone of that repo.
+#   $1: the tool
+#   $2: the URL of the repo
+#   $3: the destination, a path in the home folder
+# Exit code: 1 when something else is there. It is left alone.
+remove_clone() {
+  local tool="$1" repo="$2" clone_path="$HOME/$3" shown_clone actual_repo
+  if [[ ! -d $clone_path/.git ]]; then
+    return 0
+  fi
+  shown_clone="$(shorten_home_path "$clone_path")"
+  actual_repo="$(git -C "$clone_path" remote get-url origin 2>/dev/null || true)"
+  # A URL means the same with and without .git at the end.
+  if [[ ${actual_repo%.git} != "${repo%.git}" ]]; then
+    log warn "$tool: $shown_clone is a clone of ${actual_repo:-something else}, not $repo; left it alone"
+    return 1
+  fi
+  if is_inside_dotfiles_repo "$clone_path" && ! git_ignores_path "$(resolve_symlinks "$clone_path")"; then
+    log warn "$tool: $shown_clone is inside the repo and not gitignored; left it alone"
+    return 1
+  fi
+  run_cmd rm -rf "$clone_path"
+  if [[ $DRY_RUN != true ]]; then
+    log success "$tool: removed the clone $shown_clone"
+  fi
+}
+
+# Removes all clones of a tool. Do this before its links are removed: an old
+# link to a whole folder can be the way to a clone.
+#   $1: the tool
+# Exit code: 1 when something was left alone.
+remove_tool_clones() {
+  local tool="$1" clone_line position repo destination all_removed=true
+  local -a clone_lines=()
+  while IFS= read -r clone_line; do
+    clone_lines+=("$clone_line")
+  done < <(list_tool_clones "$tool")
+  # The last one first: a plugin can be a clone inside the one before it.
+  for ((position = ${#clone_lines[@]} - 1; position >= 0; position--)); do
+    IFS=$'\t' read -r repo destination <<<"${clone_lines[position]}"
+    remove_clone "$tool" "$repo" "$destination" || all_removed=false
   done
-  [[ $ok == true ]]
+  [[ $all_removed == true ]]
 }

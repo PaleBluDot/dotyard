@@ -1,38 +1,46 @@
 # Says whether links and copies are in place.
 #
-# The answer is a word such as linked or missing, for one link or for a whole
-# tool, and there is a readable text for each. Nothing is changed here.
+# The answer is a word such as linked or missing, and there is a readable text
+# for each word. Nothing is changed here.
+#
+# The words for a link:
+#   linked          it points to the config in the repo
+#   linked-parent   a folder above it is a link, so it is the repo's file already
+#   elsewhere       a link to something else
+#   broken          a link to something that doesn't exist
+#   file, folder    a real file or folder is in the way
+#   missing         there is nothing
+# For a system file, which is a copy:
+#   copied          a file with the same content as in the repo
+#   differs         something else is there: a changed file, or a link
+#   folder          a folder is in the way
+#   missing         there is nothing
+# For a file filled in from 1Password:
+#   injected        the file is there
+#   symlink         an old link is still in its place
+#   folder          something else is in the way
+#   missing         there is nothing
 
-# State of one link:
-#   linked          dest is a symlink to src
-#   linked-parent   dest is src already, through a linked parent folder
-#   elsewhere       dest is a symlink to somewhere else
-#   broken          dest is a symlink to nothing
-#   file / folder   a real file or folder is in the way
-#   missing         nothing at dest
-_link_state() {
-  local src_path="$1" dest_path="$2" target
-  if [[ -L $dest_path ]]; then
-    if [[ ! -e $dest_path ]]; then
+# The state of one link. Set by set_link_state.
+LINK_STATE=""
+
+# Prints the state of a link.
+#   $1: the full path of the config in the repo
+#   $2: the full path of the link
+print_link_state() {
+  local source_path="$1" destination_path="$2"
+  if [[ -L $destination_path ]]; then
+    if [[ ! -e $destination_path ]]; then
       echo "broken"
-      return 0
-    fi
-    target="$(readlink "$dest_path")"
-    case "$target" in
-      /*) ;;
-      *) target="$(dirname "$dest_path")/$target" ;;
-    esac
-    # Most links point straight at the repo path: no need to resolve both.
-    if [[ ${target%/} == "${src_path%/}" ]] ||
-      [[ $(_physical "$target") == "$(_physical "$src_path")" ]]; then
+    elif link_points_to "$destination_path" "$source_path"; then
       echo "linked"
     else
       echo "elsewhere"
     fi
-  elif [[ -e $dest_path ]]; then
-    if [[ $(_physical "$dest_path") == "$(_physical "$src_path")" ]]; then
+  elif [[ -e $destination_path ]]; then
+    if [[ $(resolve_symlinks "$destination_path") == "$(resolve_symlinks "$source_path")" ]]; then
       echo "linked-parent"
-    elif [[ -d $dest_path ]]; then
+    elif [[ -d $destination_path ]]; then
       echo "folder"
     else
       echo "file"
@@ -42,53 +50,72 @@ _link_state() {
   fi
 }
 
-# State of one manifest.yml link. An inject link is a filled-in file, not
-# a symlink: "injected" when it's there, "symlink" when an old link is
-# still in its place.
-_tool_link_state() {
-  _tool_link_state_get "$@"
-  echo "$LINK_STATE"
+# Says whether a link leads to a path, directly or through other links.
+#   $1: the link
+#   $2: the path
+link_points_to() {
+  local link_path="$1" expected_path="$2" link_target
+  link_target="$(readlink "$link_path")"
+  # A relative link starts from the folder the link is in.
+  if [[ $link_target != /* ]]; then
+    link_target="$(dirname "$link_path")/$link_target"
+  fi
+  # Nearly always the link has the path itself. Following all links takes
+  # longer, so do that only when it is needed.
+  [[ ${link_target%/} == "${expected_path%/}" ]] ||
+    [[ $(resolve_symlinks "$link_target") == "$(resolve_symlinks "$expected_path")" ]]
 }
 
-# _tool_link_state into LINK_STATE.
-LINK_STATE=""
-_tool_link_state_get() {
-  local tool="$1" src="$2" dest_path src_path="$DOTYARD_REPO/config/$2"
-  case "$3" in
-    /*) dest_path="$3" ;;
-    *) dest_path="$HOME/$3" ;;
-  esac
-  _link_flags_get "$src" "$3"
-  if [[ $LINK_COPY == true ]]; then
-    LINK_STATE="$(_copy_state "$src_path" "$dest_path")"
-  elif [[ $LINK_INJECT != true ]]; then
-    LINK_STATE="$(_link_state "$src_path" "$dest_path")"
-  elif [[ -L $dest_path ]]; then
+# Puts the state of a link from manifest.yml in LINK_STATE, whatever kind of
+# link it is.
+#   $1: the source, a path in config/
+#   $2: the destination
+set_link_state() {
+  local source="$1" destination="$2" source_path destination_path
+  # The same as config_source_path and full_destination_path. This runs for
+  # every link of every tool, so it doesn't start processes for them.
+  source_path="$DOTYARD_REPO/config/$source"
+  destination_path="$destination"
+  if [[ $destination != /* ]]; then
+    destination_path="$HOME/$destination"
+  fi
+
+  set_link_kind "$source" "$destination"
+  if [[ $LINK_IS_COPY == true ]]; then
+    LINK_STATE="$(print_system_file_state "$source_path" "$destination_path")"
+  elif [[ $LINK_HAS_SECRETS != true ]]; then
+    LINK_STATE="$(print_link_state "$source_path" "$destination_path")"
+  elif [[ -L $destination_path ]]; then
     LINK_STATE="symlink"
-  elif [[ -f $dest_path ]]; then
+  elif [[ -f $destination_path ]]; then
     LINK_STATE="injected"
-  elif [[ -e $dest_path ]]; then
+  elif [[ -e $destination_path ]]; then
     LINK_STATE="folder"
   else
     LINK_STATE="missing"
   fi
 }
 
-# The repo's version of a system file with the literal text $HOME and
-# $USER filled in for this user. The repo holds no home path or user name;
-# the installed copy needs the real ones (it runs as root, where $HOME is
-# /root, and systemd unit lines don't expand variables).
-_render_copy() {
+# Says whether a state means that everything is as it should be.
+#   $1: the state
+link_state_is_good() {
+  case "$1" in
+    linked | linked-parent | injected | copied) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Prints a system file as it has to be installed: $HOME and $USER in it are
+# replaced by the user's own. The file in the repo doesn't name the user. The
+# installed one has to, because root uses it, and root's $HOME is another one.
+#   $1: the full path of the file in the repo
+print_filled_system_file() {
   sed -e "s|\$HOME|$HOME|g" -e "s|\$USER|$(id -un)|g" "$1"
 }
 
-# State of a system file (a dest outside $HOME):
-#   copied   dest is a regular file with the repo's content
-#   differs  something else is there (changed by hand, or a symlink)
-#   folder   a folder is in the way
-#   missing  nothing at dest
-# SHA-256 of stdin, hex only. sha256sum (Linux) or shasum (macOS).
-_sha256() {
+# Prints the SHA-256 of what it reads from stdin.
+calculate_sha256() {
+  # Linux has sha256sum, macOS has shasum.
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum | cut -d' ' -f1
   else
@@ -96,34 +123,42 @@ _sha256() {
   fi
 }
 
-_copy_state() {
-  local src_path="$1" dest_path="$2"
-  if [[ -d $dest_path && ! -L $dest_path ]]; then
-    echo "folder"
-  elif [[ -f $dest_path && ! -L $dest_path ]] &&
-    # sha256sum (coreutils) rather than cmp: minimal systems lack diffutils
-    [[ $(_render_copy "$src_path" | sha256sum) == "$(sha256sum <"$dest_path")" ]]; then
-    echo "copied"
-  elif [[ -e $dest_path || -L $dest_path ]]; then
+# Prints the state of a system file.
+#   $1: the full path of the file in the repo
+#   $2: the full path of the installed file
+print_system_file_state() {
+  local source_path="$1" destination_path="$2"
+  if [[ -L $destination_path ]]; then
+    # Also when it leads to the right content: root must not follow a link to a
+    # file that the user can change.
     echo "differs"
-  else
+  elif [[ -d $destination_path ]]; then
+    echo "folder"
+  elif [[ ! -e $destination_path ]]; then
     echo "missing"
+  elif [[ $(print_filled_system_file "$source_path" | calculate_sha256) == "$(calculate_sha256 <"$destination_path")" ]]; then
+    # Compared by checksum, because small systems don't have cmp.
+    echo "copied"
+  else
+    echo "differs"
   fi
 }
 
-# A link state in words.
-_link_state_text() {
+# Prints a state as a readable text.
+#   $1: the state
+#   $2: the full path of the link. Only needed for elsewhere and broken.
+describe_link_state() {
   case "$1" in
-    copied)        echo "copied (root-owned)" ;;
-    differs)       echo "differs from the repo; dotyard link copies it again" ;;
-    injected)      echo "filled in from 1Password" ;;
-    symlink)       echo "still a symlink; dotyard link fills it in from 1Password" ;;
-    linked)        echo "linked" ;;
+    copied) echo "copied (root-owned)" ;;
+    differs) echo "differs from the repo; dotyard link copies it again" ;;
+    injected) echo "filled in from 1Password" ;;
+    symlink) echo "still a symlink; dotyard link fills it in from 1Password" ;;
+    linked) echo "linked" ;;
     linked-parent) echo "linked (through a linked parent folder)" ;;
-    elsewhere)     echo "links somewhere else: $(readlink "$2")" ;;
-    broken)        echo "broken link to $(readlink "$2")" ;;
-    file)          echo "a real file is in the way" ;;
-    folder)        echo "a real folder is in the way" ;;
-    missing)       echo "not linked" ;;
+    elsewhere) echo "links somewhere else: $(readlink "$2")" ;;
+    broken) echo "broken link to $(readlink "$2")" ;;
+    file) echo "a real file is in the way" ;;
+    folder) echo "a real folder is in the way" ;;
+    missing) echo "not linked" ;;
   esac
 }

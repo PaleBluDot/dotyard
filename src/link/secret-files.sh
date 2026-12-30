@@ -1,0 +1,122 @@
+# Fills in config files that have secrets from 1Password.
+#
+# The file in the repo has references such as op://vault/item/field. dotyard
+# writes a copy with the real values outside the repo, which only the user can
+# read. It is never a link: the values must not get into the repo.
+
+# The first line of every file that dotyard fills in.
+readonly GENERATED_FILE_LINE="# GENERATED FILE: do not edit. Changes here are overwritten."
+
+# How many lines dotyard puts above the content. See write_filled_file.
+readonly GENERATED_HEADER_LINES=5
+
+# Says whether a file was filled in from this version of its source.
+#   $1: the full path of the filled-in file
+#   $2: the SHA-256 of the source
+filled_file_has_source() {
+  local filled_file="$1" source_checksum="$2"
+  [[ -f $filled_file && ! -L $filled_file ]] || return 1
+  [[ $(head -n 1 "$filled_file") == "$GENERATED_FILE_LINE" ]] || return 1
+  head -n "$GENERATED_HEADER_LINES" "$filled_file" | grep -qxF "# Source-SHA256: $source_checksum"
+}
+
+# Checks that a file with secrets can and may be written.
+#   $1: the tool
+#   $2: the destination, a path in the home folder
+# Exit code: 1 when it can't, after saying why.
+check_secret_file_can_be_written() {
+  local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
+  if ! command -v op >/dev/null 2>&1; then
+    log warn "$tool: $shown_destination needs the 1Password CLI (op) to fill in its op:// references; skipped"
+    return 1
+  fi
+  if is_inside_dotfiles_repo "$(dirname "$destination_path")"; then
+    log error "$tool: $shown_destination is inside the repo; not writing secrets there"
+    return 1
+  fi
+  if [[ -d $destination_path && ! -L $destination_path ]]; then
+    log warn "$tool: $shown_destination is a real folder; left it alone"
+    return 1
+  fi
+}
+
+# Writes the filled-in file: a header, then the content. It is written next to
+# its place first and then moved. That also replaces an old link, instead of
+# writing the secrets to where the link points.
+#   $1: the tool
+#   $2: the full path of the source
+#   $3: the SHA-256 of the source
+#   $4: the file with the content. It is gone afterwards.
+#   $5: the full path to write to
+write_filled_file() {
+  local tool="$1" source_path="$2" source_checksum="$3" content_file="$4" destination_path="$5"
+  {
+    printf '%s\n' "$GENERATED_FILE_LINE" \
+      "# Source: $(shorten_home_path "$source_path") (op:// references filled in by op inject)" \
+      "# Source-SHA256: $source_checksum" \
+      "# Edit the source, then run: dotyard link $tool" \
+      "# Generated: $(current_timestamp)"
+    cat "$content_file"
+  } >"$content_file.full"
+  chmod 600 "$content_file.full"
+  rm -f "$content_file"
+  mv -f "$content_file.full" "$destination_path"
+}
+
+# Fills in a config file from 1Password. Does nothing when it was filled in from
+# the same source before, so that 1Password doesn't have to be unlocked for
+# every run. --force does it again, for values that changed in 1Password.
+#   $1: the tool
+#   $2: the full path of the source
+#   $3: the destination, a path in the home folder
+# Exit code: 1 when the file isn't in place afterwards.
+create_file_with_secrets() {
+  local tool="$1" source_path="$2"
+  local destination_path="$HOME/$3" shown_destination="~/$3"
+  # For messages: the path from the repo, config/ssh/config.
+  local shown_source="${source_path#"$DOTYARD_REPO"/}"
+  local source_checksum content_file error_text
+  if [[ ! -f $source_path ]]; then
+    log error "$tool: source $shown_source doesn't exist"
+    return 1
+  fi
+  source_checksum="$(calculate_sha256 <"$source_path")"
+  if [[ $FORCE != true ]] && filled_file_has_source "$destination_path" "$source_checksum"; then
+    log success "$tool: already up to date: $shown_destination (source unchanged; --force fills it in from 1Password again)"
+    return 0
+  fi
+  check_secret_file_can_be_written "$tool" "$3" || return 1
+  SOMETHING_CHANGED=true
+  if [[ $DRY_RUN == true ]]; then
+    log info "dry run, would fill $shown_destination from $shown_source with op inject (owner-only)"
+    return 0
+  fi
+
+  # When signing in fails, op inject says what is wrong.
+  sign_in_to_one_password_once || true
+  mkdir -p "$(dirname "$destination_path")"
+  # mktemp makes a file that only the user can read.
+  content_file="$(mktemp "$(dirname "$destination_path")/.dotyard-inject.XXXXXX")"
+  log info "running: op inject -i $shown_source -o $shown_destination"
+  # Keeps only the errors: stderr goes to the variable, stdout nowhere.
+  if ! error_text="$(op inject -f -i "$source_path" -o "$content_file" 2>&1 >/dev/null)"; then
+    rm -f "$content_file"
+    log error "$tool: op inject failed for $shown_destination (is 1Password unlocked?): $error_text"
+    return 1
+  fi
+  chmod 600 "$content_file"
+
+  # --force, but the values in 1Password are still the same.
+  if filled_file_has_source "$destination_path" "$source_checksum" &&
+    tail -n "+$((GENERATED_HEADER_LINES + 1))" "$destination_path" | cmp -s - "$content_file"; then
+    rm -f "$content_file"
+    SOMETHING_CHANGED=false
+    log success "$tool: already up to date: $shown_destination (filled in from 1Password)"
+    return 0
+  fi
+  if [[ -L $destination_path ]]; then
+    log info "$tool: replacing the symlink $shown_destination with the filled-in file"
+  fi
+  write_filled_file "$tool" "$source_path" "$source_checksum" "$content_file" "$destination_path"
+  log success "$tool: filled $shown_destination from $shown_source (owner-only)"
+}
