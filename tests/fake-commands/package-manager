@@ -19,11 +19,13 @@
 #   ctrl-c-finished-package  Ctrl-C reaches dotyard, but the package is installed
 #   closed-terminal-package  dotyard gets the signal of a closed terminal, but this package
 #                         and the ones after it are installed
-#   killed-dotyard-package   the same, but dotyard is ended at once, as in a power cut
 #   held-package          dpkg says that the user keeps it at this version
 #
 # A test can write in the file needed-by/<package> which other packages need it, one per
 # line. apt removes those with it.
+#
+# A test can put shell code in the file during-apt-update. It runs while apt refreshes its
+# package lists, for what the user does at that moment.
 #
 # One call can have several packages. They are installed in that order, so the ones before
 # a package that stops the call are installed. Only for no-such-package, apt installs
@@ -84,10 +86,6 @@ install_packages_of_call() {
         ;;
       closed-terminal-package)
         kill -s HUP "$PPID"
-        install_package "$package"
-        ;;
-      killed-dotyard-package)
-        kill -s KILL "$PPID"
         install_package "$package"
         ;;
       ctrl-c-alone-package) kill -s INT "$$" ;;
@@ -190,7 +188,12 @@ env | grep '^DOTFILES' >>"$FAKE_MACHINE/old-variables-log" || true
 package_name="${*: -1}"
 
 case "$COMMAND_NAME $*" in
-  "apt "*" update") ;;
+  "apt "*" update")
+    if [[ -f $FAKE_MACHINE/during-apt-update ]]; then
+      # shellcheck disable=SC1091  # the test makes this file
+      source "$FAKE_MACHINE/during-apt-update"
+    fi
+    ;;
   "apt "*" install "* | "brew install "*) install_packages_of_call "$@" ;;
   "apt "*" remove "*) remove_package_with_apt "$package_name" ;;
   "apt-get -s "*" remove "*) show_what_apt_would_remove "$package_name" ;;

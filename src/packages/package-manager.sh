@@ -244,6 +244,9 @@ run_package_manager() {
   if [[ $action == install && $manager == apt ]]; then
     refresh_apt_package_lists
   fi
+  if [[ $action == install && $DRY_RUN != true ]]; then
+    set_packages_being_installed
+  fi
   run_cmd "${PACKAGE_COMMAND[@]}" || exit_code=$?
   HIDE_COMMAND_OUTPUT=false
 

@@ -67,7 +67,7 @@ stop_interrupted_run() {
   # runs in a subshell.
   undo_unfinished_replacement
   remember_interrupted_package
-  # The package manager has ended, so nothing comes after this.
+  # They are remembered now, so log_run_end doesn't have to do it again.
   forget_packages_being_installed
   message="$(print_interrupted_work Ctrl-C)"
   # A command can finish in spite of Ctrl-C: apt first completes a package that it is

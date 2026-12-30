@@ -3,6 +3,17 @@
 # This decides whether there is anything to do and reports how it went.
 # package-manager.sh does the installing and removing.
 
+# The packages that dotyard is about to install for tools, so that it can remember them: a
+# line for each one, with the tool, the package manager and the package, and a space
+# between. Empty for a package that isn't remembered, such as an extra one.
+PACKAGES_TO_REMEMBER=""
+
+# The lines of PACKAGES_TO_REMEMBER whose package was still missing just before the install
+# command started. Set by set_packages_being_installed. Empty when no such command runs.
+# Only these count as installed by dotyard. They are nowhere else, so after a kill or a
+# power cut dotyard doesn't know about the packages, and unlink and wipe leave them.
+PACKAGES_BEING_INSTALLED=""
+
 # The packages that remove_tool_package kept because other packages need them, with commas
 # between.
 PACKAGES_KEPT_FOR_OTHERS=""
@@ -226,22 +237,40 @@ install_packages() {
       log debug "package $package: already installed"
       continue
     fi
-    PACKAGES_BEING_INSTALLED="$tool $manager $package"
-    save_packages_being_installed
+    PACKAGES_TO_REMEMBER="$tool $manager $package"
     if ! run_package_manager install "$manager" "$package"; then
       forget_packages_being_installed
       return 1
     fi
     # Right away: the next one can fail, and this one is there already.
     if [[ $DRY_RUN != true ]]; then
-      remember_package "$tool" "$manager" "$package"
+      remember_new_packages
     fi
     forget_packages_being_installed
   done
 }
 
+# Fills PACKAGES_BEING_INSTALLED, right before the install command starts. Looks again
+# which packages are missing: the user can have installed one during the question for the
+# password or while apt refreshed its lists, and that one is the user's own.
+set_packages_being_installed() {
+  local tool manager package
+  PACKAGES_BEING_INSTALLED=""
+  while read -r tool manager package; do
+    if [[ -n $package ]] && ! package_manager_has_package "$manager" "$package"; then
+      PACKAGES_BEING_INSTALLED+="$tool $manager $package"$'\n'
+    fi
+  done <<<"$PACKAGES_TO_REMEMBER"
+}
+
+# Empties both lists, when the install command is done and what it installed is remembered.
+forget_packages_being_installed() {
+  PACKAGES_TO_REMEMBER=""
+  PACKAGES_BEING_INSTALLED=""
+}
+
 # Remembers the packages in PACKAGES_BEING_INSTALLED that are there now. They were
-# missing before, so dotyard installed them.
+# missing just before the command, so dotyard installed them.
 # Adds their tools to TOOLS_WITH_NEW_PACKAGES.
 remember_new_packages() {
   local tool manager package

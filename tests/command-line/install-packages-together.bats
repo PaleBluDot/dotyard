@@ -222,25 +222,51 @@ assert_package_installed() {
   assert_same_text $'one apt closed-terminal-package\nthree apt three\ntwo apt two' "$(cat "$REMEMBERED_PACKAGES_FILE")"
 }
 
-@test "the next run remembers what was installed after dotyard was gone" {
+@test "a package that the user installs after a stopped run stays the user's" {
+  skip_on_macos
+  create_tools one two three four
+  # The terminal is closed while apt refreshes its lists, so nothing is installed yet.
+  # shellcheck disable=SC2016  # the pretend apt fills this in
+  echo 'kill -s HUP "$PPID"' >"$FAKE_MACHINE/during-apt-update"
+  run --separate-stderr dotyard link one two three four
+  assert_exit_code 129
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/two"
+  rm "$FAKE_MACHINE/during-apt-update"
+
+  "$FAKE_MACHINE/commands/apt" -y install two
+  dotyard link one two three four
+  assert_same_text $'four apt four\none apt one\nthree apt three' "$(sort "$REMEMBERED_PACKAGES_FILE")"
+  dotyard unlink one two three four
+  assert_package_installed two
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/one"
+}
+
+@test "a package that the user installs just before the install command stays the user's" {
+  skip_on_macos
+  create_tools one two three four
+  echo "install_package two" >"$FAKE_MACHINE/during-apt-update"
+  run --separate-stderr dotyard link one two three
+  assert_exit_code 0
+  assert_same_text $'one apt one\nthree apt three' "$(sort "$REMEMBERED_PACKAGES_FILE")"
+
+  # The same for a tool that is installed alone.
+  echo "install_package four" >"$FAKE_MACHINE/during-apt-update"
+  run --separate-stderr dotyard link four
+  assert_exit_code 0
+  dotyard unlink one two three four
+  assert_package_installed two
+  assert_package_installed four
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/one"
+}
+
+@test "a stopped run doesn't take a package that the user installed meanwhile" {
   skip_on_macos
   create_tools one two three
-  # This one is the user's own.
-  "$FAKE_MACHINE/commands/apt" -y install two
-  printf '%s\n' "[[one.package]]" "apt = killed-dotyard-package" >"$DOTYARD_CONFIG_FILE"
+  # shellcheck disable=SC2016  # the pretend apt fills this in
+  printf '%s\n' "install_package two" 'kill -s HUP "$PPID"' >"$FAKE_MACHINE/during-apt-update"
   run --separate-stderr dotyard link one two three
-  assert_exit_code 137
-  assert_package_installed three
+  assert_exit_code 129
   assert_nothing_at "$REMEMBERED_PACKAGES_FILE"
-
-  # A command that only looks leaves it to one that changes something.
-  dotyard status
-  assert_nothing_at "$REMEMBERED_PACKAGES_FILE"
-  dotyard link one two three
-  assert_same_text $'one apt killed-dotyard-package\nthree apt three' "$(cat "$REMEMBERED_PACKAGES_FILE")"
-  dotyard unlink one two three
-  assert_nothing_at "$FAKE_MACHINE/installed-packages/three"
-  assert_package_installed two
 }
 
 @test "unlink keeps a package that another package needs" {

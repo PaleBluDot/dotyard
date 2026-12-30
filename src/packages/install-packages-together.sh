@@ -36,7 +36,7 @@ install_packages_of_next_tools() {
   fi
   PACKAGES_TO_INSTALL=()
   TOOLS_TO_INSTALL=""
-  PACKAGES_BEING_INSTALLED=""
+  forget_packages_being_installed
   for tool in "$@"; do
     TOOLS_CHECKED_FOR_PACKAGES+=" $tool"
     if ! tool_is_used_here "$tool"; then
@@ -50,11 +50,11 @@ install_packages_of_next_tools() {
   if [[ ${#PACKAGES_TO_INSTALL[@]} -gt 1 ]]; then
     install_collected_packages
   fi
-  PACKAGES_BEING_INSTALLED=""
+  forget_packages_being_installed
 }
 
 # Adds the packages of one tool that aren't installed yet to PACKAGES_TO_INSTALL,
-# TOOLS_TO_INSTALL and PACKAGES_BEING_INSTALLED. Adds nothing when the tool is
+# TOOLS_TO_INSTALL and PACKAGES_TO_REMEMBER. Adds nothing when the tool is
 # installed, comes from another package manager, or has something wrong with its
 # package: install_tool_package then says what.
 #   $1: the tool
@@ -91,7 +91,7 @@ collect_missing_packages() {
       continue
     fi
     PACKAGES_TO_INSTALL+=("$package")
-    PACKAGES_BEING_INSTALLED+="$tool $PKG_MANAGER $package"$'\n'
+    PACKAGES_TO_REMEMBER+="$tool $PKG_MANAGER $package"$'\n'
     tool_has_missing_package=true
   done
   if [[ $tool_has_missing_package == true ]]; then
@@ -111,7 +111,6 @@ install_collected_packages() {
   # For the message after Ctrl-C.
   WORK_IN_PROGRESS="the packages of $TOOLS_TO_INSTALL"
   show_packages_being_installed "$PKG_MANAGER" "${PACKAGES_TO_INSTALL[@]}"
-  save_packages_being_installed
 
   # With --verbose the package manager's output shows, between two lines.
   if [[ $VERBOSE == true ]]; then
