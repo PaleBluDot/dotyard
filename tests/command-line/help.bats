@@ -33,13 +33,7 @@ setup() {
     run --separate-stderr dotyard "$command_name" -h
     assert_exit_code 0
     assert_same_text "$text_of_help" "$output"
-    # The setup screen is started with "dotyard" alone, so its help doesn't
-    # start with a command name.
-    if [[ $command_name == interactive ]]; then
-      assert_contains "$output" "Interactive setup"
-    else
-      assert_contains "$output" "dotyard $command_name"
-    fi
+    assert_contains "$output" "dotyard $command_name"
   done
 }
 

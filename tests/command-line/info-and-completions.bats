@@ -117,6 +117,9 @@ skip_without_shell() {
   assert_same_text "starship" "$(complete_words dotyard --dry-run link git s)"
   assert_same_text "bash zsh fish" "$(complete_words dotyard gen-completions "")"
   assert_same_text "" "$(complete_words dotyard wipe "")"
+  assert_same_text "get set print path" "$(complete_words dotyard config "")"
+  assert_same_text "shell" "$(complete_words dotyard config set sh)"
+  assert_same_text "" "$(complete_words dotyard config print sh)"
   mkdir "$FAKE_HOME/.config/my tool"
   assert_same_text "my tool" "$(HOME="$FAKE_HOME" complete_words dotyard add "my")"
   # With nothing to offer, dirnames makes Bash look for folders.
@@ -129,7 +132,7 @@ skip_without_shell() {
   # shellcheck disable=SC2016  # fish fills these in
   run run_in_other_shell fish '
     source $COMPLETIONS_FILE
-    for command_line in "dotyard unl" "dotyard link " "dotyard link --req" "dotyard gen-completions z"
+    for command_line in "dotyard unl" "dotyard link " "dotyard link --req" "dotyard gen-completions z" "dotyard config g" "dotyard config get th"
       complete --do-complete $command_line
     end'
   assert_exit_code 0
@@ -140,7 +143,9 @@ fd
 git
 starship
 --required${tab}link: also mark the tools as required
-zsh" "$output"
+zsh
+get
+theme" "$output"
 }
 
 @test "zsh completes commands, flags and tools" {
@@ -157,6 +162,7 @@ zsh" "$output"
     press_tab() { words=("$@"); CURRENT=$#; PREFIX="$@[-1]"; _dotyard }
     press_tab dotyard link ""
     press_tab dotyard gen-completions ""
+    press_tab dotyard config set ""
     press_tab dotyard link --
     press_tab dotyard ""'
   assert_exit_code 0
@@ -166,7 +172,8 @@ fd
 bash
 zsh
 fish
---dry-run:"
+theme"
+  assert_contains "$output" "--dry-run:"
   assert_contains "$output" "--required:link: also mark the tools as required"
   assert_contains "$output" "unlink:remove tools and their links"
 }

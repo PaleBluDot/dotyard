@@ -3,7 +3,7 @@
 A hook is a script that does what a [manifest](manifest.md) can't: add a package
 repo, install from a GitHub release, or start a service. It runs after its tool's
 package and links, on every `dotyard link` and `dotyard update`, and in the
-interactive setup.
+setup screen.
 
 > The `dotyard` script doesn't run hooks from these two folders yet, or read
 > their platforms line. This page is the interface it will follow.
@@ -75,7 +75,7 @@ Ignore arguments you don't know, so a newer dotyard can add some.
 |---|---|
 | `DOTYARD_REPO` | Full path of the dotfiles repo |
 | `DOTYARD_PLATFORM` | `arch`, `debian`, `fedora`, `mac` or `windows` |
-| `DOTYARD_COMMAND` | `link`, `update` or `interactive` |
+| `DOTYARD_COMMAND` | `link`, `update` or `setup` |
 | `DOTYARD_TOOL` | The tool's name |
 | `PKG_MANAGER` | The system's package manager: `pacman`, `apt`, `dnf`, `brew` or `winget` |
 

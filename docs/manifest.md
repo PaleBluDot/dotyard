@@ -248,6 +248,7 @@ Every section can be left out.
 | | `shell`: the login shell, `zsh`, `bash` or `fish` |
 | | `log_file`: where the log goes |
 | | `backup_suffix`: the ending of backups, normally `.bak` |
+| | `repo`: the folder of your dotfiles repo. `dotyard init` fills it in |
 | `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
 | `[[tools]]` | One tool name on each line: the other tools used here |
 | `[[hooks]]` | Tool = `off`: [turns off dotyard's hook](hooks.md#turn-off-a-general-hook) for it |

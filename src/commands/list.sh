@@ -13,8 +13,9 @@ show_list_usage() {
 # Stops the run with exit code 1 when the file isn't there.
 list_aliases() {
   local aliases_file="$DOTYARD_REPO/config/shell/aliases"
-  if [[ -z $DOTYARD_REPO || ! -f $aliases_file ]]; then
-    log error "no aliases file${DOTYARD_REPO:+ at $aliases_file}"
+  require_dotfiles_repo
+  if [[ ! -f $aliases_file ]]; then
+    log error "no aliases file at $aliases_file"
     exit 1
   fi
   # Keeps "name" from lines such as: alias name='command'
@@ -26,8 +27,9 @@ list_aliases() {
 # Stops the run with exit code 1 when the folder isn't there.
 list_functions() {
   local functions_folder="$DOTYARD_REPO/config/shell/functions" function_file
-  if [[ -z $DOTYARD_REPO || ! -d $functions_folder ]]; then
-    log error "no functions folder${DOTYARD_REPO:+ at $functions_folder}"
+  require_dotfiles_repo
+  if [[ ! -d $functions_folder ]]; then
+    log error "no functions folder at $functions_folder"
     exit 1
   fi
   for function_file in "$functions_folder"/*; do

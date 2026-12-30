@@ -131,7 +131,8 @@ add_path_to_back_up() {
 # with exit code 1 when backup.yml is missing, wrong, or has nothing for it.
 read_backup_list() {
   local tool path command_name tools_here
-  if [[ -z $DOTYARD_REPO || ! -f $(print_backup_list_path) ]]; then
+  require_dotfiles_repo
+  if [[ ! -f $(print_backup_list_path) ]]; then
     log error "there is no list of what to back up: config/dotyard/backup.yml in your dotfiles repo; see docs/backup.md"
     exit 1
   fi

@@ -4,7 +4,7 @@
 # run it after the tool's package and links. It gets:
 # - --dry-run, --verbose and --force, when dotyard got them;
 # - in its environment: DOTYARD_REPO, DOTYARD_OS, DOTYARD_PLATFORM,
-#   DOTYARD_TOOL, DOTYARD_COMMAND (link, update or interactive) and PKG_MANAGER,
+#   DOTYARD_TOOL, DOTYARD_COMMAND (link, update or setup) and PKG_MANAGER,
 #   and the old DOTFILES_* names.
 # It prints nothing when there was nothing to do. Anything it prints counts as a
 # change, except a line "next: <text>": that is something for the user to do,
@@ -18,8 +18,13 @@ NEXT_STEPS=""
 #   $@: the command and its arguments
 # Exit code: the command's.
 run_with_old_variable_names() {
+  local old_command_name="${DOTYARD_COMMAND:-}"
+  # The old script's name for the setup screen, which its hooks look for.
+  if [[ $old_command_name == setup ]]; then
+    old_command_name=interactive
+  fi
   DOTFILES="$DOTYARD_REPO" DOTFILES_PLATFORM="${DOTYARD_PLATFORM:-}" \
-    DOTFILES_TOOL="${DOTYARD_TOOL:-}" DOTFILES_COMMAND="${DOTYARD_COMMAND:-}" \
+    DOTFILES_TOOL="${DOTYARD_TOOL:-}" DOTFILES_COMMAND="$old_command_name" \
     DOTFILES_THEME_SET="${DOTYARD_THEME_SET:-}" \
     DOTFILES_THEME_NO_RELOAD="${DOTYARD_THEME_NO_RELOAD:-}" "$@"
 }

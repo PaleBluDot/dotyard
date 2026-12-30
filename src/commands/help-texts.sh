@@ -61,7 +61,7 @@ Install tools and link their configs: install the package if it's missing
 (neither its command nor the package manager finds it), link every config,
 clone its repos, run its hook, and add it to config.yml (tools:).
 No tool = every tool in config.yml. --required adds the named tools to
-required: instead (unlink and the interactive screen keep those).
+required: instead (unlink and the setup screen keep those).
 
 Order: priority: high first, then the required tools, then the rest.
 A tool with nothing to install here (~ in manifest.yml, or no package:) is
@@ -126,7 +126,7 @@ manifest.yml names), then the config links (backups are put back), then
 the tool comes off config.yml. Doesn't ask before removing the package.
 Hook steps aren't undone.
 
-  dotyard unlink             interactive: pick from the tools in config.yml
+  dotyard unlink             pick from the tools in config.yml
   dotyard unlink cowsay      that tool
 
 Removes the package only (pacman -R, apt remove, ...), never its
@@ -145,12 +145,76 @@ Example:
 EOF
 }
 
-# Shows the help for dotyard without a command.
-show_help_for_interactive() {
+# Shows the help for dotyard init.
+show_help_for_init() {
   cat <<'EOF'
-dotyard [-d] [-v] [--force] [--no-color]
+dotyard init [address] [--path <folder>] [-d]
 
-Interactive setup, four steps:
+Get your dotfiles repo on this machine. dotyard remembers where it is.
+
+  dotyard init owner/repo       clone it from GitHub, then start dotyard setup
+  dotyard init <git address>    the same, from any git server
+  dotyard init --path <folder>  use a repo that is already in that folder
+  dotyard init                  make a new, empty repo: a config/ folder and
+                                a first commit
+
+The repo goes in ~/dotfiles, or in the folder after --path. A folder that is
+already there is never changed, and nothing is pushed or made on GitHub.
+
+A private repo works through your own login: gh for owner/repo when you are
+logged in to it, otherwise git, with SSH or a saved password.
+
+  -d  show what would happen, change nothing
+
+Examples:
+  dotyard init octocat/dotfiles
+  dotyard init git@github.com:octocat/dotfiles.git --path ~/code/dotfiles
+EOF
+}
+
+# Shows the help for dotyard config.
+show_help_for_config() {
+  cat <<'EOF'
+dotyard config get <key>
+dotyard config set <key> <value> [-d]
+dotyard config print
+dotyard config path
+
+Show or change the settings of this machine, in ~/.config/dotyard/dotyard.conf.
+
+  get     print one setting. Exit code 1 when it isn't set
+  set     save one setting. Your comments and other lines stay as they are
+  print   print all settings
+  path    print where the file is
+
+Settings:
+  repo               the folder of your dotfiles repo
+  theme              a theme in your dotfiles repo, for machines without Omarchy
+  shell              your login shell: zsh, bash or fish. This only saves it:
+                     dotyard setup --force also changes the login shell
+  log_file           the full path of the log
+  backup_suffix      the ending of backups, normally .bak
+  check_for_updates  true or false: say when there is a new dotyard
+
+Tools aren't settings: change those with dotyard link and dotyard unlink.
+
+  -d  show what would happen, change nothing
+
+Examples:
+  dotyard config set shell zsh
+  dotyard config get repo
+EOF
+}
+
+# Shows the help for dotyard setup.
+show_help_for_setup() {
+  cat <<'EOF'
+dotyard setup [-d] [-v] [--force] [--no-color]
+
+Choose what this machine gets. "dotyard" alone does the same. Without a
+dotfiles repo it says how to get one: see dotyard init --help.
+
+The setup screen has four steps:
   1. every tool used on this platform, the ones in config.yml switched on.
      Switched on = link (install + link), switched off = unlink (unlink +
      remove the package). Required tools can't be switched off here.

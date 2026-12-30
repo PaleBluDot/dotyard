@@ -20,7 +20,7 @@ has_terminal() {
 # Stops the run when there is no terminal to ask on.
 require_terminal() {
   if ! has_terminal; then
-    log error "interactive mode needs a terminal; name tools instead, e.g. dotyard link nvim"
+    log error "the setup screen needs a terminal; name tools instead, e.g. dotyard link nvim"
     exit 1
   fi
 }

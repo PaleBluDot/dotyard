@@ -15,8 +15,8 @@ print_yaml_error() {
 # Checks that manifest.yml is there and can be read.
 check_manifest() {
   local yaml_error
-  if [[ -z $DOTYARD_REPO ]]; then
-    report_failed_check "manifest.yml: DOTYARD_REPO isn't set, and there's no dotfiles repo behind ~/.local/bin/dotfiles or at $(shorten_home_path "$SUGGESTED_REPO_DIR")"
+  if ! dotfiles_repo_is_there; then
+    report_failed_check "$(print_missing_repo_message)"
     return 0
   fi
   if [[ ! -f $DOTYARD_TOOLS ]]; then

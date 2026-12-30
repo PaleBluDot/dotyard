@@ -76,7 +76,7 @@ the `src/` file when dotyard runs from a clone.
 4. In `src/main.sh`, check that what `prepare_command` does first, such as
    reading the settings, fits the command.
 
-The groups are Getting started (interactive, and later setup, init and config),
+The groups are Getting started (init, setup and config),
 Tools, Maintenance and About dotyard.
 
 A new flag goes in `print_flag_table`, in the same file, and in
