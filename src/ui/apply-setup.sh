@@ -32,7 +32,8 @@ setup_tool_is_in_group() {
 
 # Prints the choices that are forgotten when the work stops before these tools are
 # done, with commas between. A tool that is in dotyard.conf already comes back by
-# itself, unless something else about it was changed.
+# itself, unless something else about it was changed. The login shell comes last: it is
+# changed and saved after all tools.
 #   $@: the places in SETUP_TOOLS of the tools that aren't done
 print_choices_to_pick_again() {
   local index choice choices=""
@@ -47,6 +48,9 @@ print_choices_to_pick_again() {
     fi
     choices+="${choices:+, }$choice"
   done
+  if [[ -n $PICKED_SHELL ]]; then
+    choices+="${choices:+, }login shell $PICKED_SHELL"
+  fi
   echo "$choices"
 }
 
@@ -180,6 +184,7 @@ apply_picked_shell() {
     return 0
   fi
   WORK_IN_PROGRESS="the login shell"
+  CHOICES_TO_PICK_AGAIN="login shell $PICKED_SHELL"
   # When the user keeps the login shell of now, change_login_shell does nothing.
   if [[ $DRY_RUN == true ]]; then
     print_always "  Test: login shell $PICKED_SHELL"
@@ -188,4 +193,5 @@ apply_picked_shell() {
     save_setting shell "$PICKED_SHELL" || SETUP_FAILED=true
   fi
   WORK_IN_PROGRESS=""
+  CHOICES_TO_PICK_AGAIN=""
 }

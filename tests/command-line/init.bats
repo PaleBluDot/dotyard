@@ -185,7 +185,7 @@ make_pretend_git_clone() {
   assert_nothing_at "$FAKE_HOME/dotfiles"
 
   # An empty folder that was there before stays.
-  mkdir "$FAKE_HOME/dotfiles"
+  mkdir -m 755 "$FAKE_HOME/dotfiles"
   run --separate-stderr dotyard init "$DOTFILES_REPO"
   assert_exit_code 130
   assert_same_text "" "$(ls -A "$FAKE_HOME/dotfiles")"
@@ -212,14 +212,50 @@ make_pretend_git_clone() {
   assert_not_contains "$output$stderr" "secret-word"
 }
 
+@test "progress that a command writes over itself is shown as on a terminal" {
+  make_pretend_git_clone 'printf "Reading ... 5%%\rReading ... 100%%\r\nnext line\r\n"; exit 3'
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_contains "$output" $'\nReading ... 100%\nnext line'
+  assert_not_contains "$output" "5%"
+  # The log has everything.
+  assert_contains "$(cat "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "  > Reading ... 5%Reading ... 100%"
+}
+
 @test "init uses an empty folder that is already there" {
-  mkdir "$FAKE_HOME/dotfiles" "$FAKE_HOME/empty"
+  mkdir -m 755 "$FAKE_HOME/dotfiles" "$FAKE_HOME/empty"
   run --separate-stderr dotyard init
   assert_exit_code 0
   assert_same_text "config/.gitkeep" "$(git -C "$FAKE_HOME/dotfiles" ls-tree -r --name-only HEAD)"
   run --separate-stderr dotyard init "$DOTFILES_REPO" --path "$FAKE_HOME/empty"
   assert_exit_code 0
   assert_remembered_repo "~/empty"
+}
+
+@test "init refuses an empty folder that others can write in" {
+  local permissions address
+  mkdir "$FAKE_HOME/dotfiles"
+  for permissions in 777 775 757; do
+    chmod "$permissions" "$FAKE_HOME/dotfiles"
+    for address in "" "$DOTFILES_REPO"; do
+      # shellcheck disable=SC2086  # no argument at all for the empty one
+      run --separate-stderr dotyard init $address
+      assert_exit_code 1
+      assert_contains "$stderr" "others can write in it. Make it only yours: chmod go-w ~/dotfiles"
+      assert_same_text "" "$(ls -A "$FAKE_HOME/dotfiles")"
+      assert_nothing_at "$DOTYARD_CONFIG_FILE"
+    done
+  done
+}
+
+@test "init refuses an empty folder of another user" {
+  # An empty folder of root on Linux.
+  if [[ ! -d /mnt || -O /mnt || -n $(ls -A /mnt) ]]; then
+    skip "there is no empty folder of another user here"
+  fi
+  run --separate-stderr dotyard init --path /mnt
+  assert_exit_code 1
+  assert_contains "$stderr" "can't use the empty folder /mnt, nothing changed: it belongs to someone else"
+  assert_nothing_at "$DOTYARD_CONFIG_FILE"
 }
 
 @test "init doesn't write through a broken link" {

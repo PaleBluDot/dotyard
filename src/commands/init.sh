@@ -111,6 +111,32 @@ init_folder_is_empty() {
   [[ -z $folder_content ]]
 }
 
+# Stops the run with exit code 1 when someone else can write in INIT_FOLDER, which is
+# an empty folder that was there already. They could put their own configs in the
+# repo later, and dotyard would run those as the user. The rules are the same as for
+# a hook, see link/check-hook-file.sh.
+stop_at_folder_of_others() {
+  local shown_folder listing problem=""
+  shown_folder="$(shorten_home_path "$INIT_FOLDER")"
+  # -O: the folder belongs to this user.
+  if [[ ! -O $INIT_FOLDER ]]; then
+    problem="it belongs to someone else. Name a new folder with --path"
+  elif ! listing="$(list_permissions "$INIT_FOLDER")"; then
+    problem="can't find out who can write in it. Name a new folder with --path"
+  elif [[ $listing == *$'\n'* ]]; then
+    # Only macOS prints more lines: the access list.
+    problem="it has an access list, which can let others write in it. Remove the list: chmod -N $shown_folder"
+  elif [[ ${listing:5:1} == w || ${listing:8:1} == w ]]; then
+    # The line starts with, for example, drwxrwxr-x: a w for the group or for
+    # everyone else.
+    problem="others can write in it. Make it only yours: chmod go-w $shown_folder"
+  fi
+  if [[ -n $problem ]]; then
+    log error "can't use the empty folder $shown_folder, nothing changed: $problem"
+    exit 1
+  fi
+}
+
 # Removes INIT_FOLDER when this run made it and nothing came in it, such as after
 # Ctrl-C while cloning. log_run_end calls this at the end of every run.
 remove_unused_init_folder() {
@@ -120,13 +146,15 @@ remove_unused_init_folder() {
   fi
 }
 
-# Makes INIT_FOLDER, empty. An empty folder that is there already is fine too. Stops
-# the run with exit code 1 when something else is there, or when it can't be made.
+# Makes INIT_FOLDER, empty. An empty folder that is there already is fine too, when
+# only the user can write in it. Stops the run with exit code 1 when something else is
+# there, or when it can't be made.
 # Sets: INIT_FOLDER_IS_NEW, so that the folder is removed when it isn't used.
 make_init_folder() {
   local shown_folder
   shown_folder="$(shorten_home_path "$INIT_FOLDER")"
   if init_folder_is_empty; then
+    stop_at_folder_of_others
     return 0
   fi
   if [[ ! -e $INIT_FOLDER && ! -L $INIT_FOLDER ]]; then

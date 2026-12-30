@@ -308,6 +308,26 @@ assert_nothing_changed() {
   assert_contains "$output" "pick the rest again: starship (required), fd (switch off)"$'\r'
 }
 
+@test "Ctrl-C before the login shell is saved names it too" {
+  if ! grep -qx "$(command -v zsh)" /etc/shells; then
+    skip "zsh isn't installed here"
+  fi
+  printf '%s\n' "[[tools]]" "git" "[[starship.package]]" "apt = ctrl-c-package" >"$DOTYARD_CONFIG_FILE"
+  # Required tools go first, so git isn't reached. git is in dotyard.conf already.
+  use_pretend_gum "git starship" "starship" "zsh"
+  run dotyard_with_answer y
+  assert_exit_code 130
+  assert_contains "$output" "pick the rest again: starship (required), login shell zsh"$'\r'
+
+  # Ctrl-C at the password that chsh asks for, after all tools.
+  printf '#!/bin/sh\nkill -s INT 0\n' >"$FAKE_MACHINE/commands/chsh"
+  chmod 755 "$FAKE_MACHINE/commands/chsh"
+  printf '%s\n' "git" "keep" "zsh" >"$FAKE_MACHINE/gum-answers"
+  run dotyard_with_answer y
+  assert_exit_code 130
+  assert_contains "$output" "pick the rest again: login shell zsh"$'\r'
+}
+
 @test "Ctrl-C in a hook stops the run before the next tool" {
   mkdir "$FAKE_HOME/.config/dotyard/hooks"
   # 0 is everything on this terminal, which is what Ctrl-C reaches.

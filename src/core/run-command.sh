@@ -26,7 +26,7 @@ WORK_IN_PROGRESS=""
 FINISHED_WORK=""
 
 # The choices from the setup screen that aren't saved yet, with commas between, for
-# the same message. Set by apply_picked_tools.
+# the same message. Set by apply_picked_tools and apply_picked_shell.
 CHOICES_TO_PICK_AGAIN=""
 
 # true when Ctrl-C was pressed while run_cmd ran a command.
@@ -75,8 +75,29 @@ stop_interrupted_run() {
   exit 130
 }
 
-# Runs a command. Its output is shown line by line, without logins and tokens in
-# addresses, and also goes into the log file. Stops the run when the command is interrupted with Ctrl-C.
+# Shows a line of a command's output, unless it is hidden, and writes it to the log
+# file. Both without logins and tokens in addresses.
+#   $1: the line
+show_and_log_output_line() {
+  # Programs from Windows end a line with a carriage return too.
+  local line_for_screen="${1%$'\r'}"
+  # Once for both, because this is slow for a very long line.
+  set_message_without_passwords "$1"
+  write_clean_text_to_log_file "DEBUG" "  > $MESSAGE_WITHOUT_PASSWORDS"
+  if [[ ($QUIET == true || $HIDE_COMMAND_OUTPUT == true) && $VERBOSE != true ]]; then
+    return 0
+  fi
+  # A program such as apt shows its progress by going back to the start of the line
+  # with a carriage return. Only what it wrote last stays on a terminal.
+  if [[ $line_for_screen == *$'\r'* ]]; then
+    set_message_without_passwords "${line_for_screen##*$'\r'}"
+  fi
+  printf '%s\n' "$MESSAGE_WITHOUT_PASSWORDS"
+}
+
+# Runs a command. Its output is shown line by line, and also goes into the log file:
+# see show_and_log_output_line. Stops the run when the command is interrupted with
+# Ctrl-C.
 #   $@: the command and its arguments
 # Exit code: the command's, or 0 in a dry run.
 run_cmd() {
@@ -101,13 +122,7 @@ run_cmd() {
     # would be killed when nobody reads its output.
     trap '' INT
     while IFS= read -r output_line || [[ -n $output_line ]]; do
-      if [[ ($QUIET != true && $HIDE_COMMAND_OUTPUT != true) || $VERBOSE == true ]]; then
-        # A program can print an address with a login or a token in it. The log file
-        # leaves that out too.
-        set_message_without_passwords "$output_line"
-        printf '%s\n' "$MESSAGE_WITHOUT_PASSWORDS"
-      fi
-      write_to_log_file "DEBUG" "  > $output_line"
+      show_and_log_output_line "$output_line"
     done
   } || exit_code=$?
   if [[ $REPLACEMENT_IN_PROGRESS == true ]]; then

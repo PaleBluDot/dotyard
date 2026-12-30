@@ -8,19 +8,35 @@
 # to the system's journal, where journalctl shows them. docs/logging.md says what
 # goes where.
 
-# Prints the current time in ISO 8601, with a colon in the time zone:
-# 2026-10-12T16:20:01-04:00.
-current_timestamp() {
+# The current time. Set by set_current_timestamp.
+CURRENT_TIMESTAMP=""
+
+# The value of Bash's own SECONDS when CURRENT_TIMESTAMP was set with date.
+SECOND_OF_TIMESTAMP=""
+
+# Puts the current time in CURRENT_TIMESTAMP, in ISO 8601 with a colon in the time
+# zone: 2026-10-12T16:20:01-04:00. It doesn't print it, because $(...) starts a
+# process, and that is slow for every line of a command's output.
+set_current_timestamp() {
   local time_without_colon
-  # Bash 4.2 and up format the time themselves, which saves starting the date
-  # program for every log line. macOS has Bash 3.2, so it uses date.
+  # Bash 4.2 and up format the time themselves. macOS has Bash 3.2, so it uses date,
+  # but only when a new second has started.
   if ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2))); then
     printf -v time_without_colon '%(%Y-%m-%dT%H:%M:%S%z)T' -1
+  elif [[ $SECONDS == "$SECOND_OF_TIMESTAMP" ]]; then
+    return 0
   else
+    SECOND_OF_TIMESTAMP="$SECONDS"
     time_without_colon="$(date '+%Y-%m-%dT%H:%M:%S%z')"
   fi
   # The time zone comes as -0400. Put a colon before its last two digits.
-  printf '%s:%s' "${time_without_colon%??}" "${time_without_colon: -2}"
+  CURRENT_TIMESTAMP="${time_without_colon%??}:${time_without_colon: -2}"
+}
+
+# Prints the current time, for a text such as the first lines of a file.
+current_timestamp() {
+  set_current_timestamp
+  printf '%s' "$CURRENT_TIMESTAMP"
 }
 
 # A text without control characters. Set by set_text_without_control_characters.
@@ -58,7 +74,7 @@ MESSAGE_WITHOUT_PASSWORDS=""
 # becomes https://example.com/a. Takes the control characters out too.
 #   $1: the message
 set_message_without_passwords() {
-  local message login_part url_with_query
+  local message login_part url_with_query text_before
   set_text_without_control_characters "$1"
   message="$TEXT_WITHOUT_CONTROL_CHARACTERS"
   # In a variable, because Bash versions disagree on quotes after =~.
@@ -66,11 +82,15 @@ set_message_without_passwords() {
   local query_pattern='://[^?[:space:]]*[?][^[:space:]]*'
   while [[ $message =~ $login_pattern ]]; do
     login_part="${BASH_REMATCH[0]}"
-    message="${message%%"$login_part"*}://${message#*"$login_part"}"
+    text_before="${message%%"$login_part"*}"
+    # What comes after it is taken by its place: ${message#*"$login_part"} needs
+    # seconds for a very long line.
+    message="$text_before://${message:${#text_before}+${#login_part}}"
   done
   while [[ $message =~ $query_pattern ]]; do
     url_with_query="${BASH_REMATCH[0]}"
-    message="${message%%"$url_with_query"*}${url_with_query%%[?]*}${message#*"$url_with_query"}"
+    text_before="${message%%"$url_with_query"*}"
+    message="$text_before${url_with_query%%[?]*}${message:${#text_before}+${#url_with_query}}"
   done
   MESSAGE_WITHOUT_PASSWORDS="$message"
 }
@@ -81,7 +101,18 @@ set_message_without_passwords() {
 write_to_log_file() {
   if [[ -n $LOG_FILE ]]; then
     set_message_without_passwords "$2"
-    printf '%s [%s] [%s] %s\n' "$(current_timestamp)" "$1" "$COMMAND_NAME" "$MESSAGE_WITHOUT_PASSWORDS" >>"$LOG_FILE" 2>/dev/null || true
+    write_clean_text_to_log_file "$1" "$MESSAGE_WITHOUT_PASSWORDS"
+  fi
+}
+
+# The same, for a text that went through set_message_without_passwords already.
+# Any other text has to go to write_to_log_file: it can have a password in it.
+#   $1: the level, such as INFO
+#   $2: the text
+write_clean_text_to_log_file() {
+  if [[ -n $LOG_FILE ]]; then
+    set_current_timestamp
+    printf '%s [%s] [%s] %s\n' "$CURRENT_TIMESTAMP" "$1" "$COMMAND_NAME" "$2" >>"$LOG_FILE" 2>/dev/null || true
   fi
 }
 
@@ -160,7 +191,7 @@ log() {
   # The terminal can be shared or recorded, so no password there either.
   set_message_without_passwords "$message"
   message="$MESSAGE_WITHOUT_PASSWORDS"
-  write_to_log_file "$label" "$message"
+  write_clean_text_to_log_file "$label" "$message"
   write_log_message_to_journal "$level" "$message"
 
   case "$level" in
