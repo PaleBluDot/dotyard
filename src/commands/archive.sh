@@ -118,8 +118,12 @@ check_no_other_tool_uses_config() {
 # errors also go to the system's journal, which other people can read.
 #   $1: the names, one per line
 show_file_names() {
-  printf '%s\n' "$1" >&2
-  write_to_log_file "DEBUG" "  > $1"
+  local file_name
+  while IFS= read -r file_name; do
+    set_text_without_control_characters "$file_name"
+    printf '%s\n' "$TEXT_WITHOUT_CONTROL_CHARACTERS" >&2
+    write_to_log_file "DEBUG" "  > $file_name"
+  done <<<"$1"
 }
 
 # Prints everything of a tool that archive doesn't move, one per line, with the

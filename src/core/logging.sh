@@ -45,21 +45,20 @@ TEXT_WITHOUT_CONTROL_CHARACTERS=""
 # Takes the control characters out of a text, and puts the result in
 # TEXT_WITHOUT_CONTROL_CHARACTERS. A name or a file in the dotfiles repo can have
 # them, and a terminal acts on them: they can hide or change what is on the screen.
-# Line breaks stay, and a tab becomes a space.
+# A tab or a line break becomes a space, because a name with a line break in it could
+# add a line that looks like one of dotyard's own messages. So a message is always one
+# line. For a text with more lines, call this or log for each line.
 #   $1: the text
 set_text_without_control_characters() {
-  local line cleaned_text=""
+  local cleaned_text
   TEXT_WITHOUT_CONTROL_CHARACTERS="$1"
   # Most texts have none, so there is nothing to do.
   if [[ $1 != *[[:cntrl:]]* ]]; then
     return 0
   fi
-  while IFS= read -r line; do
-    line="${line//$'\t'/ }"
-    cleaned_text+="${line//[[:cntrl:]]/}"$'\n'
-  done <<<"$1"
-  # <<< adds a line break at the end.
-  TEXT_WITHOUT_CONTROL_CHARACTERS="${cleaned_text%$'\n'}"
+  cleaned_text="${1//$'\t'/ }"
+  cleaned_text="${cleaned_text//$'\n'/ }"
+  TEXT_WITHOUT_CONTROL_CHARACTERS="${cleaned_text//[[:cntrl:]]/}"
 }
 
 # A message without passwords. Set by set_message_without_passwords.
@@ -235,6 +234,16 @@ print_always() {
   set_text_without_control_characters "$1"
   printf '%s\n' "$TEXT_WITHOUT_CONTROL_CHARACTERS"
   write_to_log_file "INFO" "$1"
+}
+
+# Prints a text of more than one line with print_always. Not for a text with a name in
+# it that can have a line break.
+#   $1: the lines
+print_always_lines() {
+  local line
+  while IFS= read -r line; do
+    print_always "$line"
+  done <<<"$1"
 }
 
 # Prints a line of = signs, 76 wide, with a title in the middle:

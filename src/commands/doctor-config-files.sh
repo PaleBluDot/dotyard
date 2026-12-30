@@ -3,15 +3,6 @@
 # true once check_manifest has read the tools without problems.
 MANIFEST_IS_VALID=false
 
-# Prints what is wrong with the YAML of a file. Nothing when it can be read.
-#   $1: the file
-# Exit code: 1 when it can't be read.
-print_yaml_error() {
-  # Keeps only the errors: stderr goes to the output, stdout nowhere.
-  # shellcheck disable=SC2069
-  yq eval '.' "$1" 2>&1 >/dev/null
-}
-
 # Checks that the dotfiles repo and dotyard's own manifests are there and can be
 # read. check_machine_config checks dotyard.conf.
 check_manifest() {
@@ -21,6 +12,9 @@ check_manifest() {
     # another mistake, that can be in the line that says where the repo is.
     if [[ -n $REPO_FROM_ENVIRONMENT || -z $DOTYARD_REPO$MACHINE_CONFIG_MISTAKES ]]; then
       report_failed_check "$(print_missing_repo_message)"
+      if [[ -z $DOTYARD_REPO ]]; then
+        print_ways_to_get_repo >&2
+      fi
     fi
     return 0
   fi
@@ -109,6 +103,17 @@ print_repo_setting_mistake() {
     if ! folder_is_dotfiles_repo "$FULL_PATH"; then
       print_config_line_mistake "$line_number" \
         "$(print_repo_folder_problem "$FULL_PATH"); correct it with: dotyard init --path <folder>"
+    fi
+  done <<<"$MACHINE_CONFIG_LINES"
+}
+
+# Says that a theme line from an older dotyard does nothing. No failed check: it does no
+# harm.
+warn_about_old_theme_setting() {
+  local line_number section key
+  while IFS="$CONF_SEPARATOR" read -r line_number _ section _ key _; do
+    if [[ $section == settings && $key == theme ]]; then
+      log warn "$(print_config_line_mistake "$line_number" "dotyard doesn't do themes any more, so this line can go")"
     fi
   done <<<"$MACHINE_CONFIG_LINES"
 }

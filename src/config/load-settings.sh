@@ -12,13 +12,6 @@
 # Added to the name of a file that was in the way of a link, to keep it.
 BACKUP_SUFFIX=".bak"
 
-# Prints the answer to a question about a YAML file. Uses mikefarah's yq.
-#   $1: the question, in yq's language
-#   $2: the file
-query_yaml() {
-  yq eval "$1" "$2"
-}
-
 # Says whether there is a config/ folder with tools. A link doesn't count, see
 # folder_is_dotfiles_repo.
 settings_can_be_read() {

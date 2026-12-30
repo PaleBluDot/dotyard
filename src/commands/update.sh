@@ -52,7 +52,7 @@ print_new_release() {
   print_always "dotfiles repo: ${old_release:-?} → $new_release"
   changelog="$(print_changelog "$COMMIT_BEFORE_PULL" HEAD)"
   if [[ -n $changelog ]]; then
-    print_always "$changelog"
+    print_always_lines "$changelog"
   fi
 }
 
@@ -89,7 +89,7 @@ rebase_is_in_progress() {
 # Exit code: 1 when it failed.
 pull_dotfiles_repo() {
   # The branch to pull from, such as origin/main. @{u} is git's name for it.
-  local remote_branch fetch_output new_commits commit_line commit_count stash_before
+  local remote_branch fetch_output output_line new_commits commit_line commit_count stash_before
   # During a rebase git is on no branch, so the next check would blame the upstream.
   if rebase_is_in_progress; then
     log error "a git rebase is in progress in your repo, so nothing was pulled. Correct the files that git -C \"$DOTYARD_REPO\" status names and git add them, then run: git -C \"$DOTYARD_REPO\" rebase --continue. Or undo it with: git -C \"$DOTYARD_REPO\" rebase --abort"
@@ -106,9 +106,9 @@ pull_dotfiles_repo() {
     # Not in the message above: that also goes to the system's journal, and git's
     # own words can have private names and addresses. A login or a token in an
     # address doesn't show here either, as in the log file.
-    set_message_without_passwords "$fetch_output"
-    printf '%s\n' "$MESSAGE_WITHOUT_PASSWORDS" >&2
-    write_to_log_file "DEBUG" "  > $fetch_output"
+    while IFS= read -r output_line; do
+      show_and_log_output_line "$output_line"
+    done <<<"$fetch_output" >&2
     return 1
   fi
   if [[ -n $fetch_output ]]; then

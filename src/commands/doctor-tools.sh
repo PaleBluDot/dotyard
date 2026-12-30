@@ -142,6 +142,9 @@ check_hook_contents() {
       HOOK_PROBLEM="its platforms line has an unknown name: $platform_name"
     fi
   done
+  if set_hook_header_value run "$hook_path" && [[ $HOOK_HEADER_VALUE != last ]]; then
+    HOOK_PROBLEM="its run line can only say last, not: $HOOK_HEADER_VALUE"
+  fi
 }
 
 # Checks the hook of a tool, when it has one, and shows it.

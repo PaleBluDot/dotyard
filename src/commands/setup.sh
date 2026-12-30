@@ -10,7 +10,7 @@ explain_first_steps() {
   fi
   print_always "dotyard sets up the tools in your dotfiles repo. Where is it?"
   print_always ""
-  print_always "$(print_ways_to_get_repo)"
+  print_always_lines "$(print_ways_to_get_repo)"
   print_always ""
   print_always "After that, dotyard setup lets you choose your tools."
 }

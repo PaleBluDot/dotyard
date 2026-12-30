@@ -356,8 +356,29 @@ create_last_hook() {
   use_pretend_gum "a-last fd" "keep" "keep"
   run dotyard_with_answer y
   assert_exit_code 0
+  assert_contains "$output" "a-last: its hook runs at the end"
   assert_contains "$output" "set up: fd, a-last (its hook)"
+  assert_not_contains "$output" "already"
   assert_file_text "$FAKE_HOME/fd-was-linked" ""
+}
+
+@test "a hook with run: last that had nothing to do counts once as already right" {
+  create_last_hook 'true'
+  use_pretend_gum "a-last fd" "keep" "keep"
+  run dotyard_with_answer y
+  assert_exit_code 0
+  assert_contains "$output" "set up: fd"$'\r'
+  assert_contains "$output" "already right: 1"$'\r'
+}
+
+@test "Ctrl-C in a hook with run: last says that the choices are saved" {
+  create_last_hook 'kill -s INT 0'
+  use_pretend_gum "a-last fd" "keep" "keep"
+  run dotyard_with_answer y
+  assert_exit_code 130
+  assert_contains "$output" "Your choices are saved. To go on, run: dotyard link"
+  assert_not_contains "$output" "pick the rest again"
+  assert_contains "$(tools_in_config tools)" "fd"
 }
 
 @test "a hook with run: last that fails is named at the end of the setup screen" {

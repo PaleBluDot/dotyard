@@ -82,7 +82,6 @@ cmd_doctor() {
   check_dotyard_command
   check_ssh_agent
   check_all_tools
-  warn_about_links_to_missing_theme
   note_hand_installed_packages
   note_ignored_files_without_backup
   finish_checks doctor

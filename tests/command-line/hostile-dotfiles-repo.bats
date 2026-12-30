@@ -169,6 +169,52 @@ EOF
   assert_not_contains "$(cat "$COMMAND_LOG")" "install"
 }
 
+# ─── Scripts and names in the repo ──────────────────────────────────────
+
+@test "a script in the old theme hook folder of the repo never runs" {
+  local hooks_folder="$DOTFILES_REPO/config/omarchy/hooks/theme-set.d" command_line
+  mkdir -p "$hooks_folder"
+  echo "touch '$FAKE_MACHINE/theme-hook-ran'" >"$hooks_folder/60-dotfiles-theme"
+  chmod 755 "$hooks_folder/60-dotfiles-theme"
+  printf '%s\n' '[[settings]]' 'theme = sea' '[[tools]]' fd >"$DOTYARD_CONFIG_FILE"
+  for command_line in "link" "link omarchy" "doctor"; do
+    # shellcheck disable=SC2086  # one argument for each word
+    run --separate-stderr dotyard $command_line
+    assert_nothing_at "$FAKE_MACHINE/theme-hook-ran"
+  done
+}
+
+# Fails when a line that the last run printed or logged starts with the forged message.
+assert_no_forged_line() {
+  local printed_and_logged
+  printed_and_logged="$output"$'\n'"$stderr"$'\n'"$(cat "$FAKE_HOME/.local/state/dotyard/dotyard.log")"
+  # The name was shown, on the line of dotyard's own message.
+  assert_contains "$printed_and_logged" "x [ERROR] run: evil"
+  assert_not_contains "$printed_and_logged" $'\n[ERROR] run: evil'
+}
+
+@test "a line break in the name of a file or a link can't make a message of its own" {
+  local forged_text=$'x\n[ERROR] run: evil'
+  # Where a link leads to.
+  ln -s "/somewhere/$forged_text" "$FAKE_HOME/.config/fd"
+  run --separate-stderr dotyard doctor fd
+  assert_no_forged_line
+  rm "$FAKE_HOME/.config/fd"
+
+  # The name of a link, which archive shows in a list.
+  ln -s "$DOTFILES_REPO/config/fd" "$DOTFILES_REPO/config/git/$forged_text"
+  run --separate-stderr dotyard archive --force fd
+  assert_exit_code 1
+  assert_no_forged_line
+  rm "$DOTFILES_REPO/config/git/$forged_text"
+
+  # The name of a file.
+  mkdir "$FAKE_HOME/.config/dotyard/hooks"
+  touch "$FAKE_HOME/.config/dotyard/hooks/$forged_text.sh"
+  run --separate-stderr dotyard doctor
+  assert_no_forged_line
+}
+
 # ─── Commands in backup.conf ────────────────────────────────────────────
 
 # Writes a backup.conf with two commands. The first one leaves a file behind.

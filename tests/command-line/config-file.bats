@@ -493,23 +493,3 @@ create_hook_that_edits_config() {
   assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "theme"
   assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "shell = bash"
 }
-
-@test "the files of an applied theme stay, and doctor names links to missing ones" {
-  local theme_folder="$FAKE_HOME/.local/state/omarchy/current/theme"
-  mkdir -p "$theme_folder"
-  echo "colours" >"$theme_folder/fd.theme"
-  ln -s "$theme_folder/fd.theme" "$DOTFILES_REPO/config/fd/current.theme"
-  ln -s /somewhere/else "$DOTFILES_REPO/config/fd/other-link"
-  write_config_file "[[settings]]" "theme = sea"
-  run --separate-stderr dotyard link fd
-  assert_exit_code 0
-  assert_file_text "$FAKE_HOME/.config/fd/current.theme" "colours"
-  run --separate-stderr dotyard doctor
-  assert_not_contains "$output$stderr" "current.theme"
-
-  rm -r "$theme_folder"
-  run --separate-stderr dotyard doctor
-  assert_contains "$output$stderr" "fd: ~/.config/fd/current.theme links to a theme file that isn't there: ~/.local/state/omarchy/current/theme/fd.theme"
-  assert_not_contains "$output$stderr" "other-link"
-  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
-}

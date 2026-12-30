@@ -42,10 +42,16 @@ print_interrupted_work() {
 }
 
 # Says how to go on after Ctrl-C stopped the work of the setup screen. dotyard.conf
-# only has the tools that were done, so the other choices are forgotten.
+# only has the tools that were done, so the other choices are forgotten. When all of
+# them are saved, dotyard link does the rest.
 print_how_to_go_on() {
-  if [[ $COMMAND_NAME == setup && -n $WORK_IN_PROGRESS ]]; then
-    print_always "To go on, run dotyard setup and pick the rest again${CHOICES_TO_PICK_AGAIN:+: $CHOICES_TO_PICK_AGAIN}"
+  if [[ $COMMAND_NAME != setup || -z $WORK_IN_PROGRESS ]]; then
+    return 0
+  fi
+  if [[ -n $CHOICES_TO_PICK_AGAIN ]]; then
+    print_always "To go on, run dotyard setup and pick the rest again: $CHOICES_TO_PICK_AGAIN"
+  else
+    print_always "Your choices are saved. To go on, run: dotyard link"
   fi
 }
 

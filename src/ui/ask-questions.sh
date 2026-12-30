@@ -179,6 +179,9 @@ set_tool_state() {
   set_tool_package "$tool"
   if [[ $TOOL_IS_INSTALLED == true ]]; then
     TOOL_STATE_TEXT="installed"
+  elif tool_field_equals "$tool" IS_ONLY_HOOK 1; then
+    # It can be no program at all, so there may be nothing to install.
+    TOOL_STATE_TEXT="only a hook"
   elif [[ -z $TOOL_PACKAGE ]] && ! tool_has_hook "$tool"; then
     TOOL_STATE_TEXT="install by hand"
   else

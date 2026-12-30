@@ -113,7 +113,6 @@ commands/doctor-prerequisites.sh
 commands/doctor-config-files.sh
 commands/doctor-tools.sh
 commands/doctor-reinstall-notes.sh
-commands/doctor-old-themes.sh
 commands/wipe.sh
 commands/backup.sh
 commands/restore.sh

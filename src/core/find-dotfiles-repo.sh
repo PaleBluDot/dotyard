@@ -126,12 +126,12 @@ print_repo_folder_problem() {
   fi
 }
 
-# Prints why there is no dotfiles repo and what to do, for messages.
+# Prints why there is no dotfiles repo, for messages, on one line. When dotyard knows no
+# folder at all, print_ways_to_get_repo has what to do.
 print_missing_repo_message() {
   local problem
   if [[ -z $DOTYARD_REPO ]]; then
     echo "dotyard doesn't know where your dotfiles repo is"
-    print_ways_to_get_repo
     return 0
   fi
   problem="$(print_repo_folder_problem "$DOTYARD_REPO")"
@@ -148,6 +148,9 @@ print_missing_repo_message() {
 require_dotfiles_repo() {
   if ! dotfiles_repo_is_there; then
     log error "$(print_missing_repo_message)"
+    if [[ -z $DOTYARD_REPO ]]; then
+      print_ways_to_get_repo >&2
+    fi
     exit 1
   fi
 }

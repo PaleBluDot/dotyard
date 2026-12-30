@@ -189,6 +189,16 @@ create_hook_elsewhere() {
   assert_contains "$stderr" "its platforms line has an unknown name: debain"
 }
 
+@test "doctor reports a run line with another value than last" {
+  create_hook some-app.sh '# run: lsat' 'echo "hook ran"'
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  assert_contains "$stderr" "its run line can only say last, not: lsat"
+  create_hook some-app.sh '# run: last' 'echo "hook ran"'
+  run --separate-stderr dotyard doctor
+  assert_not_contains "$stderr" "run line"
+}
+
 @test "add reads the hooks again without counting them double" {
   create_hook git.sh 'echo "hook ran"'
   mkdir "$FAKE_HOME/.config/bat"
@@ -282,6 +292,32 @@ create_hook_elsewhere() {
   assert_exit_code 0
   assert_contains "$(ls "$FAKE_MACHINE/installed-packages")" "some-app"
   assert_contains "$(ls "$FAKE_MACHINE/installed-packages")" "other-package"
+}
+
+@test "a tool with only a hook stays in dotyard.conf when a program with its name goes" {
+  create_hook some-app.sh 'echo "hook ran"'
+  local program="$FAKE_MACHINE/installed-programs/some-app"
+  printf '#!/bin/sh\necho 1.0\n' >"$program"
+  chmod 755 "$program"
+  # The program alone doesn't pick the tool.
+  dotyard link fd
+  assert_not_contains "$(tools_in_config tools)" "some-app"
+  dotyard link some-app
+  rm "$program"
+  dotyard link fd
+  assert_contains "$(tools_in_config tools)" "some-app"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_contains "$output" "hook ran"
+}
+
+@test "a tool with only a hook is shown as that, not as a tool that isn't installed" {
+  create_hook some-app.sh 'true'
+  dotyard link some-app
+  # The second time there is nothing to do, and link shows the state.
+  run --separate-stderr dotyard link some-app
+  assert_exit_code 0
+  assert_contains "$output" "some-app  only a hook"
 }
 
 # ─── "# run: last" ──────────────────────────────────────────────────────

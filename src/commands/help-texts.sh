@@ -431,8 +431,7 @@ It also notes what a reinstall would lose. These aren't failed checks:
     [[packages]] of dotyard.conf, with the line to add
   - files in the dotfiles repo that git ignores and backup.conf doesn't list
 
-dotyard doesn't do themes any more. doctor names a theme line in dotyard.conf that can
-go, and links to theme files that aren't there.
+dotyard doesn't do themes any more. doctor names a theme line in dotyard.conf that can go.
 
 Exit code 1 when a check fails.
 

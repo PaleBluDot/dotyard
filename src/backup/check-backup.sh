@@ -41,7 +41,8 @@ check_backup_checksums() {
     printf '%s\n' "$new_checksums"
     cat "$BACKUP_FOLDER/SHA256SUMS"
   } | sort | uniq -u | sed 's/^[^ ]* *//' | sort -u)"
-  log error "the backup is damaged or was changed; nothing restored. These files don't match SHA256SUMS:"$'\n'"$changed_files"
+  log error "the backup is damaged or was changed; nothing restored. These files don't match SHA256SUMS:"
+  show_file_names "$changed_files"
   exit 1
 }
 
