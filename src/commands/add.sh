@@ -1,8 +1,8 @@
 # The add command: moves a config from ~/.config into the dotfiles repo.
 #
 # It copies the config into the repo and puts a link to the repo where the config
-# was. When the link can't be made, the config goes back to its place. It writes in dotyard.conf only when the manifests and the defaults don't
-# fit the tool.
+# was. When the link can't be made, the config goes back to its place. It writes in
+# dotyard.conf only when the manifests and the defaults don't fit the tool.
 
 # How the last add_one_tool went: added, failed or skipped.
 ADD_RESULT=""
@@ -243,8 +243,8 @@ check_new_tool_can_be_linked() {
 }
 
 # Makes the other links of a tool that add has linked, runs its hook and puts it in
-# dotyard.conf, and sets ADD_RESULT. It doesn't install anything: a tool with a config is there already,
-# and a failed install would leave it out of dotyard.conf.
+# dotyard.conf, and sets ADD_RESULT. It doesn't install anything: a tool with a
+# config is there already, and a failed install would leave it out of dotyard.conf.
 #   $1: the tool
 finish_added_tool() {
   local tool="$1"

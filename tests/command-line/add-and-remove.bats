@@ -162,7 +162,7 @@ create_older_bat_backup() {
     assert_contains "$stderr" "put back what was at ~/.config/bat"
     assert_file_text "$FAKE_HOME/.config/bat/config" "--style=plain"
     # Nothing is left next to it, such as bat.bak.
-    assert_same_text "bat" "$(ls "$FAKE_HOME/.config" | grep bat)"
+    assert_same_text "$FAKE_HOME/.config/bat" "$(echo "$FAKE_HOME/.config/bat"*)"
     assert_repo_unchanged
   done
 }

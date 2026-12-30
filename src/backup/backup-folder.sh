@@ -62,7 +62,9 @@ ask_sudo_for_backup_files() {
   if [[ $EUID -eq 0 ]]; then
     return 0
   fi
-  if ! ask_sudo_password_because "$1"; then
+  # </dev/null: sudo can otherwise take what the user typed already, such as the
+  # answer to the next question. It asks for a password on the terminal itself.
+  if ! ask_sudo_password_because "$1" </dev/null; then
     log error "sudo was refused; nothing changed"
     exit 1
   fi

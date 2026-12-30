@@ -382,8 +382,9 @@ setting can be read either and `DOTYARD_REPO` isn't set.
 `dotyard add` moves a config folder into your repo. It writes a
 `[[<tool>.package]]` or `[[<tool>.link]]` section only when the manifest and the
 defaults don't fit: another package is installed, it comes from the AUR and has no
-`yay` or `paru` line yet, the manifest doesn't link the whole folder, or dotyard can't find a package for the tool at all. In that last
-case it writes `-`, so that a later `link` doesn't try to install a guess.
+`yay` or `paru` line yet, the manifest doesn't link the whole folder, or dotyard
+can't find a package for the tool at all. In that last case it writes `-`, so that a
+later `link` doesn't try to install a guess.
 
 `dotyard remove` takes that link section out again. Any other link section is yours
 and stays. A package section always stays, because it can be yours too: `remove` names
