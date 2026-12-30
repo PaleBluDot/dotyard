@@ -348,16 +348,14 @@ EOF
   assert_same_text "" "$stderr"
 }
 
-@test "init stops without yq, before older settings get lost" {
+@test "init takes over older settings, also without yq" {
   FAKE_PATH="${FAKE_PATH/"$TEST_TOOLS/yq:"/}"
   mkdir -p "$FAKE_HOME/.config/dotyard"
   printf 'required:\n  - git\n' >"$FAKE_HOME/.config/dotyard/config.yml"
-  # The pretend curl can't download yq.
   run --separate-stderr dotyard init "$DOTFILES_REPO"
-  assert_exit_code 1
-  assert_contains "$stderr" "dotyard needs yq to go on"
-  assert_contains "$stderr" "dotyard init --path"
-  assert_nothing_at "$DOTYARD_CONFIG_FILE"
+  assert_exit_code 0
+  assert_same_text "git" "$(tools_in_config required)"
+  assert_remembered_repo "~/dotfiles"
 }
 
 @test "init doesn't replace the setting of a repo that isn't there now" {

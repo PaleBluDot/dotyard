@@ -305,10 +305,12 @@ one. The tools and settings come from the first of these that is there:
 1. `~/.config/dotyard/config.yml`, from an older dotyard
 2. `~/.config/dotfiles/config.yml`, from the old dotfiles script. Its `log_file`
    is left out
-3. `config/dotfiles/config.yaml` in your dotfiles repo, or in its git history. Only
-   the names of the tools: its settings and required tools don't count
 
-That file is only read, and stays where it is. dotyard names the lines, settings
+Without one of them, choose your tools on the setup screen or with
+`dotyard link <tool>`. dotyard never takes a list of tools or settings from your
+dotfiles repo.
+
+The old file is only read, and stays where it is. dotyard names the lines, settings
 and tools it couldn't use.
 
 ### When there is a mistake in it

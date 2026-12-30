@@ -44,9 +44,6 @@ check_manifest() {
   fi
   MANIFEST_IS_VALID=true
   report_passed_check "tools: $(list_manifest_tools | grep -c .) found ($DOTYARD_REPO)"
-  if [[ -f $DOTYARD_REPO/config/dotfiles/config.yaml ]]; then
-    log warn "config/dotfiles/config.yaml is the old layout. Delete it once dotyard.conf is written"
-  fi
 }
 
 # Checks that dotyard.conf is there. load_settings has made the file by now, except

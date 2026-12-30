@@ -96,42 +96,45 @@ EOF
 
 # ─── A config.yaml in the dotfiles repo ─────────────────────────────────
 
-# Checks that the first run takes only the tool from the config.yaml in the repo,
-# and doesn't run the repo's script.
-assert_only_tools_are_taken_from_repo() {
-  run --separate-stderr dotyard link git
+# Checks that init and a link without names install nothing, take nothing from the
+# repo's config.yaml, and don't run the repo's theme script.
+assert_repo_decides_nothing() {
+  EXTRA_ENVIRONMENT=(DOTYARD_REPO=)
+  run --separate-stderr dotyard init --path "$DOTFILES_REPO"
   assert_exit_code 0
-  assert_contains "$output" "(0 required, 1 other tools)"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_same_text "" "$(ls "$FAKE_MACHINE/installed-packages")"
   assert_same_text "" "$(tools_in_config required)"
-  assert_contains "$(tools_in_config tools)" "fd"
+  # The test machine has git already.
+  assert_same_text "git" "$(tools_in_config tools)"
   assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "test-theme"
   assert_nothing_at "$FAKE_MACHINE/theme-hook-ran"
 }
 
-@test "a config.yaml in the repo can't choose a theme or required tools" {
+@test "a config.yaml in the repo installs nothing and changes no setting" {
   local theme_folder="$DOTFILES_REPO/config/omarchy/themes/test-theme"
   local hooks_folder="$DOTFILES_REPO/config/omarchy/hooks/theme-set.d"
   mkdir -p "$theme_folder" "$hooks_folder" "$DOTFILES_REPO/config/theme/templates"
   echo 'background = "#000000"' >"$theme_folder/colors.toml"
   touch "$DOTFILES_REPO/config/theme/tools"
   echo "touch '$FAKE_MACHINE/theme-hook-ran'" >"$hooks_folder/60-dotfiles-theme"
-  # The second name tries to add a line of its own.
   cat >"$DOTFILES_REPO/config/dotfiles/config.yaml" <<'EOF'
 packages:
   fd: {enabled: true, locked: true}
-  "x\nsetting\ttheme\ttest-theme": {enabled: true}
+  starship: {enabled: true}
 settings:
   theme: test-theme
 EOF
   git -C "$DOTFILES_REPO" add --all
   commit_in_repo "$DOTFILES_REPO" "test: add a config.yaml"
-  assert_only_tools_are_taken_from_repo
+  assert_repo_decides_nothing
 
-  # The same from git, after the file was deleted.
+  # The same when the file is only in the history.
   rm "$DOTFILES_REPO/config/dotfiles/config.yaml" "$DOTYARD_CONFIG_FILE"
   git -C "$DOTFILES_REPO" add --all
   commit_in_repo "$DOTFILES_REPO" "test: delete config.yaml"
-  assert_only_tools_are_taken_from_repo
+  assert_repo_decides_nothing
 }
 
 # ─── An older dotyard's config.yml ──────────────────────────────────────

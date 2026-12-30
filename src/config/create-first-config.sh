@@ -3,9 +3,8 @@
 # It takes the tools and settings from the first of these that is there:
 #   ~/.config/dotyard/config.yml    from an older dotyard
 #   ~/.config/dotfiles/config.yml   from the old dotfiles script
-#   config/dotfiles/config.yaml     in the dotfiles repo, even older. Only the
-#                                   names of the tools: a repo doesn't decide which
-#                                   settings and required tools a machine has
+# Never from the dotfiles repo: that can be somebody else's, and only the user
+# decides what a machine installs and which settings it has.
 # Those files are only read, and stay as they are. A new machine gets empty lists.
 
 # Set by find_old_config: where the old tools and settings come from, for
@@ -19,28 +18,6 @@ OLD_CONFIG_IS_FROM_DOTYARD=false
 IMPORTED_REQUIRED_TOOLS=""   # one per line
 IMPORTED_OTHER_TOOLS=""      # one per line
 IMPORTED_SETTINGS=""         # lines for [[settings]], such as "theme = my-theme"
-
-# Prints a record for each tool that is on (enabled: true) in an old config.yaml
-# from the dotfiles repo. Nothing when it can't be read. The settings and the
-# required tools (locked: true) in it don't count: a theme can run a script from the
-# repo, so only the user may choose one.
-#   $1: the text of the file
-read_tools_of_old_config_yaml() {
-  local tool
-  # The word tools comes from here and not from yq: a name with a line break in it
-  # can then never become another kind of record.
-  while IFS= read -r tool; do
-    printf 'tools\t%s\n' "$tool"
-  done < <(yq eval '.packages // {} | to_entries | .[] | select(.value.enabled == true) | .key' - <<<"$1" 2>/dev/null)
-}
-
-# Prints the last commit that deleted config.yaml from the dotfiles repo.
-# Nothing when there is none.
-find_commit_that_deleted_config_yaml() {
-  if command -v git >/dev/null 2>&1; then
-    git -C "$DOTYARD_REPO" log -1 --diff-filter=D --format=%h -- config/dotfiles/config.yaml 2>/dev/null || true
-  fi
-}
 
 # Prints the config.yml that the first dotyard.conf is made from: an older
 # dotyard's, or else the old dotfiles script's. Nothing when neither is there.
@@ -59,7 +36,6 @@ print_old_config_yml() {
 # 1 when there is one that can't be read: with a new dotyard.conf in place, it
 # would never be looked at again.
 find_old_config() {
-  local old_config_yaml="$DOTYARD_REPO/config/dotfiles/config.yaml" old_text deleting_commit
   local old_config_file
   OLD_CONFIG_RECORDS=""
   OLD_CONFIG_ORIGIN=""
@@ -76,22 +52,6 @@ find_old_config() {
       OLD_CONFIG_IS_FROM_DOTYARD=true
     fi
     read_old_config_file "$old_config_file"
-    return 0
-  fi
-
-  # Then config.yaml in the repo.
-  if [[ -f $old_config_yaml ]]; then
-    OLD_CONFIG_RECORDS="$(read_tools_of_old_config_yaml "$(cat "$old_config_yaml")")"
-    OLD_CONFIG_ORIGIN="config/dotfiles/config.yaml"
-    return 0
-  fi
-
-  # Then the same file from git, from just before it was deleted.
-  deleting_commit="$(find_commit_that_deleted_config_yaml)"
-  if [[ -n $deleting_commit ]]; then
-    old_text="$(git -C "$DOTYARD_REPO" show "$deleting_commit^:config/dotfiles/config.yaml" 2>/dev/null)" || old_text=""
-    OLD_CONFIG_RECORDS="$(read_tools_of_old_config_yaml "$old_text")"
-    OLD_CONFIG_ORIGIN="config.yaml from git (before $deleting_commit)"
   fi
 }
 
@@ -211,7 +171,6 @@ create_first_config() {
 # taken over yet.
 import_old_settings() {
   local old_config_file
-  local what_is_needed="the dotfiles repo with your tools; run: dotyard init --path <folder>"
   if [[ -e $DOTYARD_CONFIG || -L $DOTYARD_CONFIG ]]; then
     return 0
   fi
@@ -224,9 +183,6 @@ import_old_settings() {
   if [[ -z $old_config_file ]]; then
     return 0
   fi
-  if [[ -d $DOTYARD_TOOLS ]] && ! command -v yq >/dev/null 2>&1; then
-    what_is_needed="yq, which isn't installed; run: dotyard doctor"
-  fi
-  log error "your older settings in $(shorten_home_path "$old_config_file") have to go into dotyard.conf first, and that needs $what_is_needed"
+  log error "your older settings in $(shorten_home_path "$old_config_file") have to go into dotyard.conf first, and that needs the dotfiles repo with your tools; run: dotyard init --path <folder>"
   return 1
 }

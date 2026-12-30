@@ -182,12 +182,6 @@ create_empty_dotfiles_repo() {
 # Makes this run use the repo in INIT_FOLDER, and saves its place in
 # dotyard.conf. Stops the run with exit code 1 when it can't be saved.
 remember_dotfiles_repo() {
-  # Older settings can only be taken over with yq. Without it, the first
-  # dotyard.conf would be made without them.
-  if [[ $DRY_RUN != true ]] && ! ensure_program_is_installed yq; then
-    log error "the repo is in $(shorten_home_path "$INIT_FOLDER"), but dotyard needs yq to go on, and couldn't install it. Install mikefarah/yq, then run: dotyard init --path \"$INIT_FOLDER\""
-    exit 1
-  fi
   DOTYARD_REPO="$INIT_FOLDER"
   set_dotfiles_repo_paths
   if ! import_old_settings || ! save_setting repo "$(shorten_home_path "$INIT_FOLDER")"; then

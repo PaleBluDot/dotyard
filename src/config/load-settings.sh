@@ -23,10 +23,10 @@ query_yaml() {
   yq eval "$1" "$2"
 }
 
-# Says whether there is a config/ folder with tools, and a yq to read config.yml
-# with. A link doesn't count, see folder_is_dotfiles_repo.
+# Says whether there is a config/ folder with tools. A link doesn't count, see
+# folder_is_dotfiles_repo.
 settings_can_be_read() {
-  [[ -n $DOTYARD_TOOLS && -d $DOTYARD_TOOLS && ! -L $DOTYARD_TOOLS ]] && command -v yq >/dev/null 2>&1
+  [[ -n $DOTYARD_TOOLS && -d $DOTYARD_TOOLS && ! -L $DOTYARD_TOOLS ]]
 }
 
 # Reads the tools, the hooks and dotyard.conf, and applies the settings. Does
@@ -86,10 +86,6 @@ use_log_file_setting() {
 # a new machine. main has checked it for mistakes.
 require_manifest() {
   require_dotfiles_repo
-  if ! command -v yq >/dev/null 2>&1; then
-    log error "yq is not installed; run: dotyard doctor"
-    exit 1
-  fi
   if [[ $MANIFEST_LOADED != true ]]; then
     # Shows its own error message when they aren't there.
     print_shipped_files_folder >/dev/null || exit 1
