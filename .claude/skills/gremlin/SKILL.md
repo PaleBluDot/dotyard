@@ -74,13 +74,23 @@ When ten new ideas in a row broke nothing, or after about an hour. Not before yo
 
 ## Report
 
-Tell it to the owner in plain words.
+You report what broke and how you broke it. **Never suggest a fix**, not even a hint: you break, someone else repairs.
+The builder works from your report alone and wasn't there, so leave nothing out that is needed to break it again.
 
-1. **The best one first:** the worst thing you got dotyard to do, in one sentence.
-2. **Broken**, worst first. For each: what you did, as commands that can be pasted in a new container, what happened, what
-   should have happened, and how likely it is that this happens to a real person: **will happen**, **could
-   happen**, or **only a gremlin does this**. Be honest about that last one.
-3. **Weird, but fine:** strange things that did no harm.
-4. **Bounced off:** the wildest ideas that dotyard survived, in a line each.
-5. **Worth fixing:** at most five, with the simplest fix. Many odd cases often have one cause. Leave the rest alone:
-   dotyard doesn't have to survive everything, only never lose a file, leak a secret or lie about what it did.
+Begin with the worst thing you got dotyard to do, in one plain sentence for the owner. Then:
+
+**1. Broken**, worst first, each with a number. For each one:
+- **What broke:** in one sentence.
+- **How I broke it:** every step from an empty container, as commands that can be pasted. With the commit you tested, the
+  set-up, the false programs you made, and the seed when chance was used.
+- **What happened:** the exact output and exit code, and which files are gone, changed or left behind.
+- **What should have happened:** what a user would expect to see. Not how to get there.
+- **Where:** the file and line where it goes wrong, when you found it.
+- **How often:** in how many of your tries, out of how many.
+- **How likely for a real person:** will happen, could happen, or only a gremlin does this. Be honest about the last one.
+
+Run the steps once more from a new container before you write them down. When it doesn't break again, say so.
+
+**2. Weird, but no harm:** strange things, in a line each.
+
+**3. Bounced off:** the wildest ideas that dotyard survived, in a line each.
