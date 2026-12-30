@@ -9,7 +9,8 @@
 #   tools:
 #     - bat
 #
-# A line that is anything else is skipped, and the user is told which one.
+# A line that is anything else is skipped, such as a list in brackets that goes on
+# over several lines. The user sees its text, to add it to dotyard.conf by hand.
 
 # What was read: lines of "required", "tools" or "setting", a name, and for a
 # setting its value, with tabs between.
@@ -32,7 +33,8 @@ read_old_config_file() {
   while IFS= read -r line || [[ -n $line ]]; do
     line_number=$((line_number + 1))
     if ! read_old_config_line "$line"; then
-      log warn "$(shorten_home_path "$path"): don't understand line $line_number; skipped it"
+      trim_text "$line"
+      log warn "$(shorten_home_path "$path"): don't understand line $line_number, so skipped it: $TRIMMED_TEXT (add what it says to dotyard.conf yourself)"
     fi
   done <"$path"
 }
@@ -49,11 +51,11 @@ read_old_config_line() {
   case "$line" in
     "" | "#"* | "---") return 0 ;;
     "- "*)
-      # One tool of a list.
+      # One tool of a list. A comma has no meaning here, only between brackets.
       if [[ $OLD_CONFIG_SECTION != required && $OLD_CONFIG_SECTION != tools ]]; then
         return 1
       fi
-      add_old_config_tools "${line#-}"
+      add_old_config_tool "${line#-}"
       return
       ;;
   esac
@@ -90,9 +92,10 @@ read_old_config_line() {
 # Reads what comes after "required:" or "tools:". That is nothing when the tools
 # are on the next lines, or else all of them in brackets: [git, zsh].
 #   $1: the text after the colon
-# Exit code: 1 when it is anything else.
+# Exit code: 1 when it is anything else. Nothing is added then.
 read_old_config_list() {
-  local list
+  local list listed_name records_before="$OLD_CONFIG_RECORDS"
+  local -a listed_names=()
   # A comment after the list.
   trim_text "${1%%[[:space:]]#*}"
   list="$TRIMMED_TEXT"
@@ -102,24 +105,25 @@ read_old_config_list() {
     *) return 1 ;;
   esac
   list="${list#"["}"
-  add_old_config_tools "${list%"]"}"
-}
-
-# Adds tools to OLD_CONFIG_RECORDS, in the list that OLD_CONFIG_SECTION names.
-#   $1: the tools, with commas between
-# Exit code: 1 when one of them isn't a plain name. None is added then.
-add_old_config_tools() {
-  local listed_name new_records=""
-  local -a listed_names=()
-  IFS=, read -r -a listed_names <<<"$1"
+  IFS=, read -r -a listed_names <<<"${list%"]"}"
   for listed_name in ${listed_names[@]+"${listed_names[@]}"}; do
-    set_old_config_value "$listed_name" || return 1
-    if [[ -z $OLD_CONFIG_VALUE || $OLD_CONFIG_VALUE == *[[:space:]:]* ]]; then
+    if ! add_old_config_tool "$listed_name"; then
+      # The user is told that the whole line was skipped, so that has to be true.
+      OLD_CONFIG_RECORDS="$records_before"
       return 1
     fi
-    new_records+="$OLD_CONFIG_SECTION"$'\t'"$OLD_CONFIG_VALUE"$'\n'
   done
-  OLD_CONFIG_RECORDS+="$new_records"
+}
+
+# Adds one tool to OLD_CONFIG_RECORDS, in the list that OLD_CONFIG_SECTION names.
+#   $1: the tool, as it is in the file
+# Exit code: 1 when it isn't a plain name. Nothing is added then.
+add_old_config_tool() {
+  set_old_config_value "$1" || return 1
+  if [[ -z $OLD_CONFIG_VALUE || $OLD_CONFIG_VALUE == *[[:space:]:]* ]]; then
+    return 1
+  fi
+  OLD_CONFIG_RECORDS+="$OLD_CONFIG_SECTION"$'\t'"$OLD_CONFIG_VALUE"$'\n'
 }
 
 # Takes the quotes and the comment off a value, and puts it in OLD_CONFIG_VALUE.

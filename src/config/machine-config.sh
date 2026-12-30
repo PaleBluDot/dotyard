@@ -19,8 +19,10 @@ MACHINE_CONFIG_MISTAKES=""
 REQUIRED_TOOL_NAMES=""
 OTHER_TOOL_NAMES=""
 
-# Reads dotyard.conf, if that wasn't done yet. A file that isn't there is the same
-# as an empty one. The lines without a mistake count, also when others have one.
+# Reads dotyard.conf, if that wasn't done yet. When nothing is there, that is the
+# same as an empty file. A broken link or a folder in its place is a mistake: what
+# is required on this machine isn't known then. The lines without a mistake count,
+# also when others have one.
 load_machine_config() {
   if [[ $MACHINE_CONFIG_LOADED == true ]]; then
     return 0
@@ -30,14 +32,22 @@ load_machine_config() {
   REQUIRED_TOOL_NAMES=""
   OTHER_TOOL_NAMES=""
   if [[ ! -f $DOTYARD_CONFIG ]]; then
+    # -e is false for a link to nothing, so that needs -L.
+    if [[ -e $DOTYARD_CONFIG ]]; then
+      MACHINE_CONFIG_MISTAKES="dotyard.conf isn't a file"
+    elif [[ -L $DOTYARD_CONFIG ]]; then
+      MACHINE_CONFIG_MISTAKES="dotyard.conf is a broken link: the file it links to is gone"
+    fi
     return 0
   fi
 
-  # Only the mistakes: those are on standard error.
+  # The file is read twice: read_conf_file prints the mistakes and the good lines
+  # in two different places, and a variable can hold only one of them. This time
+  # only the mistakes: those are on standard error.
   MACHINE_CONFIG_MISTAKES="$(read_conf_file "$DOTYARD_CONFIG" settings 2>&1 >/dev/null)" || true
   MACHINE_CONFIG_MISTAKES="${MACHINE_CONFIG_MISTAKES//"$DOTYARD_CONFIG"/dotyard.conf}"
 
-  # Then the lines without one. The _ parts aren't needed here.
+  # The second time only the lines without one. The _ parts aren't needed here.
   local section key value
   while IFS="$CONF_SEPARATOR" read -r _ _ section _ key value; do
     # The line of the [[section]] itself has no key.
@@ -50,17 +60,42 @@ load_machine_config() {
   done < <(read_conf_file "$DOTYARD_CONFIG" settings 2>/dev/null || true)
 }
 
+# Shows every mistake in dotyard.conf as an error. Only for when there is one.
+show_config_mistakes() {
+  local mistake
+  while IFS= read -r mistake; do
+    log error "$mistake"
+  done <<<"$MACHINE_CONFIG_MISTAKES"
+}
+
+# Reads dotyard.conf once more, because the user can have changed it during this
+# run. When it is gone, what was read before still counts.
+# Exit code: 1 when it has a mistake in it now, after showing them all. The lists
+# stay as they were then: a required tool on a line that can't be read has to stay
+# required for the rest of the run.
+read_machine_config_again() {
+  local earlier_required_tools="$REQUIRED_TOOL_NAMES" earlier_other_tools="$OTHER_TOOL_NAMES"
+  if [[ ! -e $DOTYARD_CONFIG && ! -L $DOTYARD_CONFIG ]]; then
+    return 0
+  fi
+  MACHINE_CONFIG_LOADED=false
+  load_machine_config
+  if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
+    REQUIRED_TOOL_NAMES="$earlier_required_tools"
+    OTHER_TOOL_NAMES="$earlier_other_tools"
+    show_config_mistakes
+    return 1
+  fi
+}
+
 # Stops the run with exit code 1 when dotyard.conf has a mistake in it, and shows
 # them all. For commands that change something: a required tool on a line that
 # can't be read would otherwise be removed.
 stop_at_config_mistakes() {
-  local mistake
   if [[ -z $MACHINE_CONFIG_MISTAKES ]]; then
     return 0
   fi
-  while IFS= read -r mistake; do
-    log error "$mistake"
-  done <<<"$MACHINE_CONFIG_MISTAKES"
+  show_config_mistakes
   log error "nothing changed; correct $(shorten_home_path "$DOTYARD_CONFIG") first"
   exit 1
 }

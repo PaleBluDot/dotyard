@@ -96,8 +96,11 @@ keep_backup_line() {
   case "$LINE_KEY" in
     path) LISTED_PATHS+="$tool$FIELD_SEPARATOR$LINE_VALUE"$'\n' ;;
     machines)
-      # A tab between two names is as good as a space.
-      if ! list_has_word "${LINE_VALUE//$'\t'/ }" "$(print_short_hostname)"; then
+      # A name with a comma behind it would never match, and the tool would be left
+      # out of the backup without a word. A tab is as good as a space.
+      if [[ $LINE_VALUE == *,* ]]; then
+        LINE_MISTAKE="machines has a comma in it; put spaces between the names"
+      elif ! list_has_word "${LINE_VALUE//$'\t'/ }" "$(print_short_hostname)"; then
         TOOLS_FOR_OTHER_MACHINES+="$tool"$'\n'
       fi
       ;;

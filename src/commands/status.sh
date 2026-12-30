@@ -37,7 +37,8 @@ show_all_tools() {
     print_result ""
     print_result "Not used on ${PLATFORM:-this platform}: $unused_count tools (dotyard status <tool> shows one)"
   fi
-  if [[ ! -f $DOTYARD_CONFIG ]]; then
+  # A broken link (-L) isn't "not there yet". load_settings has warned about it.
+  if [[ ! -e $DOTYARD_CONFIG && ! -L $DOTYARD_CONFIG ]]; then
     print_result "No dotyard.conf yet: dotyard link <tool> (or dotyard) writes $(shorten_home_path "$DOTYARD_CONFIG")"
   fi
 }

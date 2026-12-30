@@ -10,9 +10,12 @@
 #   $1: lines for [[settings]], such as "theme = my-theme"
 #   $2: the tools for [[required]], one per line
 #   $3: the tools for [[tools]], one per line
+# Exit code: 1 when printing fails, for example on a full disk.
 print_new_config() {
   local settings_lines="${1:-}" required_tools="${2:-}" other_tools="${3:-}"
-  cat <<EOF
+  # Every step needs its own || return 1: create_config_file calls this in an
+  # "if", and Bash doesn't stop at a failed command there.
+  cat <<EOF || return 1
 # What this machine uses. Keep this file out of your dotfiles repo.
 # dotyard changes only the names in [[required]] and [[tools]], and the shell
 # you pick on the setup screen. The rest is yours. docs/manifest.md in dotyard's
@@ -37,15 +40,15 @@ ${settings_lines}# Take the # off a line to use it.
 # One tool on each line. Only "dotyard unlink --force" removes these.
 EOF
   # LC_ALL=C: the same order as set_conf_names uses.
-  printf '%s' "$required_tools" | LC_ALL=C sort -u
-  cat <<EOF
+  printf '%s' "$required_tools" | LC_ALL=C sort -u || return 1
+  cat <<EOF || return 1
 
 [[tools]]
 # The other tools used here, one on each line. dotyard adds a tool that gets
 # installed and takes off one that was removed. One you add yourself stays until
 # "dotyard link" installs it.
 EOF
-  printf '%s' "$other_tools" | LC_ALL=C sort -u
+  printf '%s' "$other_tools" | LC_ALL=C sort -u || return 1
 }
 
 # Makes dotyard.conf when there is none yet.
@@ -69,8 +72,17 @@ create_config_file() {
   fi
   # Under another name first: a half-written dotyard.conf would count as the real
   # one, and what is imported would be lost.
-  if ! mkdir -p "$CONFIG_DIR" || ! print_new_config "$@" >"$new_config_file" ||
-    ! mv "$new_config_file" "$DOTYARD_CONFIG"; then
+  if ! mkdir -p "$CONFIG_DIR" || ! print_new_config "$@" >"$new_config_file"; then
+    rm -f "$new_config_file"
+    log error "couldn't write $shown_config_file"
+    return 1
+  fi
+  # Another run can have made the file since the check above. That one stays.
+  if [[ -f $DOTYARD_CONFIG ]]; then
+    rm -f "$new_config_file"
+    return 0
+  fi
+  if ! mv "$new_config_file" "$DOTYARD_CONFIG"; then
     rm -f "$new_config_file"
     log error "couldn't write $shown_config_file"
     return 1
@@ -105,10 +117,18 @@ print_list_without() {
 # Puts a tool in one of the lists of dotyard.conf and takes it off the other one.
 #   $1: the tool
 #   $2: required, tools, or none to take it off both
-# Exit code: 1 when dotyard.conf couldn't be written.
+# Exit code: 1 when dotyard.conf has a mistake in it or couldn't be written, after
+# saying why.
 move_tool_to_config_list() {
   local tool="$1" new_list="$2" old_list required_tools other_tools change
   load_machine_config
+  # Both lists are written as a whole. A line that the user added during this run
+  # would be lost without reading the file again. Not in a dry run: that one
+  # remembers changes that aren't in the file.
+  if [[ $DRY_RUN != true ]] && ! read_machine_config_again; then
+    log error "$tool: dotyard.conf stays as it is; correct it first"
+    return 1
+  fi
   old_list="$(print_config_list_of_tool "$tool")"
   if [[ $old_list == "$new_list" || ($new_list == none && $old_list == -) ]]; then
     log debug "$tool: dotyard.conf already has it as $old_list"

@@ -180,8 +180,8 @@ EOF
   assert_mistakes manifest '1: early comes before the first [[section]]
 3: unknown key version in [[tool]]
 4: "just words" must be a [[section]], a "key = value" or a # comment
-5: "gui =" must be a [[section]], a "key = value" or a # comment
-6: "gui=true" must be a [[section]], a "key = value" or a # comment
+5: the = in "gui =" needs a space on both sides, and a value after it
+6: the = in "gui=true" needs a space on both sides, and a value after it
 8: gui is in [[tool]] twice
 9: a [[section]] needs two brackets on both sides
 11: unknown key zypper in [[package]]
@@ -204,6 +204,7 @@ bat
 bat = yes
 git zsh
 bat
+git # mine
 [[link]]
 [[.link]]
 EOF
@@ -212,8 +213,9 @@ EOF
 6: [[tools]] takes one tool name on each line, and nothing else
 7: [[tools]] takes one tool name on each line, and nothing else
 8: bat is in [[tools]] twice
-9: unknown section [[link]]
-10: unknown section [[.link]]'
+9: a comment needs its own line, not one after a tool name
+10: unknown section [[link]]
+11: unknown section [[.link]]'
 }
 
 @test "conf file: only ~ and \$HOME at the start become the home folder" {

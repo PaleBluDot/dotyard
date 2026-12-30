@@ -70,16 +70,17 @@ check_machine_config() {
     fi
     return 0
   fi
+  # Before the check below: a broken link or a folder is a mistake too.
+  if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
+    report_config_mistakes
+    return 0
+  fi
   if [[ ! -f $DOTYARD_CONFIG ]]; then
     if [[ $DRY_RUN == true ]]; then
       log info "dotyard.conf: not there yet (dry run; doctor without -d writes it)"
     else
       report_failed_check "dotyard.conf: not found at $shown_config"
     fi
-    return 0
-  fi
-  if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
-    report_config_mistakes
     return 0
   fi
   warn_about_tools_in_config

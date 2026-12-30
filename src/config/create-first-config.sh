@@ -149,10 +149,13 @@ use_imported_config() {
 }
 
 # Writes dotyard.conf when there is none yet. After this,
-# match_config_to_installed_tools takes off what isn't installed here.
+# match_config_to_installed_tools takes off what isn't installed here. Stops the
+# run with exit code 1 when the file can't be written, except for doctor.
 create_first_config() {
   local shown_config_file old_file_note=""
-  if [[ -z $DOTYARD_REPO || -f $DOTYARD_CONFIG ]]; then
+  # Also when it is a broken link (-L) or a folder: load_machine_config reports
+  # those, in a dry run too.
+  if [[ -z $DOTYARD_REPO || -e $DOTYARD_CONFIG || -L $DOTYARD_CONFIG ]]; then
     return 0
   fi
   shown_config_file="$(shorten_home_path "$DOTYARD_CONFIG")"
@@ -169,8 +172,14 @@ create_first_config() {
     return 0
   fi
 
-  # It has shown an error when this fails. The run goes on with what was read.
-  create_config_file "$IMPORTED_SETTINGS" "$IMPORTED_REQUIRED_TOOLS" "$IMPORTED_OTHER_TOOLS" || return 0
+  # It has shown an error when this fails. Without the file it isn't sure which
+  # tools are required, so only doctor goes on: it helps to find the problem.
+  if ! create_config_file "$IMPORTED_SETTINGS" "$IMPORTED_REQUIRED_TOOLS" "$IMPORTED_OTHER_TOOLS"; then
+    if [[ $COMMAND_NAME == doctor ]]; then
+      return 0
+    fi
+    exit 1
+  fi
   if [[ $OLD_CONFIG_IS_FROM_DOTYARD == true ]]; then
     old_file_note="; the old file is still there, but dotyard doesn't read it any more"
   fi

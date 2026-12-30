@@ -52,7 +52,10 @@ load_settings() {
     doctor) ;;
     # status changes nothing, so it can go on with the lines that are fine.
     status)
-      if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
+      if [[ -n $MACHINE_CONFIG_MISTAKES && ! -f $DOTYARD_CONFIG ]]; then
+        # A broken link, or a folder.
+        log warn "$MACHINE_CONFIG_MISTAKES; so this doesn't show which tools are in it"
+      elif [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
         log warn "dotyard.conf has mistakes in it, so this can be incomplete; run: dotyard doctor"
       fi
       ;;
@@ -70,6 +73,8 @@ load_settings() {
 }
 
 # Changes LOG_FILE to the log_file setting, when it is set and can be written.
+# Makes the file and its folder when they aren't there, in a dry run too: a dry run
+# is logged on purpose, and the log is the only thing it writes.
 use_log_file_setting() {
   local wanted_log_file
   expand_home_folder "$(print_setting log_file)"

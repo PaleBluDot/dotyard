@@ -145,9 +145,13 @@ find_line_mistake() {
   if [[ -z $section_label ]]; then
     LINE_MISTAKE="$LINE_KEY comes before the first [[section]]"
   elif is_name_list "$SECTION_NAME"; then
-    if [[ $LINE_KIND != name || $LINE_KEY == *[[:space:]]* ]]; then
+    if [[ $LINE_KEY == *[[:space:]]"#"* ]]; then
+      LINE_MISTAKE="a comment needs its own line, not one after a tool name"
+    elif [[ $LINE_KIND != name || $LINE_KEY == *[[:space:]]* ]]; then
       LINE_MISTAKE="$section_label takes one tool name on each line, and nothing else"
     fi
+  elif [[ $LINE_KIND != value && $LINE_KEY == *=* ]]; then
+    LINE_MISTAKE="the = in \"$LINE_KEY\" needs a space on both sides, and a value after it"
   elif [[ $LINE_KIND != value ]]; then
     LINE_MISTAKE="\"$LINE_KEY\" must be a [[section]], a \"key = value\" or a # comment"
   elif ! is_known_conf_key "$SECTION_NAME" "$LINE_KEY"; then
@@ -374,7 +378,8 @@ set_conf_value() {
 # Argument 1: the file. Argument 2: the number of the line to replace, or 0.
 # Argument 3: the number of the section's line, or 0. Argument 4: the section.
 # Argument 5: the new line.
-# Exit code: 1 when printing fails, for example on a full disk.
+# Exit code: 1 when the file can't be read or printing fails, for example on a
+# full disk.
 print_file_with_value() {
   local path="$1" key_line="$2" section_line="$3" section="$4" new_line="$5"
   local line line_number=0
@@ -386,7 +391,7 @@ print_file_with_value() {
       line+=$'\n'"$new_line"
     fi
     printf '%s\n' "$line" || return 1
-  done <"$path"
+  done <"$path" || return 1
   if [[ $key_line -eq 0 && $section_line -eq 0 ]]; then
     printf '\n[[%s]]\n%s\n' "$section" "$new_line" || return 1
   fi

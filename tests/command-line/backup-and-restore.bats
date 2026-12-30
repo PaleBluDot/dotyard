@@ -302,6 +302,18 @@ EOF
   assert_not_contains "$output" "$FAKE_HOME/.local"
 }
 
+@test "a comma between machines is a mistake, and nothing is backed up" {
+  cat >>"$BACKUP_LIST" <<'EOF'
+[[here]]
+path = ~/.config
+machines = laptop, server
+EOF
+  run --separate-stderr dotyard backup "$BACKUP"
+  assert_exit_code 1
+  assert_contains "$stderr" "backup.conf:5: machines has a comma in it; put spaces between the names"
+  assert_nothing_at "$BACKUP"
+}
+
 @test "a path that isn't there gives a warning" {
   cat >>"$BACKUP_LIST" <<'EOF'
 [[gone]]
