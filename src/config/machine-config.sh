@@ -1,8 +1,8 @@
 # Reads dotyard.conf, the file that says what this machine uses.
 #
-# It holds the tools of this machine, which of them are required, and the
-# settings. write-machine-config.sh changes the file. Its sections that change
-# the manifest of a tool are used in load-manifest.sh.
+# It holds the tools of this machine, which of them are required, packages that
+# aren't a tool, and the settings. write-machine-config.sh changes the file. Its
+# sections that change the manifest of a tool are used in load-manifest.sh.
 #
 # A setting is kept in a variable SETTING_<name>, with an = sign in front of the
 # value to tell an empty value from none.
@@ -22,6 +22,10 @@ MACHINE_CONFIG_LINES=""
 REQUIRED_TOOL_NAMES=""
 OTHER_TOOL_NAMES=""
 
+# The lines in [[packages]]: the package manager, a space, and its packages with
+# spaces between. Each line ends in a newline.
+EXTRA_PACKAGES=""
+
 # Reads dotyard.conf, if that wasn't done yet. When nothing is there, that is the
 # same as an empty file. A broken link or a folder in its place is a mistake: what
 # is required on this machine isn't known then. The lines without a mistake count,
@@ -35,6 +39,7 @@ load_machine_config() {
   MACHINE_CONFIG_LINES=""
   REQUIRED_TOOL_NAMES=""
   OTHER_TOOL_NAMES=""
+  EXTRA_PACKAGES=""
   if [[ ! -f $DOTYARD_CONFIG ]]; then
     # -e is false for a link to nothing, so that needs -L.
     if [[ -e $DOTYARD_CONFIG ]]; then
@@ -61,6 +66,7 @@ load_machine_config() {
       settings) keep_setting "$key" "$value" ;;
       required) REQUIRED_TOOL_NAMES+="$key"$'\n' ;;
       tools) OTHER_TOOL_NAMES+="$key"$'\n' ;;
+      packages) EXTRA_PACKAGES+="$key $value"$'\n' ;;
     esac
   done <<<"$MACHINE_CONFIG_LINES"
 }
@@ -103,7 +109,7 @@ show_config_error() {
 # required for the rest of the run.
 read_machine_config_again() {
   local earlier_required_tools="$REQUIRED_TOOL_NAMES" earlier_other_tools="$OTHER_TOOL_NAMES"
-  local earlier_lines="$MACHINE_CONFIG_LINES"
+  local earlier_lines="$MACHINE_CONFIG_LINES" earlier_extra_packages="$EXTRA_PACKAGES"
   if [[ ! -e $DOTYARD_CONFIG && ! -L $DOTYARD_CONFIG ]]; then
     return 0
   fi
@@ -113,6 +119,7 @@ read_machine_config_again() {
     REQUIRED_TOOL_NAMES="$earlier_required_tools"
     OTHER_TOOL_NAMES="$earlier_other_tools"
     MACHINE_CONFIG_LINES="$earlier_lines"
+    EXTRA_PACKAGES="$earlier_extra_packages"
     log error "dotyard.conf has an error in it now, so it isn't used or changed; run dotyard doctor to see what is wrong"
     return 1
   fi

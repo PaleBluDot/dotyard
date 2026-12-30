@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 #
 # A pretend package manager, so the command-line tests install nothing and
-# need no network. fake-machine.bash links it as apt, apt-cache, dpkg,
+# need no network. fake-machine.bash links it as apt, apt-cache, apt-mark, dpkg,
 # dpkg-query and brew. It only knows the calls dotyard makes.
 #
-# "Installing" a package makes a file in installed-packages/ and a small
-# program in installed-programs/. Removing it deletes both. Every call is
-# written to command-log, for tests that check what was run.
+# "Installing" a package makes an empty file in installed-packages/, another one in
+# installed-with-<package manager>/, and a small program in installed-programs/.
+# Removing it deletes them. Every call is written to command-log, for tests that check what
+# was run.
+#
+# These packages act in another way:
+#   no-such-package       can't be installed
+#   other-name-package    installs nothing with this name, and reports no error
+#   ctrl-c-package        Ctrl-C reaches dotyard too, and the package manager ends
+#                         with an exit code of its own, as apt does
+#   ctrl-c-alone-package  only the package manager gets the Ctrl-C
+#   ctrl-c-finished-package  Ctrl-C reaches dotyard, but the package is installed
+#   held-package          dpkg says that the user keeps it at this version
 
 set -euo pipefail
 
@@ -29,7 +39,8 @@ program_of_package() {
 install_package() {
   local program_path
   program_path="$FAKE_MACHINE/installed-programs/$(program_of_package "$1")"
-  touch "$FAKE_MACHINE/installed-packages/$1"
+  mkdir -p "$FAKE_MACHINE/installed-with-$COMMAND_NAME"
+  touch "$FAKE_MACHINE/installed-packages/$1" "$FAKE_MACHINE/installed-with-$COMMAND_NAME/$1"
   printf '#!/bin/sh\necho "pretend program 1.0"\n' >"$program_path"
   chmod 755 "$program_path"
 }
@@ -37,7 +48,7 @@ install_package() {
 # Pretends to remove a package.
 # Argument 1: the package name.
 remove_package() {
-  rm -f "$FAKE_MACHINE/installed-packages/$1"
+  rm -f "$FAKE_MACHINE/installed-packages/$1" "$FAKE_MACHINE/installed-with-$COMMAND_NAME/$1"
   rm -f "$FAKE_MACHINE/installed-programs/$(program_of_package "$1")"
 }
 
@@ -46,6 +57,32 @@ remove_package() {
 # Exit code: 0 when it was, 1 when it wasn't.
 is_package_installed() {
   [[ -f $FAKE_MACHINE/installed-packages/$1 ]]
+}
+
+# Prints the packages that one package manager installed, one per line.
+# Argument 1: apt or brew.
+list_packages_installed_with() {
+  local package_file
+  for package_file in "$FAKE_MACHINE/installed-with-$1"/*; do
+    # Without any package, the * stays a *.
+    if [[ -f $package_file ]]; then
+      basename "$package_file"
+    fi
+  done
+}
+
+# Prints what dpkg knows about every installed package: status, name, priority,
+# section and dependencies, with tabs between. A test can put the last three in the
+# file package-details/<package>.
+describe_installed_packages() {
+  local package details
+  for package in $(list_packages_installed_with apt); do
+    details=$'optional\tutils\t'
+    if [[ -f $FAKE_MACHINE/package-details/$package ]]; then
+      details="$(cat "$FAKE_MACHINE/package-details/$package")"
+    fi
+    printf 'installed\t%s\t%s\n' "$package" "$details"
+  done
 }
 
 echo "$COMMAND_NAME $*" >>"$FAKE_MACHINE/command-log"
@@ -58,16 +95,39 @@ package_name="${*: -1}"
 
 case "$COMMAND_NAME $*" in
   "apt "*" update") ;;
+  *" install "*" no-such-package" | "brew install no-such-package") exit 1 ;;
+  *" install "*other-name-package) ;;
+  *" install "*ctrl-c-package)
+    kill -s INT "$PPID"
+    exit 100
+    ;;
+  *" install "*ctrl-c-finished-package)
+    install_package "$package_name"
+    kill -s INT "$PPID"
+    ;;
+  *" install "*ctrl-c-alone-package)
+    kill -s INT "$$"
+    ;;
   "apt "*" install "* | "brew install "*) install_package "$package_name" ;;
   "apt "*" remove "* | "brew uninstall "*) remove_package "$package_name" ;;
+  # Only the call for all packages ends in \n instead of a package.
+  "dpkg-query "*'\n') describe_installed_packages ;;
   "dpkg-query "*)
     is_package_installed "$package_name" || exit 1
-    echo "install ok installed 1.0"
+    if [[ $package_name == held-package ]]; then
+      echo "hold ok installed 1.0"
+    else
+      echo "install ok installed 1.0"
+    fi
     ;;
   "brew list --versions "*)
     is_package_installed "$package_name" || exit 1
     echo "$package_name 1.0"
     ;;
+  "apt-mark showmanual") list_packages_installed_with apt ;;
+  "brew leaves "*) list_packages_installed_with brew ;;
+  # No pretend apps.
+  "brew list --cask "*) ;;
   "apt-cache policy "*) echo "  Candidate: 1.0" ;;
   "brew info "*) echo "==> $package_name: stable 1.0 (bottled)" ;;
   # dpkg and the other brew calls ask which package owns a program: none.

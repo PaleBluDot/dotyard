@@ -40,6 +40,7 @@ packages/remember-package-manager.sh
 packages/package-versions.sh
 packages/package-manager.sh
 packages/tool-package.sh
+packages/install-extra-packages.sh
 packages/install-prerequisites.sh
 
 # Linking configs, and setting up one tool.
@@ -115,6 +116,7 @@ commands/doctor.sh
 commands/doctor-prerequisites.sh
 commands/doctor-config-files.sh
 commands/doctor-tools.sh
+commands/doctor-reinstall-notes.sh
 commands/wipe.sh
 commands/backup.sh
 commands/restore.sh

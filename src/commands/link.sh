@@ -5,7 +5,7 @@
 
 # Runs dotyard link.
 #   $@: the tools, or nothing for every tool in dotyard.conf
-# Exit code: 1 when a tool failed, 2 for wrong arguments.
+# Exit code: 1 when a tool or an extra package failed, 2 for wrong arguments.
 cmd_link() {
   local tool changed_tools="" failed_tools="" config_list=tools
   require_manifest
@@ -28,6 +28,7 @@ cmd_link() {
       explain_skipped_tool "$tool" "$#"
       continue
     fi
+    WORK_IN_PROGRESS="$tool"
     # Nothing to do gives one line per tool instead of one for every link.
     hold_success_messages
     if ! set_up_tool "$tool" "$config_list"; then
@@ -38,11 +39,17 @@ cmd_link() {
     finish_held_messages "$tool"
     if [[ $SOMETHING_CHANGED == true ]]; then
       changed_tools="${changed_tools:+$changed_tools, }$(print_tool_with_version "$tool")"
+      FINISHED_WORK="$changed_tools"
     fi
   done
+  WORK_IN_PROGRESS=""
 
   render_theme_if_changed
   if [[ $# -eq 0 ]]; then
+    install_extra_packages
+    if [[ -n $FAILED_EXTRA_PACKAGES ]]; then
+      failed_tools="${failed_tools:+$failed_tools, }$FAILED_EXTRA_PACKAGES"
+    fi
     # When this fails, it has added a next step for the user.
     change_login_shell || true
   fi

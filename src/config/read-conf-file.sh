@@ -98,7 +98,7 @@ split_section_name() {
   local file_kind="$1" remaining_name="$2" last_word
   SECTION_TOOL="" SECTION_NAME="" SECTION_PLATFORM=""
 
-  if [[ $file_kind == settings ]] && list_has_word "settings required tools" "$remaining_name"; then
+  if [[ $file_kind == settings ]] && list_has_word "settings packages required tools" "$remaining_name"; then
     SECTION_NAME="$remaining_name"
     return 0
   fi
@@ -137,7 +137,7 @@ is_name_list() {
 find_known_conf_keys() {
   case "$1" in
     tool) KNOWN_CONF_KEYS="platforms priority gui command" ;;
-    package | command) KNOWN_CONF_KEYS="$CONF_PACKAGE_MANAGERS" ;;
+    package | command | packages) KNOWN_CONF_KEYS="$CONF_PACKAGE_MANAGERS" ;;
     settings) KNOWN_CONF_KEYS="$CONF_SETTINGS" ;;
     *) KNOWN_CONF_KEYS="" ;; # the keys of link and clone are paths and repos
   esac
@@ -149,7 +149,7 @@ print_known_sections() {
   if [[ $1 == manifest ]]; then
     echo "[[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]]"
   else
-    echo "[[settings]], [[required]], [[tools]], or a section of a tool's manifest, such as [[fd.package]]"
+    echo "[[settings]], [[packages]], [[required]], [[tools]], or a section of a tool's manifest, such as [[fd.package]]"
   fi
 }
 
@@ -205,7 +205,7 @@ find_value_mistake() {
         LINE_MISTAKE="\"$LINE_VALUE\" isn't one command name"
       fi
       ;;
-    package:*) find_package_mistake ;;
+    package:* | packages:*) find_package_mistake ;;
     link:*)
       find_link_path_mistake
       if [[ -z $LINE_MISTAKE ]]; then
@@ -261,13 +261,22 @@ find_platform_mistake() {
   fi
 }
 
-# Looks for a wrong package in LINE_VALUE: one or more names, or only a - for a
-# part of the system. LINE_KEY is the package manager. Sets LINE_MISTAKE when there
-# is one.
+# Looks for a wrong package in LINE_VALUE: one or more names. In a manifest it can
+# also be only a -, for a part of the system. LINE_KEY is the package manager. Sets
+# LINE_MISTAKE when there is one.
 find_package_mistake() {
   local package_name
   local -a package_names
+  if [[ $SECTION_NAME == packages && $LINE_KEY == mise ]]; then
+    # "mise use --global" writes in mise's own config, which can be a link into the
+    # dotfiles repo. Then every machine with that repo would get the package.
+    LINE_MISTAKE="mise can't be in [[packages]]: it writes its list in its own config, which other machines can share"
+    return 0
+  fi
   if [[ $LINE_VALUE == - ]]; then
+    if [[ $SECTION_NAME == packages ]]; then
+      LINE_MISTAKE="- isn't the name of a package"
+    fi
     return 0
   fi
   # One array item per word, as in find_platform_mistake.
@@ -289,6 +298,12 @@ find_package_name_mistake() {
   local manager="$1" package_name="$2" name_without_options="$2"
   # In a variable, because Bash versions disagree on quotes after =~.
   local options_pattern='^([^][]+)\[[A-Za-z0-9._*=,/-]+\]$'
+  # name or @scope/name, both with or without @version. A version starts with a
+  # digit: npm reads one with a . in front as a folder, and it can't tell later
+  # whether a tag such as @latest is installed.
+  local npm_name_pattern='^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9][A-Za-z0-9._-]*(@[0-9][A-Za-z0-9._+-]*)?$'
+  # npm reads a name that ends in .tgz, .tar or .tar.gz as a file.
+  local npm_file_pattern='\.([Tt][Gg][Zz]|[Tt][Aa][Rr](\.[Gg][Zz])?)$'
   LINE_MISTAKE=""
   # Only mise has options after a name: github:owner/repo[bin=name].
   if [[ $manager == mise && $package_name =~ $options_pattern ]]; then
@@ -301,15 +316,39 @@ find_package_name_mistake() {
     -* | *-) LINE_MISTAKE="a package name can't start or end with a dash: $package_name" ;;
     *[*?[]*) LINE_MISTAKE="a package name can't have *, ? or [ in it: $package_name" ;;
     aur/*) LINE_MISTAKE="put AUR packages under yay or paru, without aur/" ;;
+    # Other characters can have a meaning too: for apt, standard^ is a whole group.
+    *[!A-Za-z0-9@/._+:-]*)
+      LINE_MISTAKE="a package name can only have letters, digits and @ / . _ + : - in it: $package_name"
+      ;;
   esac
-  if [[ -n $LINE_MISTAKE ]] || ! list_has_word "pacman yay paru apt dnf" "$manager"; then
+  if [[ -n $LINE_MISTAKE ]]; then
     return 0
   fi
-  # These also install a file, a web address or a whole group. For the others, a
-  # slash is a normal part of a name.
-  case "$package_name" in
-    @* | */* | *.deb | *.rpm)
-      LINE_MISTAKE="$manager needs the name of a package, not a group, a path or a web address: $package_name"
+
+  case "$manager" in
+    # These have plain names. With an @ or a slash it is a group, a path, a version
+    # or a web address, and some of them would install that.
+    pacman | yay | paru | apt | dnf | winget | choco | cargo)
+      case "$package_name" in
+        *@* | */* | *.deb | *.rpm)
+          LINE_MISTAKE="$manager needs the name of a package, not a group, a path, a version or a web address: $package_name"
+          ;;
+      esac
+      ;;
+    # Here names such as my-tap/tools/fd and python@3.12 are normal.
+    brew | scoop)
+      case "$package_name" in
+        *://* | .* | /*)
+          LINE_MISTAKE="$manager needs the name of a package, not a path or a web address: $package_name"
+          ;;
+      esac
+      ;;
+    # npm also takes a folder, a file and a git address such as owner/repo, and runs
+    # the scripts in it.
+    npm)
+      if [[ ! $package_name =~ $npm_name_pattern || $package_name =~ $npm_file_pattern ]]; then
+        LINE_MISTAKE="npm needs name or @scope/name, with or without @version (such as @1.2), not a path, a file, a tag or a git address: $package_name"
+      fi
       ;;
   esac
 }
@@ -390,7 +429,7 @@ check_conf_value() {
 # Prints one line for each section and each value, with CONF_SEPARATOR between
 # these six parts:
 #   line number, tool, section, platform, key, value
-# The tool is empty in a manifest and in settings, required and tools.
+# The tool is empty in a manifest and in settings, packages, required and tools.
 # The platform is empty for every platform. In required and tools, the key is
 # the tool's name and the value is empty. Key and value are both empty on the
 # line of the section itself, so an empty section can be seen too.

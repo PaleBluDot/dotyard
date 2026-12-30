@@ -3,7 +3,8 @@
 # A pretend sudo for the command-line tests. It writes every call to
 # command-log and runs the command as the same user, because the pretend
 # package manager needs no root. When the file sudo-is-forbidden exists it
-# refuses instead: a dry run must never get this far.
+# refuses instead: a dry run must never get this far. It needs a password, which
+# only shows in "sudo -n", unless the file sudo-needs-no-password exists.
 
 set -euo pipefail
 
@@ -21,6 +22,12 @@ fi
 # "sudo -v" only asks for the password. There is nothing to run.
 if [[ ${1:-} == -v ]]; then
   exit 0
+fi
+
+# "sudo -n true" asks whether sudo works without a password.
+if [[ $* == "-n true" ]]; then
+  [[ -f $FAKE_MACHINE/sudo-needs-no-password ]]
+  exit
 fi
 
 exec "$@"

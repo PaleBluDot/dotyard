@@ -81,5 +81,7 @@ cmd_doctor() {
   check_dotyard_command
   check_ssh_agent
   check_all_tools
+  note_hand_installed_packages
+  note_ignored_files_without_backup
   finish_checks doctor
 }
