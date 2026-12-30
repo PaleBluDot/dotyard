@@ -67,6 +67,9 @@ ui/run-summary.sh
 ui/banner.sh
 ui/gum-lists.sh
 ui/setup-screen.sh
+ui/pick-setup-tools.sh
+ui/pick-theme-and-shell.sh
+ui/apply-setup.sh
 
 # One file per command.
 commands/help.sh

@@ -1,50 +1,75 @@
 # Shows lists to pick from with gum, when it is installed.
 #
-# Without gum, the screens fall back to numbered lists.
+# gum is a program that draws lists with checkboxes. Without it, the screens
+# show numbered lists. Only options that every version of gum has are used here.
+# Debian has an old one, 0.14.
 
-# With gum (and a terminal), the interactive screens are checkbox lists;
-# gum shows its keys under the list (they differ between versions).
-# Without it, the numbered screens below. Only options every gum version here has (Debian 0.14).
-can_use_gum() {
-  command -v gum >/dev/null 2>&1 && { true </dev/tty; } 2>/dev/null
-}
-
-# One list row: name, then its state ("installed + linked": no commas,
-# gum's --selected takes a comma-separated list of rows).
+# How wide the column with names is in a list. Set by set_gum_name_width.
 GUM_NAME_WIDTH=4
-# The row under the cursor: a ▶ and the terminal's bright yellow (ANSI 11,
-# from the theme's palette), easier to see than gum's default pink >.
+
+# The colour of the row under the cursor: 11 is the terminal's bright yellow,
+# which is easier to see than gum's own pink.
 GUM_CURSOR_COLOR=11
+
+# Says whether the lists can be shown with gum.
+can_use_gum() {
+  command -v gum >/dev/null 2>&1 && has_terminal
+}
+
+# Makes the column with names as wide as the longest one.
+#   $@: the names
+set_gum_name_width() {
+  local name
+  GUM_NAME_WIDTH=4
+  for name in "$@"; do
+    if [[ ${#name} -gt $GUM_NAME_WIDTH ]]; then
+      GUM_NAME_WIDTH=${#name}
+    fi
+  done
+}
+
+# Prints the row of a tool: its name and its state.
+#   $1: the tool
+#   $2: a text to put after it, or nothing
 print_gum_row() {
-  local text
-  text="$(describe_tool_state "$1")"
-  printf '%-*s  %s%s' "$GUM_NAME_WIDTH" "$1" "${text//, / + }" "${2:+  ($2)}"
+  local tool_state
+  tool_state="$(describe_tool_state "$1")"
+  # " + " instead of a comma, because gum's --selected has commas between rows.
+  printf '%-*s  %s%s' "$GUM_NAME_WIDTH" "$1" "${tool_state//, / + }" "${2:+  ($2)}"
 }
 
-# gum choose --no-limit: header, the rows to start checked (comma-
-# separated), then the rows. Prints the checked rows; returns non-zero
-# when cancelled (Esc, Ctrl+C).
+# Prints how many lines a list gets: room for all rows, but at most 25.
+#   $1: the number of rows
+print_gum_height() {
+  local height=$(($1 + 2))
+  if [[ $height -gt 25 ]]; then
+    height=25
+  fi
+  echo "$height"
+}
+
+# Shows a list where any number of rows can be checked. Prints the checked rows.
+#   $1: the title
+#   $2: the rows that are checked at the start, with commas between
+#   $3 and on: the rows
+# Exit code: not 0 when the user cancelled.
 pick_many_with_gum() {
-  local header="$1" checked="$2" height
+  local title="$1" checked_rows="$2"
   shift 2
-  height=$(($# + 2))
-  if [[ $height -gt 25 ]]; then
-    height=25
-  fi
-  gum choose --no-limit --height "$height" --header "$header" \
+  gum choose --no-limit --height "$(print_gum_height $#)" --header "$title" \
     --cursor "▶ " --cursor.foreground "$GUM_CURSOR_COLOR" \
-    ${checked:+--selected "$checked"} -- "$@" </dev/tty
+    ${checked_rows:+--selected "$checked_rows"} -- "$@" </dev/tty
 }
 
-# gum choose, one row: header, the row to start on, then the rows.
+# Shows a list where one row can be picked. Prints that row.
+#   $1: the title
+#   $2: the row to start on, or nothing
+#   $3 and on: the rows
+# Exit code: not 0 when the user cancelled.
 pick_one_with_gum() {
-  local header="$1" start="$2" height
+  local title="$1" first_row="$2"
   shift 2
-  height=$(($# + 2))
-  if [[ $height -gt 25 ]]; then
-    height=25
-  fi
-  gum choose --height "$height" --header "$header" \
+  gum choose --height "$(print_gum_height $#)" --header "$title" \
     --cursor "▶ " --cursor.foreground "$GUM_CURSOR_COLOR" \
-    ${start:+--selected "$start"} -- "$@" </dev/tty
+    ${first_row:+--selected "$first_row"} -- "$@" </dev/tty
 }

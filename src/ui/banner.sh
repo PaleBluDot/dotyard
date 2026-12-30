@@ -1,23 +1,18 @@
 # Draws the dotyard banner at the start of setup and update.
 
-# "dotyard" in figlet's fraktur font, drawn once and kept here so a new
-# machine shows it before figlet is installed. It fades through the
-# terminal's ANSI colours from top to bottom (red, yellow, green, cyan,
-# blue, magenta), so the terminal's theme decides the actual colours. Only
-# on a terminal at least 84 columns wide (no banner in pipes, logs or
-# narrow windows); --no-color shows it without colour.
-print_banner() {
-  if [[ ! -t 1 ]]; then
-    return 0
+# Prints how many characters fit on a line of the terminal.
+print_terminal_width() {
+  if [[ -n ${COLUMNS:-} ]]; then
+    echo "$COLUMNS"
+  else
+    tput cols 2>/dev/null || echo 80
   fi
-  local cols="${COLUMNS:-}" art
-  if [[ -z $cols ]]; then
-    cols="$(tput cols 2>/dev/null)" || cols=80
-  fi
-  if [[ $cols -lt 84 ]]; then
-    return 0
-  fi
-  IFS= read -r -d '' art <<'EOF' || true
+}
+
+# Prints the word "dotyard" in big letters. figlet made it, with the font
+# fraktur. It is kept here because a new machine doesn't have figlet.
+print_banner_letters() {
+  cat <<'EOF'
    ..                        s                                             ..
  dF                         :8      ..                                   dF
 '88bu.             u.      .88     @L                         .u    .   '88bu.
@@ -34,19 +29,30 @@ print_banner() {
                                        ./"
                                       ~`
 EOF
-  # A blank line above, so it doesn't touch the line before it.
-  printf '\n'
-  if [[ $NO_COLOR_FLAG == true ]]; then
-    printf '%s\n\n' "$art"
+}
+
+# Shows the banner. Not when the output goes to a file or another program, or
+# when the terminal is too narrow for it.
+print_banner() {
+  # Red, yellow, green, cyan, blue and magenta. These are the terminal's own
+  # colours, so its theme decides how they look.
+  local -a colors=(31 33 32 36 34 35)
+  local letters line line_number=0 line_count
+  if [[ ! -t 1 || $(print_terminal_width) -lt 84 ]]; then
     return 0
   fi
-  # 15 lines over 6 colours: each colour gets its share of the lines.
-  local -a colors=(31 33 32 36 34 35)
-  local line i=0 total
-  total="$(grep -c '' <<<"$art")"
+  letters="$(print_banner_letters)"
+  # An empty line first, so that it doesn't touch the line above it.
+  printf '\n'
+  if [[ $NO_COLOR_FLAG == true ]]; then
+    printf '%s\n\n' "$letters"
+    return 0
+  fi
+  # Go through the colours from the top to the bottom line.
+  line_count="$(grep -c '' <<<"$letters")"
   while IFS= read -r line; do
-    printf '\033[1;%sm%s\033[0m\n' "${colors[i * ${#colors[@]} / total]}" "$line"
-    i=$((i + 1))
-  done <<<"$art"
+    printf '\033[1;%sm%s\033[0m\n' "${colors[line_number * ${#colors[@]} / line_count]}" "$line"
+    line_number=$((line_number + 1))
+  done <<<"$letters"
   printf '\n'
 }
