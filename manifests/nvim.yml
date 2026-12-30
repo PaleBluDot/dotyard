@@ -1,8 +1,0 @@
-# Neovim, a text editor.
-version: 1
-package:
-  pacman: neovim
-  apt: neovim
-  dnf: neovim
-  brew: neovim
-  winget: Neovim.Neovim

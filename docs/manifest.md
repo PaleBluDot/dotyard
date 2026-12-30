@@ -1,11 +1,12 @@
 # Manifests
 
 A manifest tells dotyard how to install one tool and where its config goes.
-dotyard ships one per tool, in `manifests/<tool>.yml`, and only for tools where
-the defaults are wrong.
+dotyard ships one per tool, in `manifests/<tool>.conf`, and only for tools where
+the defaults are wrong. Your own settings and changes go in
+[`dotyard.conf`](#your-own-settings-dotyardconf), in the same format.
 
-> The `dotyard` script doesn't read these files yet. This page is the format it
-> will follow.
+> The `dotyard` script doesn't read these files yet. It still uses
+> `~/.config/dotyard/config.yml`. This page is the format it will follow.
 
 ## The defaults
 
@@ -18,39 +19,65 @@ a manifest, dotyard:
 
 For each field, the first of these that has it is used:
 
-1. `manifests:` in your `~/.config/dotyard/config.yml`
-2. dotyard's `manifests/<tool>.yml`
+1. your `~/.config/dotyard/dotyard.conf`
+2. dotyard's `manifests/<tool>.conf`
 3. the default
 
 ## Example
 
-```yaml
+`manifests/fd.conf`:
+
+```ini
 # fd, a simpler find.
-version: 1
-package:
-  pacman: fd
-  apt: fd-find
-  dnf: fd-find
-  brew: fd
-  winget: sharkdp.fd
-command:
-  apt: fdfind
-links:
-  ignore: $HOME/.config/fd/ignore
+
+[[package]]
+pacman = fd
+apt = fd-find
+dnf = fd-find
+brew = fd
+winget = sharkdp.fd
+
+[[command]]
+apt = fdfind
+
+[[link]]
+ignore = ~/.config/fd/ignore
 ```
+
+The tool's name isn't in the file, because the file name says it.
+
+## The format
+
+| Line | Means |
+|---|---|
+| `[[section]]` | The lines after it belong to this section |
+| `key = value` | One value. The first ` = ` splits the line, with a space on both sides |
+| `# text` | A comment, on a line of its own |
+| Empty | Nothing |
+
+- Any other line is a mistake. So is an unknown section or key, or the same key
+  twice in a section.
+- A value needs no quotes. It can have spaces, `=` and `#` in it, so a comment
+  can't come after a value.
+- Several values, such as packages or platforms, have spaces between them.
+- Spaces around a key or a value don't count.
+- dotyard reads the file as text and never runs anything in it. Only `~` and
+  `$HOME` at the start of a path are filled in.
+- A key can't have ` = ` in it, or start with `#` or `[`.
 
 ## Fields
 
-| Field | Value | Without it |
+| Section | Lines | Without it |
 |---|---|---|
-| `version` | `1`, the format's version. Required | |
-| `package` | Package manager → what to install | The tool's name, with the system's package manager |
-| `command` | The command that shows it is installed: a name, or package manager → name | The tool's name |
-| `links` | Path in the tool's folder → destination | The whole folder, to `~/.config/<name>` |
-| `clone` | Git repo → destination | Nothing to clone |
-| `priority` | `high`: installed before the other tools | Normal order |
-| `gui` | `true`: skipped on a machine with no graphical session | Used everywhere |
-| `platforms` | The only platforms the tool is for | Every platform |
+| `[[tool]]` | `platforms`: the only platforms the tool is for | Every platform |
+| | `priority = high`: installed before the other tools | Normal order |
+| | `gui = true`: skipped on a machine with no graphical session | Used everywhere |
+| | `command`: the command that shows it is installed | The tool's name |
+| `[[command]]` | Package manager = command, when it isn't the same everywhere | The tool's name |
+| `[[package]]` | Package manager = what to install | The tool's name, with the system's package manager |
+| `[[link]]` | Path in the tool's folder = destination | The whole folder, to `~/.config/<name>` |
+| `[[link.<platform>]]` | The same, for one platform | |
+| `[[clone]]` | Git repo = destination | Nothing to clone |
 
 ### package
 
@@ -63,63 +90,86 @@ links:
 | `windows` | `winget`, `choco`, `scoop` |
 | Every platform, after the ones above | `mise`, `cargo`, `npm` |
 
-**With `package:`, only the package managers it lists can install the tool.**
-There is no fallback to the tool's name. A tool with only `brew:` is not
+**With `[[package]]`, only the package managers it lists can install the tool.**
+There is no fallback to the tool's name. A tool with only `brew` is not
 available on Debian, unless its [hook](hooks.md) covers Debian. Without
-`package:`, the tool's name is used with the system's package manager (the first
+`[[package]]`, the tool's name is used with the system's package manager (the first
 one in each row).
 
 The value is one of these:
 
-```yaml
-package:
-  apt: glow                             # one package
-  pacman: [1password, 1password-cli]    # several, installed together
-  brew: ~                               # part of the OS: only check the command
+```ini
+[[package]]
+apt = glow
+pacman = 1password 1password-cli
+brew = -
 ```
 
+- `glow` is one package. `1password 1password-cli` are two, installed together.
+- `-` means it is part of the OS: dotyard only checks the command.
 - Entries are alternatives. Only the first one that works on the machine is used.
 - AUR packages go under `yay` or `paru`. Both also install normal pacman
   packages, so a list that mixes the two goes there as well.
 - A `pacman` package that isn't in the machine's repos is tried in the AUR.
-- `package: {}` means no package manager has it: only the hook can install it.
+- An empty `[[package]]` section means no package manager has it: only the hook
+  can install it.
 
 ### command
 
-```yaml
-command: spf          # the same everywhere
+The same everywhere:
 
-command:
-  apt: batcat         # with apt; the tool's name with the others
+```ini
+[[tool]]
+command = spf
 ```
 
-### links
+Or only different with some package managers. The others use the tool's name:
 
-The left side is a path in `config/<tool>/`:
+```ini
+[[command]]
+apt = batcat
+```
 
-| Path | Means |
+Use one of the two, not both.
+
+### link
+
+The key is a path in `config/<tool>/`:
+
+| Key | Means |
 |---|---|
-| `.` | The whole folder (or the file, when the tool is a single file) |
+| `folder` | The whole folder (or the file, when the tool is a single file) |
 | `config.yml` | `config/<tool>/config.yml` |
 | `../shell/profile` | `config/shell/profile`, in another folder of `config/` |
 
+`folder` is a reserved word. A file or folder in the tool's folder that is itself
+called `folder` can't be linked on its own.
+
 `../` is allowed only once, at the start.
 
-The right side starts with `$HOME/` or `~/`, or is a full path. It can differ per
-platform: `arch`, `debian`, `fedora`, `mac`, `windows`, or `linux` for all three
-Linux ones. `arch` wins over `linux`. A platform that isn't listed gets no link.
+The value is the destination. It starts with `~/` or `$HOME/`, or is a full path.
 
-```yaml
-links:
-  .: $HOME/.config/example
-  ../shell/profile: $HOME/.profile
-  env:
-    linux: $HOME/.config/go/env
-    mac: $HOME/Library/Application Support/go/env
+`[[link]]` is for every platform. `[[link.<platform>]]` is for one: `arch`,
+`debian`, `fedora`, `mac`, `windows`, or `linux` for all three Linux ones.
+
+```ini
+[[link]]
+folder = ~/.config/example
+../shell/profile = ~/.profile
+
+[[link.linux]]
+env = ~/.config/go/env
+
+[[link.mac]]
+env = ~/Library/Application Support/go/env
 ```
 
-- `links:` replaces the default link. Add `.` to keep it.
-- `links: {}` links nothing.
+- When the same key is in more than one of them, `arch` wins over `linux`, and
+  `linux` wins over `[[link]]`.
+- A key that is only in sections for other platforms gets no link.
+- `[[link]]` and `[[link.<platform>]]` replace the default link. Add `folder` to
+  keep it.
+- An empty `[[link]]` section links nothing.
 - A path your repo doesn't have is skipped, because a manifest can't know which
   files you keep.
 - A destination outside the home folder becomes a copy owned by root.
@@ -127,40 +177,118 @@ links:
 
 ### clone
 
-```yaml
-clone:
-  ohmyzsh/ohmyzsh: $HOME/.config/zsh/oh-my-zsh      # from GitHub
-  https://example.com/repo.git: $HOME/example       # from anywhere else
+```ini
+[[clone]]
+ohmyzsh/ohmyzsh = ~/.config/zsh/oh-my-zsh
+https://example.com/repo.git = ~/example
 ```
+
+`owner/repo` is on GitHub. Anything else needs its full address.
 
 ### platforms
 
-```yaml
-# tmux has the same package name everywhere, but doesn't run on Windows.
-version: 1
-platforms: [linux, mac]
+`manifests/tmux.conf`. tmux has the same package name everywhere, but doesn't run
+on Windows:
+
+```ini
+[[tool]]
+platforms = linux mac
 ```
 
-Use it when the package name is the default. A tool that needs `package:` is
+Use it when the package name is the default. A tool that needs `[[package]]` is
 already limited by the package managers it lists.
 
-A tool is available on a platform when `platforms:` allows it (or isn't there),
+A tool is available on a platform when `platforms` allows it (or isn't there),
 and a package manager or the tool's hook covers it.
 
-## Your own changes
+## Your own settings: dotyard.conf
 
-Put them in `~/.config/dotyard/config.yml`, with the same fields and no
-`version:`. A field you write replaces that whole field, and the others stay:
+`~/.config/dotyard/dotyard.conf` says what this machine uses. It is never in your
+dotfiles repo. A complete example:
 
-```yaml
-manifests:
-  git:
-    links:
-      gitconfig: $HOME/.gitconfig
-  my-own-tool:
-    package:
-      brew: my-tap/tools/my-own-tool
+```ini
+# This machine's dotyard setup.
+
+[[settings]]
+theme = starburst
+shell = zsh
+log_file = ~/.local/state/dotyard/dotyard.log
+backup_suffix = .bak
+
+[[required]]
+# unlink and the setup screen never remove these.
+git
+zsh
+
+[[tools]]
+# The other tools used here.
+bat
+espanso
+fd
+my-own-tool
+
+[[hooks]]
+bash = off
+
+[[espanso.link]]
+folder = ~/somewhere/else
+
+[[fd.package]]
+brew = my-tap/fd
+
+[[my-own-tool.package]]
+brew = my-tap/tools/my-own-tool
 ```
+
+Every section can be left out.
+
+| Section | Lines |
+|---|---|
+| `[[settings]]` | `theme`: the theme on machines without Omarchy |
+| | `shell`: the login shell, `zsh`, `bash` or `fish` |
+| | `log_file`: where the log goes |
+| | `backup_suffix`: the ending of backups, normally `.bak` |
+| `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
+| `[[tools]]` | One tool name on each line: the other tools used here |
+| `[[hooks]]` | Tool = `off`: [turns off dotyard's hook](hooks.md#turn-off-a-general-hook) for it |
+| `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
+
+Only `[[required]]` and `[[tools]]` take names without ` = `, and they take
+nothing else.
+
+### Change a manifest
+
+Put the tool's name in front of the section, such as `[[espanso.link]]`,
+`[[espanso.link.mac]]` or `[[espanso.tool]]`. The lines are the same as in a
+manifest.
+
+What you write replaces that whole field of the manifest, and the other fields
+stay:
+
+- `package`, `link` and `clone` are one field each. `[[espanso.link]]` also
+  replaces every `[[link.<platform>]]` of the manifest, so write all the links you
+  want.
+- Each line of `[[tool]]` is a field of its own.
+- `command` is one field, in `[[tool]]` and `[[command]]` together.
+
+A tool's name can have dots in it. dotyard takes the section off the end, and
+the rest is the name: `[[chromium-flags.conf.link.mac]]` is the `link.mac` section
+of `chromium-flags.conf`.
+
+### What dotyard writes in it
+
+dotyard rewrites the names in `[[required]]` and `[[tools]]`, in alphabetical
+order. When you pick a login shell on the setup screen, it also changes
+`shell`. Every other line is yours and stays as it is. Comments directly under
+`[[required]]` or `[[tools]]` stay above the names. Other comments in those two
+sections end up below them.
+
+## Read the files in a script
+
+`scripts/lib/read-conf-file.sh` reads both kinds of file. In `dotyard.conf` it can
+also change one value or one list of names without touching the other lines. It
+changes nothing in a file with a mistake in it. The comments in it explain how to
+use it.
 
 ## Check the files
 
@@ -168,6 +296,6 @@ manifests:
 scripts/check-manifests
 ```
 
-It needs [yq v4](https://github.com/mikefarah/yq). It reports unknown fields,
-package managers and platforms, values of the wrong type, fields that only repeat
-a default, and hooks without a platforms line.
+It needs only Bash. It reports lines, sections, keys, package managers and
+platforms that it doesn't know, wrong values, fields that only repeat a default,
+and hooks without a platforms line.

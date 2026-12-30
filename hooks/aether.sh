@@ -262,19 +262,27 @@ copy_new_blueprints_to_repo() {
 }
 
 # Writes the repo's blueprints into ~/.config/aether/blueprints, except the
-# ones that are already the same there.
+# ones that are already the same there. A different one with the same name is
+# kept as <name>.bak first. When that backup can't be made because there is
+# one already, the blueprint is left as it is.
 write_blueprints() {
-  local repo_file machine_file written_count=0
+  local repo_file machine_file blueprint_name written_count=0
   for repo_file in "$REPO_AETHER_FOLDER"/blueprints/*.json; do
     if [[ ! -f $repo_file ]]; then
       continue
     fi
-    machine_file="$BLUEPRINTS_FOLDER/${repo_file##*/}"
-    if [[ -f $machine_file ]] && print_with_machine_paths "$repo_file" | cmp -s - "$machine_file"; then
-      continue
+    blueprint_name="${repo_file##*/}"
+    machine_file="$BLUEPRINTS_FOLDER/$blueprint_name"
+    if [[ -f $machine_file ]]; then
+      if print_with_machine_paths "$repo_file" | cmp -s - "$machine_file"; then
+        continue
+      fi
+      if ! back_up_machine_file "blueprints/$blueprint_name"; then
+        continue
+      fi
     fi
     if [[ $dry_run == true ]]; then
-      echo "dry run, would write ~/.config/aether/blueprints/${repo_file##*/} with this machine's paths"
+      echo "dry run, would write ~/.config/aether/blueprints/$blueprint_name with this machine's paths"
       continue
     fi
     write_machine_file "$repo_file" "$machine_file"
@@ -322,8 +330,10 @@ copy_settings_to_repo() {
   remember_synced_file "$file_name"
 }
 
-# Copies this machine's file $1 to <name>.bak next to it. Returns 1 with a
-# "next:" line when there is a backup already: that one is never replaced.
+# Copies this machine's file $1 to <name>.bak next to it. The name is a path in
+# ~/.config/aether, such as settings.json or blueprints/<name>.json. Returns 1
+# with a "next:" line when there is a backup already: that one is never
+# replaced. Ends the hook with exit code 1 when the copy fails.
 back_up_machine_file() {
   local file_name="$1"
   local machine_file="$AETHER_FOLDER/$file_name"
@@ -335,7 +345,9 @@ back_up_machine_file() {
     echo "dry run, would copy ~/.config/aether/$file_name to $file_name.bak"
     return 0
   fi
-  cp "$machine_file" "$machine_file.bak"
+  # "set -e" does nothing in a function called from an "if", so a failed copy
+  # has to stop the hook here, before the file is overwritten.
+  cp "$machine_file" "$machine_file.bak" || exit 1
   echo "aether: kept this machine's $file_name as ~/.config/aether/$file_name.bak"
 }
 
