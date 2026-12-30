@@ -10,15 +10,22 @@
 set -euo pipefail
 set -o errtrace
 
+# Nearly every path starts with the home folder. Without a real one, dotyard would
+# write in / or in the current folder.
+if [[ ${HOME:-} != /* ]]; then
+  echo "[ERROR] HOME has to be the full path of your home folder, and it is \"${HOME:-}\"" >&2
+  exit 1
+fi
+
 # dotyard's own version. scripts/build --version puts the real one here.
 DOTYARD_VERSION="0.0.0-dev"
 
 # ─── The dotfiles repo ──────────────────────────────────────────────────
-# Where to look for it. DOTYARD_REPO in the environment overrides this.
-readonly SUGGESTED_REPO_DIR="$HOME/Projects/github.com/PaleBluDot/dotfiles"
+# The folder used when nothing else names one, and where dotyard init puts a repo.
+readonly DEFAULT_REPO_FOLDER="$HOME/dotfiles"
 
-# DOTYARD_REPO as it was in the environment, for dotyard info. Later in the run
-# it is the folder that was found.
+# DOTYARD_REPO as it was in the environment. choose_dotfiles_repo makes it a full
+# path. DOTYARD_REPO itself is the folder that was found, later in the run.
 REPO_FROM_ENVIRONMENT="${DOTYARD_REPO:-}"
 
 # dotyard's own repo on GitHub, and its releases.
@@ -51,10 +58,11 @@ NO_COLOR_FLAG=false   # --no-color: the banner without colour
 REQUIRED_FLAG=false   # --required: link adds the tools to [[required]] in dotyard.conf
 HELP_FLAG=false       # -h, --help: explain the command instead of running it
 VERSION_FLAG=false    # -V, --version: print the version instead of running it
+PATH_FLAG=""          # --path: the folder for the repo, for init
 CHECK_ONLY=false      # --check: self-update only says whether there is a newer dotyard
 WANTED_VERSION=""     # --version X.Y.Z after self-update: the version to install
 
-# true on the interactive screens: info and success messages and the output of
+# true on the setup and unlink screens: info and success messages and the output of
 # commands then go to the log only.
 QUIET=false
 

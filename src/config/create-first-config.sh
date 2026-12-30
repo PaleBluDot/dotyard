@@ -3,7 +3,8 @@
 # It takes the tools and settings from the first of these that is there:
 #   ~/.config/dotyard/config.yml    from an older dotyard
 #   ~/.config/dotfiles/config.yml   from the old dotfiles script
-#   config/dotfiles/config.yaml     in the dotfiles repo, even older
+# Never from the dotfiles repo: that can be somebody else's, and only the user
+# decides what a machine installs and which settings it has.
 # Those files are only read, and stay as they are. A new machine gets empty lists.
 
 # Set by find_old_config: where the old tools and settings come from, for
@@ -18,21 +19,16 @@ IMPORTED_REQUIRED_TOOLS=""   # one per line
 IMPORTED_OTHER_TOOLS=""      # one per line
 IMPORTED_SETTINGS=""         # lines for [[settings]], such as "theme = my-theme"
 
-# Prints the records of an old config.yaml, which had enabled: (used here) and
-# locked: (required) for each tool. Nothing when it can't be read.
-#   $1: the text of the file
-read_old_config_yaml() {
-  yq eval '(.packages // {} | to_entries | .[] | select(.value.enabled == true) |
-      ((select(.value.locked == true) | "required\t" + .key), (select(.value.locked != true) | "tools\t" + .key))),
-    (.settings // {} | to_entries | .[] | select((.value | tag) != "!!null") | "setting\t" + .key + "\t" + (.value | tostring))' - <<<"$1" 2>/dev/null || true
-}
-
-# Prints the last commit that deleted config.yaml from the dotfiles repo.
-# Nothing when there is none.
-find_commit_that_deleted_config_yaml() {
-  if command -v git >/dev/null 2>&1; then
-    git -C "$DOTYARD_REPO" log -1 --diff-filter=D --format=%h -- config/dotfiles/config.yaml 2>/dev/null || true
-  fi
+# Prints the config.yml that the first dotyard.conf is made from: an older
+# dotyard's, or else the old dotfiles script's. Nothing when neither is there.
+print_old_config_yml() {
+  local old_config_file
+  for old_config_file in "$CONFIG_DIR/config.yml" "${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/config.yml"; do
+    if [[ -f $old_config_file ]]; then
+      printf '%s\n' "$old_config_file"
+      return 0
+    fi
+  done
 }
 
 # Looks for an old config and sets OLD_CONFIG_RECORDS (see read-old-config.sh),
@@ -40,43 +36,22 @@ find_commit_that_deleted_config_yaml() {
 # 1 when there is one that can't be read: with a new dotyard.conf in place, it
 # would never be looked at again.
 find_old_config() {
-  local dotyard_config_yml="$CONFIG_DIR/config.yml"
-  local dotfiles_script_config="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/config.yml"
-  local old_config_yaml="$DOTYARD_REPO/config/dotfiles/config.yaml" old_text deleting_commit
   local old_config_file
   OLD_CONFIG_RECORDS=""
   OLD_CONFIG_ORIGIN=""
   OLD_CONFIG_IS_FROM_DOTYARD=false
 
-  for old_config_file in "$dotyard_config_yml" "$dotfiles_script_config"; do
-    if [[ ! -f $old_config_file ]]; then
-      continue
-    fi
+  old_config_file="$(print_old_config_yml)"
+  if [[ -n $old_config_file ]]; then
     OLD_CONFIG_ORIGIN="$(shorten_home_path "$old_config_file")"
     if [[ ! -r $old_config_file ]]; then
       log error "can't read $OLD_CONFIG_ORIGIN, which has your tools and settings; make it readable, or move it away to start without it"
       exit 1
     fi
-    if [[ $old_config_file == "$dotyard_config_yml" ]]; then
+    if [[ $old_config_file == "$CONFIG_DIR/config.yml" ]]; then
       OLD_CONFIG_IS_FROM_DOTYARD=true
     fi
     read_old_config_file "$old_config_file"
-    return 0
-  done
-
-  # Then config.yaml in the repo.
-  if [[ -f $old_config_yaml ]]; then
-    OLD_CONFIG_RECORDS="$(read_old_config_yaml "$(cat "$old_config_yaml")")"
-    OLD_CONFIG_ORIGIN="config/dotfiles/config.yaml"
-    return 0
-  fi
-
-  # Then the same file from git, from just before it was deleted.
-  deleting_commit="$(find_commit_that_deleted_config_yaml)"
-  if [[ -n $deleting_commit ]]; then
-    old_text="$(git -C "$DOTYARD_REPO" show "$deleting_commit^:config/dotfiles/config.yaml" 2>/dev/null)" || old_text=""
-    OLD_CONFIG_RECORDS="$(read_old_config_yaml "$old_text")"
-    OLD_CONFIG_ORIGIN="config.yaml from git (before $deleting_commit)"
   fi
 }
 
@@ -148,9 +123,8 @@ use_imported_config() {
   done <<<"$IMPORTED_SETTINGS"
 }
 
-# Writes dotyard.conf when there is none yet. After this,
-# match_config_to_installed_tools takes off what isn't installed here. Stops the
-# run with exit code 1 when the file can't be written, except for doctor.
+# Writes dotyard.conf when there is none yet. Stops the run with exit code 1 when
+# the file can't be written, except for doctor.
 create_first_config() {
   local shown_config_file old_file_note=""
   # Also when it is a broken link (-L) or a folder: load_machine_config reports
@@ -188,4 +162,27 @@ create_first_config() {
   else
     log success "new machine: wrote $shown_config_file (the installed tools without a hook go in it); pick more with: dotyard (or dotyard link <tool>)"
   fi
+}
+
+# Makes sure that the tools and settings of an older version are in dotyard.conf
+# before one setting is saved there. Without this, saving would make a nearly
+# empty dotyard.conf, and the old file would never be looked at again.
+# Exit code: 1, after an error message, when there is an old file that can't be
+# taken over yet.
+import_old_settings() {
+  local old_config_file
+  if [[ -e $DOTYARD_CONFIG || -L $DOTYARD_CONFIG ]]; then
+    return 0
+  fi
+  # This writes the first dotyard.conf when it can read the tools.
+  load_settings
+  if [[ -f $DOTYARD_CONFIG || $DRY_RUN == true ]]; then
+    return 0
+  fi
+  old_config_file="$(print_old_config_yml)"
+  if [[ -z $old_config_file ]]; then
+    return 0
+  fi
+  log error "your older settings in $(shorten_home_path "$old_config_file") have to go into dotyard.conf first, and that needs the dotfiles repo with your tools; run: dotyard init --path <folder>"
+  return 1
 }

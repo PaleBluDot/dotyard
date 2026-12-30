@@ -77,6 +77,23 @@ nearest_linked_parent() {
   done
 }
 
+# Makes the path of a folder full, and sets FULL_PATH to it. A ~ at the start
+# becomes the home folder.
+#   $1: the path. It doesn't have to exist.
+set_full_folder_path() {
+  expand_home_folder "$1"
+  if [[ $FULL_PATH != /* ]]; then
+    FULL_PATH="$PWD/$FULL_PATH"
+  fi
+  # -x: cd fails in a folder that the user may not open.
+  if [[ -d $FULL_PATH && -x $FULL_PATH ]]; then
+    # Takes out parts such as . and .. and a / at the end.
+    FULL_PATH="$(cd "$FULL_PATH" && pwd)"
+  else
+    FULL_PATH="${FULL_PATH%/}"
+  fi
+}
+
 # Prints a path for messages: ~/... when it is in the home folder.
 #   $1: the path
 shorten_home_path() {

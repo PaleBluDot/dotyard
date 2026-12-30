@@ -67,22 +67,44 @@ To see what it would do first:
 & ([scriptblock]::Create((irm https://github.com/PaleBluDot/dotyard/releases/latest/download/bootstrap.ps1))) -DryRun
 ```
 
-## First run
+## Getting started
 
-dotyard needs a clone of your dotfiles repo. It looks in
-`~/Projects/github.com/PaleBluDot/dotfiles`. If yours is somewhere else, set
-`DOTYARD_REPO` to that folder in your shell's startup file.
+1. **Install** dotyard, as above.
 
-```bash
-dotyard doctor      # check that everything it needs is there
-dotyard link -dv    # show what it would install and link
-dotyard             # interactive setup
-```
+2. **Get your dotfiles repo** on this machine:
+
+   ```bash
+   dotyard init owner/repo     # clone it. A full git address works too
+   dotyard init                # or: start with a new, empty repo
+   ```
+
+   It goes in `~/dotfiles`, or in the folder you name with `--path`. Is it on
+   this machine already? Then use `dotyard init --path <folder>`. A private repo
+   works through your own `gh` or git login. dotyard never pushes, and never
+   changes a folder that is already there.
+
+3. **Choose your tools** on the setup screen. `dotyard init` opens it after
+   cloning, and you can come back to it at any time:
+
+   ```bash
+   dotyard setup               # "dotyard" alone does the same
+   ```
+
+In a new repo there is nothing to choose yet. Put your first config in it with
+`dotyard add <tool>`. If something doesn't work, `dotyard doctor` checks
+everything dotyard needs, and `dotyard link -dv` shows what it would do.
+[docs/hooks.md](docs/hooks.md) is about adding your own steps for a tool.
+
+dotyard remembers the place of your repo in its settings. It looks at the
+environment variable `DOTYARD_REPO` first, then at the `repo` setting, then in
+`~/dotfiles`.
 
 ## Commands
 
 ```text
-dotyard                  interactive setup
+dotyard init [address]   clone your dotfiles repo, or start a new one
+dotyard setup            choose tools, theme and shell (or just: dotyard)
+dotyard config <action>  show or change your settings: get, set, print, path
 dotyard link [tool…]     install tools and link their configs
 dotyard unlink [tool…]   remove tools and their links
 dotyard add <tool…>      copy a config from ~/.config into your dotfiles repo

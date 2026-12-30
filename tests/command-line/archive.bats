@@ -214,10 +214,9 @@ assert_archive_refused() {
   assert_archive_refused "archive (a link)" fd
 }
 
-# dotyard can't ask git which files it ignores then.
-@test "archive refuses when the dotfiles repo isn't a git repo" {
+@test "archive refuses when git can't say which files it ignores" {
   dotyard link fd
-  rm -rf "$DOTFILES_REPO/.git"
+  echo "broken" >"$DOTFILES_REPO/.git/index"
   assert_archive_refused "git can't say" fd
 }
 

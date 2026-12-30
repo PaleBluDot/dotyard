@@ -267,6 +267,10 @@ brew = my-tap/tools/my-own-tool
 
 Every section can be left out.
 
+**A theme can run a script from your dotfiles repo:** when dotyard applies one, it
+also runs `config/omarchy/hooks/theme-set.d/60-dotfiles-theme` when the repo has that
+file. So only choose a theme in a repo that you trust.
+
 | Section | Lines |
 |---|---|
 | `[[settings]]` | `theme`: the theme on machines without Omarchy |
@@ -274,6 +278,7 @@ Every section can be left out.
 | | `log_file`: where the log goes |
 | | `backup_suffix`: the ending of backups, normally `.bak` |
 | | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
+| | `repo`: the folder of your dotfiles repo. `dotyard init` fills it in |
 | `[[required]]` | One tool name on each line. Only `unlink --force` removes these |
 | `[[tools]]` | One tool name on each line: the other tools used here |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
@@ -308,16 +313,24 @@ one. The tools and settings come from the first of these that is there:
 1. `~/.config/dotyard/config.yml`, from an older dotyard
 2. `~/.config/dotfiles/config.yml`, from the old dotfiles script. Its `log_file`
    is left out
-3. `config/dotfiles/config.yaml` in your dotfiles repo, or in its git history
 
-That file is only read, and stays where it is. dotyard names the lines, settings
+Without one of them, choose your tools on the setup screen or with
+`dotyard link <tool>`. dotyard never takes a list of tools or settings from your
+dotfiles repo.
+
+The old file is only read, and stays where it is. dotyard names the lines, settings
 and tools it couldn't use.
 
 ### When there is a mistake in it
 
-dotyard shows the line and changes nothing until you correct it. A mistake is, for
-example, an unknown section or a wrong destination. `dotyard status` and
-`dotyard doctor` still work, and `doctor` lists all mistakes.
+Every command that uses the settings stops before it changes anything, and says to
+run `dotyard doctor`. A mistake is, for example, an unknown section or a wrong
+destination. doctor shows all mistakes at once: the line, what is wrong and what you
+can write there. It also shows a `repo` folder that isn't there and names that a tool
+can't have. `dotyard config set` refuses a value that would be a mistake.
+
+`dotyard backup` and `dotyard restore` only warn and go on. They stop when no `repo`
+setting can be read either and `DOTYARD_REPO` isn't set.
 
 ### What dotyard writes in it
 
@@ -333,7 +346,8 @@ it, so that you can delete it. As long as it is there, dotyard knows the tool.
 
 dotyard rewrites the names in `[[required]]` and `[[tools]]`, in alphabetical
 order. When you pick a login shell on the setup screen, it also changes
-`shell`. Every other line is yours and stays as it is. Comments directly under
+`shell`. `dotyard init` changes `repo`, and `dotyard config set` changes the
+setting you name. Every other line is yours and stays as it is. Comments directly under
 `[[required]]` or `[[tools]]` stay above the names. Other comments in those two
 sections end up below them.
 

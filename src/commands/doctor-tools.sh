@@ -5,19 +5,16 @@
 # check for one tool.
 
 # Prints what is wrong with the sections for a tool in dotyard.conf, apart from
-# mistakes in the file: check_machine_config shows those. One problem per line: the
+# mistakes in the file: report_config_mistakes shows those. One problem per line: the
 # tool, a tab, and the problem.
 list_manifest_problems() {
   local line_number tool section platform key value
   while IFS="$CONF_SEPARATOR" read -r line_number tool section platform key value; do
-    if [[ -z $tool ]]; then
+    # report_wrong_tool_names_in_config has shown the names that no tool can have.
+    if [[ -z $tool ]] || ! name_can_be_a_tool "$tool"; then
       continue
     fi
-    if ! tool_name_is_valid "$tool"; then
-      printf '%s\t%s\n' "$tool" "invalid tool name (use letters, numbers, ., _ or -)"
-    elif folder_is_not_a_tool "$tool"; then
-      printf '%s\t%s\n' "$tool" "config/$tool is never a tool, so [[$tool.$section]] does nothing"
-    elif [[ $section == link && -n $key ]]; then
+    if [[ $section == link && -n $key ]]; then
       # A manifest can't know which files the user has, but the user does.
       set_source_of_link "$tool" "$key"
       if [[ ! -e $(config_source_path "$LINK_SOURCE") ]]; then
