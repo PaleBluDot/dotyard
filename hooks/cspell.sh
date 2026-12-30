@@ -3,7 +3,7 @@
 # dotyard hook for cspell. Runs after its links.
 #
 # Only Homebrew packages cspell, so everywhere else this installs it with
-# npm. Its dictionaries are npm packages too: ~/.config/cspell/package.json
+# npm, in ~/.local. Its dictionaries are npm packages too: ~/.config/cspell/package.json
 # lists the ones cspell.json imports, and npm puts them in node_modules next
 # to it. That folder is inside your dotfiles repo when ~/.config/cspell links
 # there, so add node_modules to the repo's .gitignore.
@@ -36,17 +36,23 @@ print_sha256() {
   fi
 }
 
-# Installs cspell itself, when its command is missing.
+# Installs cspell itself, when its command is missing. It goes into ~/.local,
+# because npm's own folder for programs belongs to root on most Linux systems.
+# On Windows that folder is already the user's, so npm's choice is kept.
 install_cspell() {
+  local -a install_command=(npm install -g --prefix "$HOME/.local" cspell)
   if command -v cspell >/dev/null 2>&1; then
     return 0
   fi
+  if [[ ${DOTYARD_PLATFORM:-} == windows ]]; then
+    install_command=(npm install -g cspell)
+  fi
   if [[ $dry_run == true ]]; then
-    echo "dry run, would run: npm install -g cspell"
+    echo "dry run, would run: ${install_command[*]}"
     return 0
   fi
-  echo "cspell: not installed, installing it: npm install -g cspell"
-  npm install -g cspell
+  echo "cspell: not installed, installing it: ${install_command[*]}"
+  "${install_command[@]}"
 }
 
 # Installs the dictionaries, only when package.json changed since last time.
