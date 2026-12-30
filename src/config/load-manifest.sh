@@ -239,11 +239,12 @@ load_tool_names() {
 # SHIPPED_MANIFEST_MISTAKES, and nothing of the manifest is kept.
 load_shipped_manifest() {
   local tool="$1" manifest_path="$SHIPPED_MANIFESTS_FOLDER/$1.conf"
-  local conf_lines mistakes line_number no_tool section platform key value
+  local mistakes line_number no_tool section platform key value
   if [[ ! -f $manifest_path ]]; then
     return 0
   fi
-  if ! conf_lines="$(read_conf_file "$manifest_path" manifest 2>/dev/null)"; then
+  # Sets CONF_FILE_LINES. Not inside $(...): that is slow for this many files.
+  if ! read_conf_file "$manifest_path" manifest >/dev/null 2>&1; then
     # Once more, for only the mistakes: those are on standard error.
     mistakes="$(read_conf_file "$manifest_path" manifest 2>&1 >/dev/null)" || true
     SHIPPED_MANIFEST_MISTAKES+="${mistakes//"$SHIPPED_MANIFESTS_FOLDER"/manifests}"$'\n'
@@ -253,7 +254,7 @@ load_shipped_manifest() {
     if [[ -n $section ]]; then
       keep_manifest_line shipped "$tool" "$section" "$platform" "$key" "$value"
     fi
-  done <<<"$conf_lines"
+  done <<<"$CONF_FILE_LINES"
 }
 
 # Reads everything about the tools, if that wasn't done yet. MANIFEST_LOADED

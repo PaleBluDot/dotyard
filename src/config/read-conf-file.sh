@@ -356,6 +356,8 @@ check_conf_value() {
 # The platform is empty for every platform. In required and tools, the key is
 # the tool's name and the value is empty. Key and value are both empty on the
 # line of the section itself, so an empty section can be seen too.
+# Sets: CONF_FILE_LINES, the same lines. Using that instead of $(...) saves a
+# process, which counts when many files are read.
 # Prints every mistake on standard error, as "path:line number: what is wrong".
 # Exit code: 1 when there was a mistake. The lines without one are printed,
 # except those under a section line with a mistake: they are skipped.
@@ -363,8 +365,7 @@ read_conf_file() {
   local path="$1" file_kind="$2"
   local line line_number=0 section_label="" section_is_known=true
   local seen_keys=$'\n' mistake exit_code=0
-  # Printed all at once at the end: that is much faster inside $(...).
-  local lines_to_print=""
+  CONF_FILE_LINES=""
   if [[ ! -f $path || ! -r $path ]]; then
     echo "$path: can't be read" >&2
     return 1
@@ -412,16 +413,15 @@ read_conf_file() {
       exit_code=1
     fi
   done <"$path"
-  printf '%s' "$lines_to_print"
+  printf '%s' "$CONF_FILE_LINES"
   return "$exit_code"
 }
 
-# Adds a line to lines_to_print of read_conf_file, for the section in the SECTION_
-# variables.
+# Adds a line to CONF_FILE_LINES, for the section in the SECTION_ variables.
 # Argument 1: the line number. Argument 2: the key. Argument 3: the value.
 add_conf_line() {
   local separator="$CONF_SEPARATOR"
-  lines_to_print+="$1$separator$SECTION_TOOL$separator$SECTION_NAME$separator$SECTION_PLATFORM$separator$2$separator$3"$'\n'
+  CONF_FILE_LINES+="$1$separator$SECTION_TOOL$separator$SECTION_NAME$separator$SECTION_PLATFORM$separator$2$separator$3"$'\n'
 }
 
 # Fills in the home folder in path $1. Only a ~ or $HOME at the start, as text,
