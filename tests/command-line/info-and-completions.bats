@@ -77,12 +77,12 @@ skip_without_shell() {
   assert_nothing_at "$FAKE_HOME/my-logs"
 }
 
-@test "info warns once about a settings file with a mistake in it" {
+@test "info says once that there is a settings file with a mistake in it" {
   mkdir -p "$FAKE_HOME/.config/dotyard"
   echo "[[settings]" >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard info
   assert_exit_code 0
-  assert_same_text "[WARN] dotyard.conf has mistakes in it, so this can be incomplete; run: dotyard doctor" "$stderr"
+  assert_same_text "[ERROR] dotyard.conf has an error, so it wasn't loaded and nothing was changed; run dotyard doctor to see what is wrong" "$stderr"
 }
 
 @test "gen-completions refuses other shells" {

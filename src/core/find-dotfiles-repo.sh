@@ -41,7 +41,7 @@ folder_is_dotfiles_repo() {
 choose_dotfiles_repo() {
   local repo_setting
   # Read here first: inside $(...) it would have to be read again later. Also when
-  # the environment names the repo, so that a mistake in dotyard.conf is known.
+  # the environment names the repo, because main then looks for mistakes in it.
   load_machine_config
   if [[ -n $REPO_FROM_ENVIRONMENT ]]; then
     # init saves this path and compares it with others, so it has to be a full one.
@@ -112,22 +112,30 @@ print_ways_to_get_repo() {
   echo "  You don't have one yet: dotyard init"
 }
 
+# Prints what is wrong with a folder that isn't a dotfiles repo, for messages.
+#   $1: the folder
+print_repo_folder_problem() {
+  if [[ -e $1 ]]; then
+    echo "that isn't a git repo with a config/ folder in it"
+  else
+    echo "that folder isn't there"
+  fi
+}
+
 # Prints why there is no dotfiles repo and what to do, for messages.
 print_missing_repo_message() {
-  local problem="isn't there"
+  local problem
   if [[ -z $DOTYARD_REPO ]]; then
     echo "dotyard doesn't know where your dotfiles repo is"
     print_ways_to_get_repo
     return 0
   fi
-  if [[ -e $DOTYARD_REPO ]]; then
-    problem="isn't a git repo with a config/ folder in it"
-  fi
+  problem="$(print_repo_folder_problem "$DOTYARD_REPO")"
   if [[ -n $REPO_FROM_ENVIRONMENT ]]; then
     # init can't help here: the variable comes before what init saves.
-    echo "DOTYARD_REPO is set to $DOTYARD_REPO, but that $problem; correct it, or take it out of your shell's startup file"
+    echo "DOTYARD_REPO is set to $DOTYARD_REPO, but $problem; correct it, or take it out of your shell's startup file"
   else
-    echo "the repo setting is $DOTYARD_REPO, but that $problem; correct it with: dotyard init --path <folder>"
+    echo "the repo setting is $DOTYARD_REPO, but $problem; correct it with: dotyard init --path <folder>"
   fi
 }
 
@@ -135,8 +143,6 @@ print_missing_repo_message() {
 # do. For commands that need one.
 require_dotfiles_repo() {
   if ! dotfiles_repo_is_there; then
-    # The mistake can be in the line that says where the repo is.
-    stop_at_config_mistakes
     log error "$(print_missing_repo_message)"
     exit 1
   fi

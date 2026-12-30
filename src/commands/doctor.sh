@@ -34,6 +34,7 @@ finish_checks() {
 #   $1: the tool. An unknown one stops the run with exit code 2.
 run_checks_for_one_tool() {
   local tool="$1"
+  report_config_mistakes
   check_operating_system
   check_yq
   check_manifest
@@ -43,7 +44,6 @@ run_checks_for_one_tool() {
       exit 2
     fi
     load_settings
-    report_config_mistakes
     match_config_to_installed_tools
     # Only a tool with clones needs git.
     if [[ -n $(list_tool_clones "$tool") ]]; then
@@ -65,6 +65,12 @@ cmd_doctor() {
   if [[ $# -eq 1 ]]; then
     run_checks_for_one_tool "$1"
     return 0
+  fi
+  report_config_mistakes
+  # With yq here already, the tools in dotyard.conf can be checked now too.
+  if manifest_can_be_read; then
+    load_manifest
+    report_unknown_tools_in_config
   fi
   # The order matters: the later checks need git, yq and manifest.yml.
   check_operating_system

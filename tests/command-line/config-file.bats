@@ -5,6 +5,9 @@
 
 load ../fake-machine
 
+# What every command except doctor says about a file with a mistake in it.
+CONFIG_ERROR_MESSAGE="[ERROR] dotyard.conf has an error, so it wasn't loaded and nothing was changed; run dotyard doctor to see what is wrong"
+
 setup() {
   create_fake_machine
 }
@@ -225,18 +228,19 @@ git'
   cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
   local files_before arguments
   files_before="$(describe_home_and_repo)"
-  for arguments in "unlink git" "link starship" "update" "link starship --dry-run"; do
+  for arguments in "unlink git" "link starship" "update" "link starship --dry-run" "" setup status \
+    "config get theme" "config set shell bash" "list tools"; do
     # Not quoted on purpose: every word is an argument.
     # shellcheck disable=SC2086
     run --separate-stderr dotyard $arguments
     assert_exit_code 1
-    assert_contains "$stderr" "a [[section]] needs two brackets"
-    assert_contains "$stderr" "correct ~/.config/dotyard/dotyard.conf first"
+    # Only the short message.
+    assert_same_text "$CONFIG_ERROR_MESSAGE" "$stderr"
     assert_same_text "$files_before" "$(describe_home_and_repo)"
   done
-  run --separate-stderr dotyard status
+  run --separate-stderr dotyard config path
   assert_exit_code 0
-  assert_contains "$stderr" "has mistakes in it"
+  assert_same_text "" "$stderr"
   run --separate-stderr dotyard doctor
   assert_exit_code 1
   assert_contains "$stderr" "a [[section]] needs two brackets"
@@ -244,24 +248,67 @@ git'
   assert_file_text "$DOTYARD_CONFIG_FILE" "$(cat "$FAKE_MACHINE/new-config")"
 }
 
+# Writes a dotyard.conf. Arguments: its lines.
+write_config_file() {
+  mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
+  printf '%s\n' "$@" >"$DOTYARD_CONFIG_FILE"
+}
+
+@test "with a typo in a key, status stops and doctor shows the line" {
+  write_config_file "[[settings]]" "  thme = sea"
+  run --separate-stderr dotyard status
+  assert_exit_code 1
+  assert_same_text "" "$output"
+  assert_same_text "$CONFIG_ERROR_MESSAGE" "$stderr"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  # Before the other checks, so these are the first words.
+  assert_same_text "[ERROR] ~/.config/dotyard/dotyard.conf:2: \"thme = sea\": unknown key thme in [[settings]] (use one of: repo theme shell log_file backup_suffix check_for_updates)" \
+    "${stderr%%$'\n'*}"
+}
+
+@test "doctor shows every mistake in dotyard.conf at once" {
+  write_config_file "[[settings]]" "repo = ~/gone" "shell = tcsh" "colour = red" \
+    "[[tools]]" "git" "no-such-tool" "[[other-tool.package]]" "apt = other"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  assert_contains "$stderr" 'dotyard.conf:3: "shell = tcsh": shell must be one of: zsh bash fish'
+  assert_contains "$stderr" 'dotyard.conf:4: "colour = red": unknown key colour'
+  assert_contains "$stderr" "dotyard.conf:2: \"repo = ~/gone\": that folder isn't there"
+  assert_contains "$stderr" "dotyard.conf:7: \"no-such-tool\": dotyard doesn't know the tool"
+  assert_contains "$stderr" "dotyard.conf:8: \"[[other-tool.package]]\": dotyard doesn't know the tool"
+  assert_contains "$stderr" "doctor: 5 check(s) failed"
+}
+
+@test "doctor has nothing to say about a good dotyard.conf" {
+  write_config_file "# mine" "[[settings]]" "repo = $DOTFILES_REPO" "shell = bash" "[[required]]" "[[tools]]"
+  run --separate-stderr dotyard doctor
+  assert_not_contains "$stderr" "dotyard.conf"
+  assert_contains "$output" "dotyard.conf: 0 required"
+}
+
+@test "a tool that dotyard doesn't know doesn't stop the others" {
+  write_config_file "[[tools]]" "no-such-tool" "starship"
+  run --separate-stderr dotyard status
+  assert_exit_code 0
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+}
+
 # Checks that no command changes anything while something else is in the place of
-# dotyard.conf, and that status and doctor say what it is.
-# Argument 1: what they have to say.
+# dotyard.conf, and that doctor says what it is.
+# Argument 1: what doctor has to say.
 assert_unusable_config_is_reported() {
   local expected_message="$1" files_before arguments
   files_before="$(describe_home_and_repo)"
-  for arguments in "unlink git" "unlink git --dry-run" "link starship"; do
+  for arguments in "unlink git" "unlink git --dry-run" "link starship" status; do
     # Not quoted on purpose: every word is an argument.
     # shellcheck disable=SC2086
     run --separate-stderr dotyard $arguments
     assert_exit_code 1
-    assert_contains "$stderr" "$expected_message"
+    assert_same_text "$CONFIG_ERROR_MESSAGE" "$stderr"
     assert_same_text "$files_before" "$(describe_home_and_repo)"
   done
-  run --separate-stderr dotyard status
-  assert_exit_code 0
-  assert_contains "$stderr" "$expected_message"
-  assert_not_contains "$output" "No dotyard.conf yet"
   run --separate-stderr dotyard doctor
   assert_exit_code 1
   assert_contains "$stderr" "$expected_message"
@@ -321,7 +368,7 @@ create_hook_that_edits_config() {
   create_hook_that_edits_config "[[tools]"
   run --separate-stderr dotyard link starship
   assert_exit_code 1
-  assert_contains "$stderr" "a [[section]] needs two brackets"
+  assert_contains "$stderr" "starship: dotyard.conf has an error in it now"
   assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before
 [[tools]"
 }

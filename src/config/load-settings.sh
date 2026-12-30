@@ -45,15 +45,6 @@ load_settings() {
     create_first_config
   fi
   load_machine_config
-  case "$COMMAND_NAME" in
-    # It doesn't need the file.
-    list) ;;
-    # doctor shows the mistakes as failed checks.
-    doctor) ;;
-    # status changes nothing, so it can go on with the lines that are fine.
-    status) warn_about_config_mistakes ;;
-    *) stop_at_config_mistakes ;;
-  esac
 
   # A setting that isn't in dotyard.conf keeps its default.
   local value

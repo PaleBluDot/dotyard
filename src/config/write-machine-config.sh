@@ -133,7 +133,7 @@ move_tool_to_config_list() {
   # would be lost without reading the file again. Not in a dry run: that one
   # remembers changes that aren't in the file.
   if [[ $DRY_RUN != true ]] && ! read_machine_config_again; then
-    log error "$tool: dotyard.conf stays as it is; correct it first"
+    log error "$tool: dotyard.conf has an error in it now, so it stays as it is; run dotyard doctor to see what is wrong"
     return 1
   fi
   old_list="$(print_config_list_of_tool "$tool")"

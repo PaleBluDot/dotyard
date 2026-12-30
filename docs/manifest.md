@@ -289,8 +289,10 @@ and tools it couldn't use.
 
 ### When there is a mistake in it
 
-dotyard shows the line and changes nothing until you correct it. `dotyard status`
-and `dotyard doctor` still work.
+Every command that uses the settings stops before it changes anything, and says to
+run `dotyard doctor`. That shows all mistakes at once: the line, what is wrong and
+what you can write there. It also names a `repo` folder that isn't there and tools
+dotyard doesn't know. `dotyard config set` refuses a value that would be a mistake.
 
 ### What dotyard writes in it
 

@@ -85,6 +85,8 @@ git
   assert_set_refused "no themes" theme no-such-theme
   assert_set_refused "dotyard init" repo "$FAKE_HOME"
   assert_set_refused "needs a value" shell ""
+  # A second line in the value would be a line of its own in the file.
+  assert_set_refused "one \"key = value\" line" theme "sea"$'\n'"[[broken"
   assert_set_refused "usage" shell
 }
 

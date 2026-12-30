@@ -10,8 +10,8 @@
 # true once dotyard.conf has been read, or when there is nothing to read.
 MACHINE_CONFIG_LOADED=false
 
-# What is wrong in dotyard.conf, one mistake per line, such as
-# "dotyard.conf:3: unknown key colour in [[settings]]". Empty when nothing is.
+# What is wrong in dotyard.conf, one mistake per line, in the form of
+# print_config_mistakes. Empty when nothing is.
 MACHINE_CONFIG_MISTAKES=""
 
 # The names in the two lists of dotyard.conf, one per line, each ending in a
@@ -43,9 +43,8 @@ load_machine_config() {
 
   # The file is read twice: read_conf_file prints the mistakes and the good lines
   # in two different places, and a variable can hold only one of them. This time
-  # only the mistakes: those are on standard error.
-  MACHINE_CONFIG_MISTAKES="$(read_conf_file "$DOTYARD_CONFIG" settings 2>&1 >/dev/null)" || true
-  MACHINE_CONFIG_MISTAKES="${MACHINE_CONFIG_MISTAKES//"$DOTYARD_CONFIG"/dotyard.conf}"
+  # only the mistakes.
+  MACHINE_CONFIG_MISTAKES="$(print_config_mistakes)"
 
   # The second time only the lines without one. The _ parts aren't needed here.
   local section key value
@@ -60,33 +59,42 @@ load_machine_config() {
   done < <(read_conf_file "$DOTYARD_CONFIG" settings 2>/dev/null || true)
 }
 
-# Shows every mistake in dotyard.conf as an error. Only for when there is one.
-show_config_mistakes() {
-  local mistake
+# Prints every mistake in dotyard.conf, one per line: the file, the line number, the
+# line itself, and what is wrong with it. Only for a file that is there.
+print_config_mistakes() {
+  local mistake line_number shown_config_file
+  shown_config_file="$(shorten_home_path "$DOTYARD_CONFIG")"
   while IFS= read -r mistake; do
-    log error "$mistake"
-  done <<<"$MACHINE_CONFIG_MISTAKES"
+    # It starts with the file. After that come the line number and what is wrong.
+    mistake="${mistake#"$DOTYARD_CONFIG:"}"
+    line_number="${mistake%%:*}"
+    if [[ $line_number =~ ^[0-9]+$ ]]; then
+      print_config_line_mistake "$line_number" "${mistake#*: }"
+    elif [[ -n $mistake ]]; then
+      # About the whole file.
+      printf '%s:%s\n' "$shown_config_file" "$mistake"
+    fi
+  done <<<"$(read_conf_file "$DOTYARD_CONFIG" settings 2>&1 >/dev/null || true)"
 }
 
-# Warns when dotyard.conf has a mistake in it. For commands that only show
-# something: they go on with the lines that are fine.
-warn_about_config_mistakes() {
-  if [[ -z $MACHINE_CONFIG_MISTAKES ]]; then
-    return 0
-  fi
-  if [[ ! -f $DOTYARD_CONFIG ]]; then
-    # A broken link, or a folder.
-    log warn "$MACHINE_CONFIG_MISTAKES; so nothing in it is used here"
-  else
-    log warn "dotyard.conf has mistakes in it, so this can be incomplete; run: dotyard doctor"
-  fi
+# Prints one mistake in the form of print_config_mistakes.
+#   $1: the line number
+#   $2: what is wrong
+print_config_line_mistake() {
+  trim_text "$(sed -n "$1p" "$DOTYARD_CONFIG")"
+  printf '%s:%s: "%s": %s\n' "$(shorten_home_path "$DOTYARD_CONFIG")" "$1" "$TRIMMED_TEXT" "$2"
+}
+
+# Says that dotyard.conf has a mistake in it. Only doctor shows which one.
+show_config_error() {
+  log error "dotyard.conf has an error, so it wasn't loaded and nothing was changed; run dotyard doctor to see what is wrong"
 }
 
 # Reads dotyard.conf once more, because the user can have changed it during this
 # run. When it is gone, what was read before still counts.
-# Exit code: 1 when it has a mistake in it now, after showing them all. The lists
-# stay as they were then: a required tool on a line that can't be read has to stay
-# required for the rest of the run.
+# Exit code: 1 when it has a mistake in it now. The lists stay as they were then: a
+# required tool on a line that can't be read has to stay required for the rest of
+# the run.
 read_machine_config_again() {
   local earlier_required_tools="$REQUIRED_TOOL_NAMES" earlier_other_tools="$OTHER_TOOL_NAMES"
   if [[ ! -e $DOTYARD_CONFIG && ! -L $DOTYARD_CONFIG ]]; then
@@ -97,21 +105,18 @@ read_machine_config_again() {
   if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
     REQUIRED_TOOL_NAMES="$earlier_required_tools"
     OTHER_TOOL_NAMES="$earlier_other_tools"
-    show_config_mistakes
     return 1
   fi
 }
 
-# Stops the run with exit code 1 when dotyard.conf has a mistake in it, and shows
-# them all. For commands that change something: a required tool on a line that
+# Stops the run with exit code 1 when dotyard.conf has a mistake in it. main calls
+# this before every command that uses the settings: a required tool on a line that
 # can't be read would otherwise be removed.
 stop_at_config_mistakes() {
-  if [[ -z $MACHINE_CONFIG_MISTAKES ]]; then
-    return 0
+  if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
+    show_config_error
+    exit 1
   fi
-  show_config_mistakes
-  log error "nothing changed; correct $(shorten_home_path "$DOTYARD_CONFIG") first"
-  exit 1
 }
 
 # Keeps a setting for the rest of this run. A name that can't be part of a

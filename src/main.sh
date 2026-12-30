@@ -71,6 +71,17 @@ command_only_prints() {
   esac
 }
 
+# Says whether a command works with a mistake in dotyard.conf. These don't use the
+# settings, or they help to find the mistake.
+#   $1: the command
+command_works_with_config_mistakes() {
+  case "$1" in
+    config) [[ $COMMAND_FIRST_ARGUMENT == path ]] ;;
+    doctor | info | self-update | gen-completions) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Does what has to happen before a command: shows its title, reads the settings,
 # and makes dotyard.conf match the tools that are installed.
 #   $1: the command
@@ -159,6 +170,9 @@ main() {
   if [[ $RUNNING_FROM_FILE != true ]] && ! command_only_prints "$COMMAND_NAME"; then
     install_dotyard
     exit 0
+  fi
+  if ! command_works_with_config_mistakes "$COMMAND_NAME"; then
+    stop_at_config_mistakes
   fi
   prepare_command "$COMMAND_NAME"
   # Every command has a function: cmd_link, cmd_gen_completions, ...

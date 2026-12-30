@@ -234,6 +234,18 @@ assert_remembered_repo() {
   assert_same_text "" "$stderr"
 }
 
+@test "init stops without yq, before older settings get lost" {
+  FAKE_PATH="${FAKE_PATH/"$TEST_TOOLS/yq:"/}"
+  mkdir -p "$FAKE_HOME/.config/dotyard"
+  printf 'required:\n  - git\n' >"$FAKE_HOME/.config/dotyard/config.yml"
+  # The pretend curl can't download yq.
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 1
+  assert_contains "$stderr" "dotyard needs yq to go on"
+  assert_contains "$stderr" "dotyard init --path"
+  assert_nothing_at "$DOTYARD_CONFIG_FILE"
+}
+
 @test "init doesn't replace the setting of a repo that isn't there now" {
   mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
   printf '[[settings]]\nrepo = /mnt/drive/dotfiles\n' >"$DOTYARD_CONFIG_FILE"
@@ -249,16 +261,20 @@ assert_remembered_repo() {
   done
 }
 
-@test "a mistake in dotyard.conf is shown instead of a missing repo" {
+@test "a mistake in dotyard.conf isn't reported as a missing repo" {
   mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
   printf '[[settings]]\nrepoo = ~/code/dotfiles\n' >"$DOTYARD_CONFIG_FILE"
   local command_name
-  for command_name in setup status link update doctor; do
+  for command_name in setup status link update init; do
     run --separate-stderr dotyard "$command_name"
     assert_exit_code 1
-    assert_contains "$stderr" "repoo"
+    assert_contains "$stderr" "run dotyard doctor"
     assert_not_contains "$output$stderr" "dotyard init"
   done
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  assert_contains "$stderr" "unknown key repoo"
+  assert_not_contains "$output$stderr" "dotyard init"
 }
 
 @test "init says so when DOTYARD_REPO names another folder" {

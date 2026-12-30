@@ -53,30 +53,14 @@ check_setting() {
     SETTING_MISTAKE="$name needs a value. To go back to the default, take its line out of $(shorten_home_path "$DOTYARD_CONFIG")"
     return 1
   fi
+  # The same check as when dotyard.conf is read: a file with a value that this
+  # refuses can't be loaded.
+  if ! check_conf_value settings "$name" "$value"; then
+    SETTING_MISTAKE="$LINE_MISTAKE"
+    return 1
+  fi
   case "$name" in
     theme) check_theme_setting "$value" ;;
-    shell)
-      if ! list_has_word "$SUPPORTED_SHELLS" "$value"; then
-        SETTING_MISTAKE="shell must be one of: $SUPPORTED_SHELLS"
-      fi
-      ;;
-    check_for_updates)
-      if ! list_has_word "true false" "$value"; then
-        SETTING_MISTAKE="check_for_updates must be true or false"
-      fi
-      ;;
-    backup_suffix)
-      # It is added to file names, so a / would name another folder.
-      if [[ ! $value =~ ^[A-Za-z0-9._-]+$ ]]; then
-        SETTING_MISTAKE="backup_suffix can have only letters, numbers, ., _ and -, such as .bak"
-      fi
-      ;;
-    log_file)
-      expand_home_folder "$value"
-      if [[ $FULL_PATH != /* || $FULL_PATH == */ || -d $FULL_PATH ]]; then
-        SETTING_MISTAKE="log_file must be the full path of a file, such as ~/dotyard.log"
-      fi
-      ;;
     repo)
       if ! folder_is_dotfiles_repo "$value"; then
         SETTING_MISTAKE="repo must be a git repo with a config/ folder in it, and $value isn't. To make or clone one, run: dotyard init"
@@ -134,7 +118,6 @@ change_setting() {
   if [[ $name == repo ]]; then
     value="$(shorten_home_path "$value")"
   fi
-  stop_at_config_mistakes
   import_old_settings || exit 1
   if [[ $(print_setting "$name") == "$value" ]]; then
     log unchanged "$name is already $value"
@@ -159,7 +142,6 @@ cmd_config() {
   case "$action" in
     get)
       check_argument_count 1 $# "get <key>"
-      warn_about_config_mistakes
       print_one_setting "$1"
       ;;
     set)
@@ -168,7 +150,6 @@ cmd_config() {
       ;;
     print)
       check_argument_count 0 $# "print"
-      warn_about_config_mistakes
       print_all_settings
       ;;
     path)

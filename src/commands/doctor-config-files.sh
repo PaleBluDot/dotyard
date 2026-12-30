@@ -16,10 +16,9 @@ print_yaml_error() {
 check_manifest() {
   local yaml_error
   if ! dotfiles_repo_is_there; then
-    if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
-      # The mistake can be in the line that says where the repo is.
-      report_config_mistakes
-    else
+    # report_config_mistakes has shown it when the repo setting is wrong. With
+    # another mistake, that can be in the line that says where the repo is.
+    if [[ -n $REPO_FROM_ENVIRONMENT || -z $DOTYARD_REPO$MACHINE_CONFIG_MISTAKES ]]; then
       report_failed_check "$(print_missing_repo_message)"
     fi
     return 0
@@ -48,8 +47,7 @@ check_manifest() {
   fi
 }
 
-# Checks that dotyard.conf is there and can be read, and that its tools exist.
-# load_settings has made the file by now, except in a dry run.
+# Checks that dotyard.conf is there, and that its tools exist. load_settings has made the file by now, except in a dry run.
 check_machine_config() {
   local shown_config
   if [[ $MANIFEST_IS_VALID != true ]]; then
@@ -64,9 +62,10 @@ check_machine_config() {
     fi
     return 0
   fi
-  # Before the check below: a broken link or a folder is a mistake too.
+  # When yq was missing at the start, this couldn't be checked then.
+  report_unknown_tools_in_config
+  # report_config_mistakes has shown them.
   if [[ -n $MACHINE_CONFIG_MISTAKES ]]; then
-    report_config_mistakes
     return 0
   fi
   if [[ ! -f $DOTYARD_CONFIG ]]; then
@@ -77,7 +76,7 @@ check_machine_config() {
     fi
     return 0
   fi
-  warn_about_tools_in_config
+  warn_about_unused_tools_in_config
   report_passed_check "dotyard.conf: $(grep -c . <<<"$REQUIRED_TOOL_NAMES" || true) required, $(grep -c . <<<"$OTHER_TOOL_NAMES" || true) other tools ($shown_config)"
 }
 
@@ -87,32 +86,75 @@ config_folder_links_into_repo() {
   [[ -L $CONFIG_DIR && $(resolve_symlinks "$CONFIG_DIR") == "$(resolve_symlinks "$DOTYARD_REPO/config/dotfiles")" ]]
 }
 
-# Shows every mistake in dotyard.conf as a failed check. Nothing without mistakes.
+# Shows every mistake in dotyard.conf as a failed check, also a repo setting that
+# doesn't lead to a dotfiles repo. This comes before the other checks, because a
+# mistake can make those fail too.
 report_config_mistakes() {
   local mistake
   while IFS= read -r mistake; do
     if [[ -n $mistake ]]; then
       report_failed_check "$mistake"
     fi
-  done <<<"$MACHINE_CONFIG_MISTAKES"
+  done <<<"$MACHINE_CONFIG_MISTAKES"$'\n'"$(print_repo_setting_mistake)"
 }
 
-# Warns about names in dotyard.conf that aren't tools, or that aren't used here.
-warn_about_tools_in_config() {
-  local tool unknown_tools="" unused_tools=""
-  while IFS= read -r tool; do
-    if [[ -z $tool ]]; then
+# Prints the lines of dotyard.conf without a mistake, as read_conf_file does.
+print_good_config_lines() {
+  if [[ -f $DOTYARD_CONFIG ]]; then
+    read_conf_file "$DOTYARD_CONFIG" settings 2>/dev/null || true
+  fi
+}
+
+# Prints what is wrong with the folder in the repo setting, in the form of
+# print_config_mistakes. Nothing when it is a dotfiles repo or isn't set.
+print_repo_setting_mistake() {
+  local line_number section key value
+  while IFS="$CONF_SEPARATOR" read -r line_number _ section _ key value; do
+    if [[ $section != settings || $key != repo ]]; then
       continue
     fi
-    if ! tool_exists "$tool"; then
-      unknown_tools="${unknown_tools:+$unknown_tools }$tool"
-    elif ! tool_is_used_here "$tool"; then
+    set_full_folder_path "$value"
+    if ! folder_is_dotfiles_repo "$FULL_PATH"; then
+      print_config_line_mistake "$line_number" \
+        "$(print_repo_folder_problem "$FULL_PATH"); correct it with: dotyard init --path <folder>"
+    fi
+  done < <(print_good_config_lines)
+}
+
+# true once report_unknown_tools_in_config has looked at the tools.
+TOOLS_IN_CONFIG_CHECKED=false
+
+# Shows every tool in dotyard.conf that dotyard doesn't know as a failed check, once
+# in a run. Does nothing while the list of all tools can't be read.
+report_unknown_tools_in_config() {
+  local line_number tool section key
+  if [[ $TOOLS_IN_CONFIG_CHECKED == true || $MANIFEST_LOADED != true ]]; then
+    return 0
+  fi
+  TOOLS_IN_CONFIG_CHECKED=true
+  while IFS="$CONF_SEPARATOR" read -r line_number tool section _ key _; do
+    if is_name_list "$section"; then
+      tool="$key"
+    elif [[ -n $key ]]; then
+      # A line in a section such as [[fd.package]]. The section's own line has
+      # the tool too, and once is enough.
+      continue
+    fi
+    if [[ -n $tool ]] && ! tool_exists "$tool"; then
+      report_failed_check "$(print_config_line_mistake "$line_number" \
+        "dotyard doesn't know the tool $tool (dotyard list tools shows the ones it knows)")"
+    fi
+  done < <(print_good_config_lines)
+}
+
+# Warns about tools in dotyard.conf that aren't used on this platform.
+warn_about_unused_tools_in_config() {
+  local tool unused_tools=""
+  while IFS= read -r tool; do
+    if [[ -n $tool ]] && tool_exists "$tool" && ! tool_is_used_here "$tool"; then
       unused_tools="${unused_tools:+$unused_tools }$tool"
     fi
   done <<<"$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES"
-  if [[ -n $unknown_tools ]]; then
-    log warn "dotyard.conf: not tools (not in manifest.yml, and no hook has the name): $unknown_tools"
-  fi
   if [[ -n $unused_tools ]]; then
     log warn "dotyard.conf: not used on ${PLATFORM:-this platform}, skipped: $unused_tools"
   fi

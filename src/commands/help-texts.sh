@@ -343,7 +343,11 @@ show_help_for_doctor() {
   cat <<'EOF'
 dotyard doctor [tool] [-d] [-v]
 
-Check that everything dotyard needs is in place, and fix what it can:
+Show what is wrong in dotyard.conf: every line with a mistake, a repo folder that
+isn't there, and tools dotyard doesn't know. The other commands stop at a mistake
+in that file, and only say to run doctor.
+
+Then check that everything dotyard needs is in place, and fix what it can:
   OS and package manager, git, yq (installs either when missing; on
   Debian/Ubuntu yq comes from its GitHub release, checksum-verified),
   manifest.yml and dotyard.conf, the dotyard command link, PATH, and every

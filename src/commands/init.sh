@@ -185,8 +185,6 @@ cmd_init() {
     log error "init takes one address (got $# words)"
     exit 2
   fi
-  # A mistake in dotyard.conf would only show after cloning.
-  stop_at_config_mistakes
   if ! command -v git >/dev/null 2>&1; then
     log error "git isn't installed; run: dotyard doctor"
     exit 1

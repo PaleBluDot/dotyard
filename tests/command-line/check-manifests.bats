@@ -36,10 +36,10 @@ check_created_manifests() {
     '[[package]]' 'zypper = fd' '[[link.beos]]' '[[bat.package]]'
   check_created_manifests
   assert_exit_code 1
-  assert_same_text 'manifests/fd.conf:3: unknown key colour in [[tool]]
-manifests/fd.conf:5: unknown key zypper in [[package]]
-manifests/fd.conf:6: unknown section [[link.beos]]
-manifests/fd.conf:7: unknown section [[bat.package]]' "$output"
+  assert_same_text 'manifests/fd.conf:3: unknown key colour in [[tool]] (use one of: platforms priority gui command)
+manifests/fd.conf:5: unknown key zypper in [[package]] (use one of: pacman yay paru apt dnf brew winget choco scoop mise npm cargo)
+manifests/fd.conf:6: unknown section [[link.beos]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])
+manifests/fd.conf:7: unknown section [[bat.package]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])' "$output"
   assert_contains "$stderr" "4 problem(s)"
 }
 
@@ -58,7 +58,7 @@ manifests/fd.conf:2: unknown platform *' "$output"
   mkdir "$CHECKED_FOLDER/manifests/folder.conf"
   check_created_manifests
   assert_exit_code 1
-  assert_same_text "manifests/fd.conf:1: unknown section [[pakage]]
+  assert_same_text "manifests/fd.conf:1: unknown section [[pakage]] (use [[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]])
 manifests/folder.conf: can't be read" "$output"
 }
 

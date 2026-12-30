@@ -17,7 +17,7 @@ explain_first_steps() {
 
 # Runs dotyard setup. On a machine without a dotfiles repo it only explains what
 # to do first.
-# Exit code: 1 when something went wrong or dotyard.conf has a mistake in it, 2 when it gets an argument.
+# Exit code: 1 when something went wrong, 2 when it gets an argument.
 #
 # shellcheck disable=SC2120  # main passes the arguments, through "cmd_$name"
 cmd_setup() {
@@ -28,8 +28,6 @@ cmd_setup() {
     exit 2
   fi
   if ! dotfiles_repo_is_there; then
-    # The mistake can be in the line that says where the repo is.
-    stop_at_config_mistakes
     explain_first_steps
     return 0
   fi
