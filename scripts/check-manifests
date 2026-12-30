@@ -1,25 +1,24 @@
 #!/usr/bin/env bash
 #
-# Checks every manifests/<tool>.yml and hooks/<tool>.<language> for mistakes:
-# unknown fields, package managers or platforms, values of the wrong type,
-# fields that only repeat a default, and hooks without a platforms line. The
-# rules are explained in docs/manifest.md and docs/hooks.md.
+# Checks every manifests/<tool>.conf and hooks/<tool>.<language> for mistakes:
+# unknown sections, keys, package managers or platforms, wrong values, fields
+# that only repeat a default, and hooks without a platforms line. The rules are
+# explained in docs/manifest.md and docs/hooks.md.
 #
 #   scripts/check-manifests [folder]
 #
 # The folder holds manifests/ and hooks/ (default: this repo). Prints one line
 # per problem. Exit codes: 0 no problems, 1 problems found, 2 can't check
-# (yq v4 from https://github.com/mikefarah/yq is missing, or the folder is).
+# (there is no manifests folder). Needs nothing but Bash.
 
 set -euo pipefail
 
-KNOWN_MANAGERS="pacman yay paru apt dnf brew winget choco scoop mise npm cargo"
-SYSTEM_MANAGERS="pacman apt dnf brew winget"
-KNOWN_PLATFORMS="arch debian fedora linux mac windows"
+# The reader of .conf files. It also knows every section, key, package manager
+# and platform, and has list_has_word.
+source "$(dirname "${BASH_SOURCE[0]}")/lib/read-conf-file.sh"
 
-# Splits the parts of a line read from yq. Not a tab: "read" would merge the
-# tabs around an empty part.
-PART_SEPARATOR=$'\x1f'
+# The package managers that install a tool by its own name without a manifest.
+SYSTEM_MANAGERS="pacman apt dnf brew winget"
 
 # A comment holding "platforms:", in any language's comment style. Kept in a
 # variable because Bash 3.2 treats a quoted pattern after =~ as plain text.
@@ -37,155 +36,110 @@ report_problem() {
   problem_count=$((problem_count + 1))
 }
 
-# True (exit 0) when the space-separated list $1 has the word $2 in it.
-list_has_word() {
-  local list="$1" word="$2"
-  [[ " $list " == *" $word "* && $word != *" "* ]]
+# Reports problem $1 in the line of the manifest that is being checked.
+report_line_problem() {
+  printf '%s:%s: %s\n' "$checked_file" "$line_number" "$1"
+  problem_count=$((problem_count + 1))
 }
 
-# Reports destination $2 of field $1 unless it starts in the home folder or
-# is a full path. "$HOME" is plain text in the manifests, so it is here too.
+# Reports the line's value unless it starts in the home folder or is a full
+# path. "$HOME" is plain text in the manifests, so it is here too.
 check_destination() {
-  local field_name="$1" destination="$2"
   # shellcheck disable=SC2016,SC2088
-  case "$destination" in
+  case "$value" in
     '$HOME/'?* | '~/'?* | /?*) ;;
-    *) report_problem "$field_name: \"$destination\" must start with \$HOME/, ~/ or /" ;;
+    *) report_line_problem "\"$value\" must start with ~/, \$HOME/ or /" ;;
   esac
 }
 
 # ─── Manifests ───────────────────────────────────────────────────────────
 
-# Prints every value in manifest $1, one per line, as six tab-separated parts:
-#   depth, field, key, subkey, type, value
-# "links: {env: {mac: /x}}" comes out as these three lines:
-#   1  links              !!map
-#   2  links  env         !!map
-#   3  links  env   mac   !!str  /x
-# Reading all of it with one yq call per file keeps the check fast.
-# Exit code: yq's, non-zero for invalid YAML.
-print_manifest_values() {
-  yq eval '.. | [
-      (path | length | tostring),
-      ((path | .[0]) // "" | tostring),
-      ((path | .[1]) // "" | tostring),
-      ((path | .[2]) // "" | tostring),
-      tag,
-      ((select(tag != "!!map" and tag != "!!seq" and tag != "!!null") | tostring) // "")
-    ] | join("\t")' "$1"
-}
-
-# The check_..._field functions below each check one line of
-# print_manifest_values that belongs to their field. They read these
-# variables, which check_manifest sets:
+# The check_..._line functions below each check one line of a manifest that
+# belongs to their section. They read these variables, which check_manifest
+# sets:
 #   tool_name                              from the file name
-#   depth, field, key, subkey, type, value the parts of the line
+#   line_number, platform, key, value      from read_conf_file
 # and count what check_only_defaults needs at the end.
 
-# package: a map of package manager -> name, list of names, or ~.
-check_package_field() {
-  if [[ $depth == 1 ]]; then
-    [[ $type == '!!map' ]] || report_problem "package: must be a map of package managers"
-    return 0
-  fi
-  # An item of a list of names.
-  if [[ $depth == 3 ]]; then
-    [[ $type == '!!str' && -n $value ]] || report_problem "package.$key: every item must be a package name"
-    return 0
-  fi
+# [[tool]]: platforms, priority, gui and command.
+check_tool_line() {
+  local platform_name
+  case "$key" in
+    platforms)
+      for platform_name in $value; do
+        list_has_word "$CONF_PLATFORMS" "$platform_name" || report_line_problem "unknown platform $platform_name"
+      done
+      listed_platforms="$value"
+      ;;
+    priority) [[ $value == high ]] || report_line_problem "priority: only high exists" ;;
+    gui) [[ $value == true ]] || report_line_problem "gui: must be true, or left out" ;;
+    command)
+      command_for_all=true
+      check_command_name
+      ;;
+  esac
+}
 
+# [[package]]: package manager = one or more names, or - for part of the OS.
+check_package_line() {
+  local package_name
   package_manager_count=$((package_manager_count + 1))
   if [[ $value == "$tool_name" ]] && list_has_word "$SYSTEM_MANAGERS" "$key"; then
     default_package_count=$((default_package_count + 1))
   fi
-  list_has_word "$KNOWN_MANAGERS" "$key" || report_problem "package: unknown package manager $key"
-  case "$type" in
-    '!!seq' | '!!null') ;;
-    '!!str')
-      if [[ -z $value || $value == *[[:space:]]* ]]; then
-        report_problem "package.$key: \"$value\" isn't one package name (write several as a list)"
-      elif [[ $value == aur/* ]]; then
-        report_problem "package.$key: list AUR packages under yay:, without aur/"
-      fi
-      ;;
-    *) report_problem "package.$key: must be a name, a list of names or ~" ;;
+  if [[ $value == - ]]; then
+    return 0
+  fi
+  for package_name in $value; do
+    if [[ $package_name == - ]]; then
+      report_line_problem "- can't be used together with package names"
+    elif [[ $package_name == aur/* ]]; then
+      report_line_problem "put AUR packages under yay, without aur/"
+    fi
+  done
+}
+
+# The value of a command line, in [[tool]] or [[command]].
+check_command_name() {
+  if [[ $value == *[[:space:]]* ]]; then
+    report_line_problem "\"$value\" isn't one command name"
+  elif [[ $value == "$tool_name" ]]; then
+    report_line_problem "command: $value is the default"
+  fi
+}
+
+# [[link]] and [[link.<platform>]]: path in the tool's folder = destination.
+check_link_line() {
+  local path_between_slashes
+  link_count=$((link_count + 1))
+  check_destination
+  if [[ $key == folder ]]; then
+    # shellcheck disable=SC2016,SC2088
+    if [[ -z $platform && ($value == '$HOME/.config/'"$tool_name" || $value == '~/.config/'"$tool_name") ]]; then
+      default_link_count=$((default_link_count + 1))
+    fi
+    return 0
+  fi
+  # A path with no "." or ".." in it, except one "../" at the start for
+  # another folder in config/.
+  path_between_slashes="/${key#../}/"
+  case "$path_between_slashes" in
+    *//* | */./* | */../*) report_line_problem "\"$key\" must be folder, a path in the tool's folder, or ../<folder>/<path>" ;;
   esac
 }
 
-# command: a name, or a map of package manager -> name.
-check_command_field() {
-  if [[ $depth == 1 && $type == '!!map' ]]; then
-    return 0
-  fi
-  if [[ $depth == 2 ]] && ! list_has_word "$KNOWN_MANAGERS" "$key"; then
-    report_problem "command: unknown package manager $key"
-  fi
-  if [[ $type != '!!str' || -z $value ]]; then
-    report_problem "command: must be a name, or a map of package manager and name"
-  elif [[ $value == "$tool_name" ]]; then
-    report_problem "command: $value is the default"
-  fi
-}
-
-# links: a map of path -> destination, or path -> platform -> destination.
-check_links_field() {
-  local folder_path
-  if [[ $depth == 1 ]]; then
-    [[ $type == '!!map' ]] || report_problem "links: must be a map"
-    return 0
-  fi
-  if [[ $depth == 3 ]]; then
-    list_has_word "$KNOWN_PLATFORMS" "$subkey" || report_problem "links.$key: unknown platform $subkey"
-    check_destination "links.$key.$subkey" "$value"
-    return 0
-  fi
-
-  link_count=$((link_count + 1))
-  # The path is "." alone, or a path with no "." or ".." in it, except one
-  # "../" at the start for another folder in config/.
-  if [[ $key != . ]]; then
-    folder_path="/${key#../}/"
-    case "$folder_path" in
-      *//* | */./* | */../*) report_problem "links: \"$key\" must be ., a path in the tool's folder, or ../<folder>/<path>" ;;
-    esac
-  fi
-  if [[ $type == '!!map' ]]; then
-    return 0 # one destination per platform: checked on their own lines
-  fi
-  check_destination "links.$key" "$value"
-  # shellcheck disable=SC2088
-  if [[ $key == . && ($value == "\$HOME/.config/$tool_name" || $value == "~/.config/$tool_name") ]]; then
-    default_link_count=$((default_link_count + 1))
-  fi
-}
-
-# clone: a map of repo -> destination.
-check_clone_field() {
-  if [[ $depth == 1 ]]; then
-    [[ $type == '!!map' ]] || report_problem "clone: must be a map"
-    return 0
-  fi
+# [[clone]]: repo = destination.
+check_clone_line() {
   if [[ ! $key =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && $key != *://?* ]]; then
-    report_problem "clone: \"$key\" must be owner/repo or a full URL"
+    report_line_problem "\"$key\" must be owner/repo or a full URL"
   fi
-  check_destination "clone.$key" "$value"
-}
-
-# platforms: a list of platform names.
-check_platforms_field() {
-  if [[ $depth == 1 ]]; then
-    [[ $type == '!!seq' ]] || report_problem "platforms: must be a list"
-  elif list_has_word "$KNOWN_PLATFORMS" "$value"; then
-    listed_platforms+="$value "
-  else
-    report_problem "platforms: unknown platform $value"
-  fi
+  check_destination
 }
 
 # Reports a manifest, or a field of it, that says only what the defaults
 # already say. Runs after every line of the manifest is read.
 check_only_defaults() {
-  if [[ -z ${fields_present// /} ]]; then
+  if [[ $has_fields == false ]]; then
     report_problem "only repeats the defaults; delete the file"
   fi
   # Five: every system package manager.
@@ -193,65 +147,66 @@ check_only_defaults() {
     report_problem "package: the tool's own name everywhere is the default"
   fi
   if [[ $link_count -eq 1 && $default_link_count -eq 1 ]]; then
-    report_problem "links: this link is the default"
+    report_problem "link: this link is the default"
   fi
-  if list_has_word "$fields_present" platforms &&
-    list_has_word "$listed_platforms" linux &&
+  if list_has_word "$listed_platforms" linux &&
     list_has_word "$listed_platforms" mac &&
     list_has_word "$listed_platforms" windows; then
     report_problem "platforms: every platform is the default"
   fi
 }
 
-# Checks the manifest at checked_file, one line of values at a time.
+# Prints the mistakes read_conf_file finds in the manifest at checked_file,
+# such as an unknown section or key, and counts them.
+report_reading_mistakes() {
+  local mistakes mistake
+  # Only standard error is kept: that is where the mistakes are.
+  mistakes="$(read_conf_file "$checked_file" manifest 2>&1 >/dev/null)" || true
+  while IFS= read -r mistake; do
+    if [[ -n $mistake ]]; then
+      printf '%s\n' "$mistake"
+      problem_count=$((problem_count + 1))
+    fi
+  done <<<"$mistakes"
+}
+
+# Checks the manifest at checked_file, one line at a time.
 check_manifest() {
-  local tool_name manifest_values depth field key subkey type value
-  local version_found=false fields_present="" listed_platforms=""
+  local tool_name conf_lines line_number tool section platform key value
+  local has_fields=false listed_platforms="" command_for_all=false command_per_manager=false
   local package_manager_count=0 default_package_count=0 link_count=0 default_link_count=0
   tool_name="${checked_file##*/}"
-  tool_name="${tool_name%.yml}"
+  tool_name="${tool_name%.conf}"
 
-  if ! manifest_values="$(print_manifest_values "$checked_folder/$checked_file" 2>&1)"; then
-    report_problem "invalid YAML: ${manifest_values%%$'\n'*}"
-    return 0
-  fi
+  report_reading_mistakes
+  # The lines without a mistake are still checked.
+  conf_lines="$(read_conf_file "$checked_file" manifest 2>/dev/null)" || true
 
-  while IFS="$PART_SEPARATOR" read -r depth field key subkey type value; do
-    # A value with a line break continues on a line that has no type.
-    if [[ -z $type ]]; then
-      report_problem "is empty, or has a line break in a value"
-      return 0
-    fi
-    # Depth 0 is the whole file.
-    if [[ $depth == 0 ]]; then
-      if [[ $type != '!!map' ]]; then
-        report_problem "must be a map of fields"
-        return 0
+  # tool is always empty in a manifest: the file name says it.
+  while IFS="$CONF_SEPARATOR" read -r line_number tool section platform key value; do
+    if [[ -z $key ]]; then
+      # The [[section]] line itself. An empty [[package]], [[link]] or
+      # [[clone]] means "none", so it says something too.
+      if list_has_word "package link clone" "$section"; then
+        has_fields=true
       fi
       continue
     fi
-    if [[ $depth == 1 && $field != version ]]; then
-      fields_present+="$field "
-    fi
-
-    case "$field" in
-      version)
-        version_found=true
-        [[ $type == '!!int' && $value == 1 ]] || report_problem "version: must be 1"
+    has_fields=true
+    case "$section" in
+      tool) check_tool_line ;;
+      package) check_package_line ;;
+      command)
+        command_per_manager=true
+        check_command_name
         ;;
-      priority) [[ $value == high ]] || report_problem "priority: only high exists" ;;
-      gui) [[ $type == '!!bool' && $value == true ]] || report_problem "gui: must be true, or left out" ;;
-      package) check_package_field ;;
-      command) check_command_field ;;
-      links) check_links_field ;;
-      clone) check_clone_field ;;
-      platforms) check_platforms_field ;;
-      *) [[ $depth != 1 ]] || report_problem "unknown field $field:" ;;
+      link) check_link_line ;;
+      clone) check_clone_line ;;
     esac
-  done <<<"${manifest_values//$'\t'/$PART_SEPARATOR}"
+  done <<<"$conf_lines"
 
-  if [[ $version_found == false ]]; then
-    report_problem "version: 1 is missing"
+  if [[ $command_for_all == true && $command_per_manager == true ]]; then
+    report_problem "command: use either command in [[tool]] or [[command]], not both"
   fi
   check_only_defaults
 }
@@ -279,42 +234,39 @@ check_hook() {
     # One array item per word.
     read -r -a platform_names <<<"$platforms_text"
     for platform_name in "${platform_names[@]}"; do
-      list_has_word "$KNOWN_PLATFORMS all" "$platform_name" || report_problem "platforms: unknown platform $platform_name"
+      list_has_word "$CONF_PLATFORMS all" "$platform_name" || report_problem "platforms: unknown platform $platform_name"
     done
     return 0
-  done <"$checked_folder/$checked_file"
+  done <"$checked_file"
   report_problem "has no \"# platforms: ...\" line in its first 30 lines"
 }
 
 # ─── Check everything ────────────────────────────────────────────────────
 
-# Debian's own yq is a different program, so look for this one's address.
-if [[ $(yq --version 2>/dev/null) != *mikefarah* ]]; then
-  echo "check-manifests: needs yq v4 from https://github.com/mikefarah/yq" >&2
-  exit 2
-fi
 if [[ ! -d $checked_folder/manifests ]]; then
   echo "check-manifests: no manifests folder in $checked_folder" >&2
   exit 2
 fi
+# From here on, paths such as manifests/fd.conf are right as they are.
+cd "$checked_folder"
 
 manifest_count=0
-for manifest_path in "$checked_folder"/manifests/*; do
+for manifest_path in manifests/*; do
   # An empty folder leaves the pattern itself, which doesn't exist.
   [[ -e $manifest_path ]] || continue
-  checked_file="manifests/${manifest_path##*/}"
+  checked_file="$manifest_path"
   manifest_count=$((manifest_count + 1))
-  if [[ $checked_file == *.yml ]]; then
+  if [[ $checked_file == *.conf ]]; then
     check_manifest
   else
-    report_problem "isn't named <tool>.yml"
+    report_problem "isn't named <tool>.conf"
   fi
 done
 
 hook_count=0
-for hook_path in "$checked_folder"/hooks/*; do
+for hook_path in hooks/*; do
   [[ -f $hook_path ]] || continue
-  checked_file="hooks/${hook_path##*/}"
+  checked_file="$hook_path"
   hook_count=$((hook_count + 1))
   check_hook
 done

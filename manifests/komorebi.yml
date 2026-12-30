@@ -1,4 +1,0 @@
-# komorebi, a tiling window manager for Windows.
-version: 1
-package:
-  winget: LGUG2Z.komorebi

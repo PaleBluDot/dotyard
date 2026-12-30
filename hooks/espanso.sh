@@ -6,7 +6,7 @@
 #   1. Installs espanso on Debian (latest GitHub release) and Fedora (Terra
 #      repo), which have no package for it. "dotyard update" installs a newer
 #      release on Debian; dnf does that on Fedora. Every other platform
-#      installs it from manifests/espanso.yml.
+#      installs it from manifests/espanso.conf.
 #   2. Checks that espanso reads ~/.config/espanso, not an older folder.
 #   3. Makes espanso start at boot, as a service: a systemd user service on
 #      Linux, a LaunchAgent on macOS, a startup entry on Windows.

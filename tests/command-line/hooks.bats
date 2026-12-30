@@ -33,7 +33,7 @@ create_pretend_program() {
 
 # ─── bash ───────────────────────────────────────────────────────────────
 
-# Links ~/.profile to the repo, as manifests/bash.yml does.
+# Links ~/.profile to the repo, as manifests/bash.conf does.
 link_profile_to_repo() {
   mkdir -p "$DOTFILES_REPO/config/shell"
   echo "# my profile" >"$DOTFILES_REPO/config/shell/profile"

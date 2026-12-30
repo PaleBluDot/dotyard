@@ -1,9 +1,0 @@
-# Aether, a theme editor for Omarchy.
-# Packaged in the Omarchy pacman repo. On Debian and Fedora, hooks/aether.sh
-# installs the latest GitHub release. The hook also writes the blueprints,
-# settings.json and favorites.json with this machine's paths (and copies
-# Aether's changes back), so there is nothing to link.
-version: 1
-package:
-  pacman: aether
-links: {}

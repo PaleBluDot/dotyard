@@ -5,7 +5,7 @@
 # Neither distro has a massCode package, so this installs the latest AppImage
 # from GitHub as ~/.local/bin/masscode, plus the FUSE library AppImages need.
 # massCode updates itself; "dotyard update" also installs a newer release
-# over it. Every other platform installs it from manifests/massCode.yml.
+# over it. Every other platform installs it from manifests/massCode.conf.
 #
 # Arguments from dotyard: --dry-run, --verbose, --force. Prints nothing when
 # there is nothing to do; "next: ..." lines go to dotyard's Next steps.
@@ -137,7 +137,7 @@ update_masscode() {
   echo "massCode: updated ${installed_tag:-(version unknown)} -> $release_tag"
 }
 
-# manifests/massCode.yml covers the other platforms.
+# manifests/massCode.conf covers the other platforms.
 case "${DOTYARD_PLATFORM:-}" in
   debian | fedora) ;;
   *) exit 0 ;;

@@ -1,6 +1,0 @@
-# atuin, searchable shell history.
-version: 1
-package:
-  pacman: atuin
-  brew: atuin
-  winget: Atuinsh.Atuin
