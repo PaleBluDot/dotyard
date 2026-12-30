@@ -1,0 +1,324 @@
+#!/usr/bin/env bats
+#
+# The reader of .conf files, scripts/lib/read-conf-file.sh. Unlike the other
+# tests, these call its functions directly: no dotyard command uses it yet.
+
+load ../fake-machine
+
+setup() {
+  set_fake_machine_paths
+  mkdir -p "$FAKE_MACHINE"
+  CONF_FILE="$FAKE_MACHINE/test.conf"
+}
+
+# Runs one function of the reader in the Bash to test, with the same strict
+# settings as dotyard. Arguments: the function, and its arguments.
+run_reader() {
+  # shellcheck disable=SC2016  # the other Bash fills these in
+  "$TEST_BASH" -c 'set -euo pipefail; source "$1"; shift; "$@"' \
+    reader "$PROJECT_FOLDER/scripts/lib/read-conf-file.sh" "$@"
+}
+
+# Reads CONF_FILE with "run", and puts a | between the parts of each line.
+# Argument 1: the kind of file, manifest or settings.
+read_test_file() {
+  run --separate-stderr run_reader read_conf_file "$CONF_FILE" "$1"
+  output="${output//$'\x1f'/|}"
+}
+
+# Checks that reading fails with exactly these mistakes.
+# Argument 1: the kind of file. Argument 2: the mistakes, without the path.
+assert_mistakes() {
+  read_test_file "$1"
+  assert_exit_code 1
+  assert_same_text "$2" "${stderr//"$CONF_FILE:"/}"
+}
+
+# Prints a path with the home folder filled in. Argument 1: the path.
+print_expanded_path() {
+  # shellcheck disable=SC2016  # the other Bash fills these in
+  HOME=/home/someone "$TEST_BASH" -c 'set -euo pipefail; source "$1"; expand_home_folder "$2"; echo "$FULL_PATH"' \
+    reader "$PROJECT_FOLDER/scripts/lib/read-conf-file.sh" "$1"
+}
+
+# ─── Reading ────────────────────────────────────────────────────────────
+
+@test "conf file: a manifest with every section" {
+  cat >"$CONF_FILE" <<'EOF'
+# A comment.
+
+[[tool]]
+platforms = linux mac
+[[package]]
+pacman = one two
+brew = -
+[[command]]
+apt = batcat
+[[link]]
+folder = ~/.config/example
+[[link.mac]]
+folder = ~/Library/Application Support/example
+[[clone]]
+owner/repo = $HOME/example
+EOF
+  read_test_file manifest
+  assert_exit_code 0
+  assert_same_text "" "$stderr"
+  assert_same_text '3||tool|||
+4||tool||platforms|linux mac
+5||package|||
+6||package||pacman|one two
+7||package||brew|-
+8||command|||
+9||command||apt|batcat
+10||link|||
+11||link||folder|~/.config/example
+12||link|mac||
+13||link|mac|folder|~/Library/Application Support/example
+14||clone|||
+15||clone||owner/repo|$HOME/example' "$output"
+}
+
+@test "conf file: settings, lists of names, and tools with a dot in their name" {
+  cat >"$CONF_FILE" <<'EOF'
+[[settings]]
+theme = starburst
+[[required]]
+git
+[[tools]]
+# a comment in a list
+chromium-flags.conf
+[[hooks]]
+bash = off
+[[espanso.link]]
+folder = ~/one
+[[chromium-flags.conf.link]]
+folder = ~/two
+[[chromium-flags.conf.link.mac]]
+folder = ~/three
+[[odd.link.mac.link.linux]]
+folder = ~/four
+[[tools.package]]
+EOF
+  read_test_file settings
+  assert_exit_code 0
+  assert_same_text '1||settings|||
+2||settings||theme|starburst
+3||required|||
+4||required||git|
+5||tools|||
+7||tools||chromium-flags.conf|
+8||hooks|||
+9||hooks||bash|off
+10|espanso|link|||
+11|espanso|link||folder|~/one
+12|chromium-flags.conf|link|||
+13|chromium-flags.conf|link||folder|~/two
+14|chromium-flags.conf|link|mac||
+15|chromium-flags.conf|link|mac|folder|~/three
+16|odd.link.mac|link|linux||
+17|odd.link.mac|link|linux|folder|~/four
+18|tools|package|||' "$output"
+}
+
+@test "conf file: spaces, = and # in values, and spaces around everything" {
+  printf '  [[ link ]]  \n\t my file.json  =   ~/My Files/a = b # c  \n  # comment\n' >"$CONF_FILE"
+  read_test_file manifest
+  assert_exit_code 0
+  assert_same_text '1||link|||
+2||link||my file.json|~/My Files/a = b # c' "$output"
+}
+
+@test "conf file: nothing in a value is run or filled in" {
+  printf '%s\n' '[[link]]' 'folder = ~/$(touch hacked) `id` \n * $PATH "x"' >"$CONF_FILE"
+  read_test_file manifest
+  assert_exit_code 0
+  assert_same_text '1||link|||
+2||link||folder|~/$(touch hacked) `id` \n * $PATH "x"' "$output"
+}
+
+@test "conf file: no line break at the end, and Windows line endings" {
+  printf '[[link]]\r\n\r\nfolder = ~/a b\r\nenv = ~/env' >"$CONF_FILE"
+  read_test_file manifest
+  assert_exit_code 0
+  assert_same_text '1||link|||
+3||link||folder|~/a b
+4||link||env|~/env' "$output"
+}
+
+@test "conf file: an empty file has nothing in it, a missing one is an error" {
+  touch "$CONF_FILE"
+  read_test_file manifest
+  assert_exit_code 0
+  assert_same_text "" "$output$stderr"
+  rm "$CONF_FILE"
+  read_test_file manifest
+  assert_exit_code 1
+  assert_same_text "$CONF_FILE: can't be read" "$stderr"
+}
+
+@test "conf file: every mistake in a manifest has its line number" {
+  cat >"$CONF_FILE" <<'EOF'
+early = 1
+[[tool]]
+version = 1
+just words
+gui =
+gui=true
+gui = true
+gui = true
+[[link]
+[[package]]
+zypper = fd
+[[links]]
+skipped = because the section is wrong
+[[link.beos]]
+[[package.mac]]
+[[fd.package]]
+[[settings]]
+EOF
+  assert_mistakes manifest '1: early comes before the first [[section]]
+3: unknown key version in [[tool]]
+4: "just words" must be a [[section]], a "key = value" or a # comment
+5: "gui =" must be a [[section]], a "key = value" or a # comment
+6: "gui=true" must be a [[section]], a "key = value" or a # comment
+8: gui is in [[tool]] twice
+9: a [[section]] needs two brackets on both sides
+11: unknown key zypper in [[package]]
+12: unknown section [[links]]
+14: unknown section [[link.beos]]
+15: unknown section [[package.mac]]
+16: unknown section [[fd.package]]
+17: unknown section [[settings]]'
+  # The lines without a mistake are still there.
+  assert_contains "$output" "7||tool||gui|true"
+}
+
+@test "conf file: every mistake in dotyard.conf has its line number" {
+  cat >"$CONF_FILE" <<'EOF'
+[[settings]]
+colour = red
+theme
+[[tools]]
+bat
+bat = yes
+git zsh
+bat
+[[link]]
+[[.link]]
+EOF
+  assert_mistakes settings '2: unknown key colour in [[settings]]
+3: "theme" must be a [[section]], a "key = value" or a # comment
+6: [[tools]] takes one tool name on each line, and nothing else
+7: [[tools]] takes one tool name on each line, and nothing else
+8: bat is in [[tools]] twice
+9: unknown section [[link]]
+10: unknown section [[.link]]'
+}
+
+@test "conf file: only ~ and \$HOME at the start become the home folder" {
+  assert_same_text "/home/someone/a b" "$(print_expanded_path '~/a b')"
+  assert_same_text "/home/someone/a" "$(print_expanded_path '$HOME/a')"
+  assert_same_text "/home/someone" "$(print_expanded_path '~')"
+  assert_same_text '/etc/~/$HOME' "$(print_expanded_path '/etc/~/$HOME')"
+  assert_same_text '$HOMEWORK/a' "$(print_expanded_path '$HOMEWORK/a')"
+  assert_same_text '~other/a' "$(print_expanded_path '~other/a')"
+}
+
+# ─── Changing a file ────────────────────────────────────────────────────
+
+@test "conf file: changing one value keeps every other line" {
+  printf '# mine\n[[settings]]\n  # theme = old\ntheme = starburst\n\n[[hooks]]\ntheme = off' >"$CONF_FILE"
+  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme 'a & b \ c'
+  assert_exit_code 0
+  assert_file_text "$CONF_FILE" '# mine
+[[settings]]
+  # theme = old
+theme = a & b \ c
+
+[[hooks]]
+theme = off'
+}
+
+@test "conf file: a new value goes under its section, or in a new one" {
+  printf '[[settings]]\ntheme = starburst\n' >"$CONF_FILE"
+  run_reader set_conf_value "$CONF_FILE" settings shell zsh
+  run_reader set_conf_value "$CONF_FILE" hooks bash off
+  assert_file_text "$CONF_FILE" '[[settings]]
+shell = zsh
+theme = starburst
+
+[[hooks]]
+bash = off'
+}
+
+@test "conf file: a value that doesn't fit on a line changes nothing" {
+  printf '[[settings]]\ntheme = starburst\n' >"$CONF_FILE"
+  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme $'a\nb'
+  assert_exit_code 1
+  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme ""
+  assert_exit_code 1
+  assert_file_text "$CONF_FILE" '[[settings]]
+theme = starburst'
+}
+
+@test "conf file: writing names sorts them and keeps the comments" {
+  cat >"$CONF_FILE" <<'EOF'
+[[required]]
+git
+
+[[tools]]
+# Used here.
+# Sorted.
+zsh
+# in the middle
+bat
+
+[[hooks]]
+bash = off
+EOF
+  run_reader set_conf_names "$CONF_FILE" tools $'nvim\nbat\nespanso\nbat\n'
+  # The second time changes nothing more.
+  run_reader set_conf_names "$CONF_FILE" tools $'nvim\nbat\nespanso'
+  assert_file_text "$CONF_FILE" '[[required]]
+git
+
+[[tools]]
+# Used here.
+# Sorted.
+bat
+espanso
+nvim
+# in the middle
+
+[[hooks]]
+bash = off'
+}
+
+@test "conf file: names in an empty, last or missing section" {
+  printf '[[required]]\n[[tools]]' >"$CONF_FILE"
+  run_reader set_conf_names "$CONF_FILE" required git
+  run_reader set_conf_names "$CONF_FILE" tools bat
+  assert_file_text "$CONF_FILE" '[[required]]
+git
+[[tools]]
+bat'
+  run_reader set_conf_names "$CONF_FILE" required ""
+  assert_file_text "$CONF_FILE" '[[required]]
+[[tools]]
+bat'
+  printf '[[settings]]\n' >"$CONF_FILE"
+  run_reader set_conf_names "$CONF_FILE" tools bat
+  assert_file_text "$CONF_FILE" '[[settings]]
+
+[[tools]]
+bat'
+}
+
+@test "conf file: a name that can't be read back changes nothing" {
+  printf '[[tools]]\nbat\n' >"$CONF_FILE"
+  run --separate-stderr run_reader set_conf_names "$CONF_FILE" tools $'fd\ntwo words'
+  assert_exit_code 1
+  assert_file_text "$CONF_FILE" '[[tools]]
+bat'
+}
