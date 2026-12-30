@@ -12,9 +12,14 @@
 
 set -euo pipefail
 
-# The reader of .conf files. It also knows every section, key, package manager
-# and platform, and has list_has_word.
-source "$(dirname "${BASH_SOURCE[0]}")/../src/config/read-conf-file.sh"
+# The reader of .conf files, which also has list_has_word, and what each section can
+# have in it: the keys, the package managers and the platforms.
+config_code_folder="$(dirname "${BASH_SOURCE[0]}")/../src/config"
+source "$config_code_folder/read-conf-file.sh"
+for section_file in "$config_code_folder"/sections/*.sh; do
+  # shellcheck source=/dev/null
+  source "$section_file"
+done
 
 # The package managers that install a tool by its own name without a manifest.
 SYSTEM_MANAGERS="pacman apt dnf brew winget"
