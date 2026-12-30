@@ -24,13 +24,15 @@ print_installation_kind() {
   fi
 }
 
-# Prints the command that updates this dotyard, for messages.
+# Prints how to update this dotyard, for messages: a command, or where to find it.
 print_update_command() {
   case "$(print_installation_kind)" in
     clone) echo "git -C $(shorten_home_path "$DOTYARD_FOLDER") pull" ;;
     release) echo "dotyard self-update" ;;
     package) print_package_update_command ;;
-    single-file) echo "curl -fsSL $RELEASES_URL/latest/download/dotyard | bash" ;;
+    # A release also looks like a file on its own when XDG_DATA_HOME was only set
+    # during the install, because dotyard then looks for it in another folder.
+    single-file) echo "the installer in the README, https://github.com/$DOTYARD_GITHUB_REPO#install (if XDG_DATA_HOME was set when you installed dotyard, set it to the same folder again and use: dotyard self-update)" ;;
   esac
 }
 
