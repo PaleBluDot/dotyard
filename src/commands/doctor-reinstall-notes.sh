@@ -116,10 +116,12 @@ note_hand_installed_packages_of() {
   fi
   # One package per line, for is_line_in_list.
   known_packages="${known_packages// /$'\n'}"
+  # The same package can be written with its processor: jq:amd64 is jq.
+  known_packages="$(sed 's/:.*//' <<<"$known_packages")"
   # Without an answer from the package manager there is nothing to note.
   hand_installed_packages="$(list_hand_installed_packages "$manager")" || return 0
   while IFS= read -r package; do
-    if [[ -n $package ]] && ! is_line_in_list "$package" "$known_packages"; then
+    if [[ -n $package ]] && ! is_line_in_list "${package%%:*}" "$known_packages"; then
       unknown_packages+=("$package")
     fi
   done <<<"$hand_installed_packages"
@@ -158,15 +160,16 @@ note_hand_installed_packages() {
 # ─── Ignored files without a backup ─────────────────────────────────────
 
 # Prints the full paths that backup.conf lists for this machine, one per line.
-# Nothing without a backup.conf. Call it inside $(...): read_backup_list_file stops
-# the run when there is a mistake in the file.
-# Exit code: 1 when backup.conf has a mistake in it.
+# Nothing without a backup.conf.
+# Exit code: 1 when backup.conf has a mistake in it or can't be read.
 list_paths_in_backup_conf() {
   local tool path
   if [[ ! -f $(print_backup_list_path) ]]; then
     return 0
   fi
-  read_backup_list_file 2>/dev/null
+  if [[ ! -r $(print_backup_list_path) ]] || ! read_backup_list_file; then
+    return 1
+  fi
   while IFS="$CONF_SEPARATOR" read -r tool path; do
     if [[ -n $path ]] && ! is_line_in_list "$tool" "$TOOLS_FOR_OTHER_MACHINES"; then
       print_path_to_back_up "$path"
@@ -192,19 +195,24 @@ path_is_covered_by_list() {
 # list: they are in no commit and in no backup. A folder that is ignored as a whole
 # counts as one.
 note_ignored_files_without_backup() {
-  local backed_up_paths real_repo ignored_path last_folder="" backup_list
+  local backed_up_paths real_repo ignored_path last_folder="" backup_list shown_path example_path=""
   local -a unprotected_paths=()
   if [[ -z $DOTYARD_REPO || ! -d $DOTYARD_REPO ]] || ! command -v git >/dev/null 2>&1; then
     return 0
   fi
   if ! backed_up_paths="$(list_paths_in_backup_conf)"; then
-    log warn "backup.conf has a mistake in it, so dotyard can't tell which ignored files have a backup; correct $(shorten_home_path "$(print_backup_list_path)")"
+    log warn "backup.conf has a mistake in it or can't be read, so dotyard can't tell which ignored files have a backup; correct $(shorten_home_path "$(print_backup_list_path)")"
     return 0
   fi
   # The paths in backed_up_paths have their links followed, so this one too.
   real_repo="$(resolve_symlinks "$DOTYARD_REPO")"
   # -z: a zero byte after each path, because a name can have any other character.
   while IFS= read -r -d '' ignored_path; do
+    # No path is empty: this is the sign that git failed, see the end of the loop.
+    if [[ -z $ignored_path ]]; then
+      log warn "git can't list the ignored files in $(shorten_home_path "$DOTYARD_REPO"), so dotyard can't tell which of them have a backup"
+      return 0
+    fi
     # git can print a folder and then also what is in it. The folder is enough.
     if [[ -n $last_folder && $ignored_path == "$last_folder"* ]]; then
       continue
@@ -215,9 +223,16 @@ note_ignored_files_without_backup() {
     fi
     ignored_path="${ignored_path%/}"
     if ! path_is_covered_by_list "$real_repo/$ignored_path" "$backed_up_paths"; then
-      unprotected_paths+=("$ignored_path")
+      # A control character in a name, such as a line break or a color code, could
+      # change what the terminal shows.
+      shown_path="${ignored_path//[[:cntrl:]]/?}"
+      unprotected_paths+=("$shown_path")
+      # The example below has to be the real path, so only a name without them.
+      if [[ -z $example_path && $shown_path == "$ignored_path" ]]; then
+        example_path="$ignored_path"
+      fi
     fi
-  done < <(git -C "$DOTYARD_REPO" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
+  done < <(git -C "$DOTYARD_REPO" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null || printf '\0')
   if [[ ${#unprotected_paths[@]} -eq 0 ]]; then
     return 0
   fi
@@ -226,6 +241,9 @@ note_ignored_files_without_backup() {
   if note_is_too_long "${#unprotected_paths[@]}"; then
     log info "to see them all: dotyard doctor -v"
   fi
+  if [[ -z $example_path ]]; then
+    return 0
+  fi
   backup_list="$(print_backup_list_path)"
   if [[ -f $backup_list ]]; then
     log info "to back one up, add a line such as this one to $(shorten_home_path "$backup_list"), under a [[section]] for this machine:"
@@ -233,5 +251,5 @@ note_ignored_files_without_backup() {
     log info "to back one up, make $(shorten_home_path "$backup_list") with lines such as these, under a [[section]] for this machine:"
     print_result "[[dotfiles]]"
   fi
-  print_result "path = $(shorten_home_path "$real_repo/${unprotected_paths[0]}")"
+  print_result "path = $(shorten_home_path "$real_repo/$example_path")"
 }

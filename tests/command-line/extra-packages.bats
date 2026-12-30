@@ -99,6 +99,49 @@ assert_package_installed() {
   assert_package_installed htop
 }
 
+@test "Ctrl-C stops link, and says what was finished" {
+  local interrupted_package
+  for interrupted_package in ctrl-c-package ctrl-c-alone-package; do
+    write_config_with_packages "$SYSTEM_MANAGER = htop $interrupted_package jq"
+    # From the first time.
+    rm -f "$FAKE_MACHINE/installed-packages/htop"
+    run --separate-stderr dotyard link
+    assert_exit_code 130
+    assert_contains "$stderr" "stopped by Ctrl-C; set up in this run: "
+    assert_contains "$stderr" "htop; not finished: $interrupted_package, and what comes after it"
+    assert_not_contains "$stderr" "failed"
+    assert_nothing_at "$FAKE_MACHINE/installed-packages/jq"
+  done
+}
+
+@test "Ctrl-C while a tool is installed stops link before the next tool" {
+  printf '%s\n' "[[tools]]" "fd" "starship" "[[fd.package]]" "$SYSTEM_MANAGER = ctrl-c-package" >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard link fd starship
+  assert_exit_code 130
+  assert_contains "$stderr" "not finished: fd, and what comes after it"
+  assert_not_contains "$output" "starship: "
+}
+
+@test "a package that isn't there after installing is an error" {
+  write_config_with_packages "$SYSTEM_MANAGER = other-name-package"
+  run --separate-stderr dotyard link
+  assert_exit_code 1
+  assert_contains "$stderr" "put the exact package name in [[packages]]"
+  assert_not_contains "$output" "other-name-package: installed"
+}
+
+@test "a refused sudo is asked once, and the packages that need root are skipped" {
+  skip_on_macos
+  create_fake_cargo
+  write_config_with_packages "apt = htop jq" "cargo = my-crate"
+  touch "$FAKE_MACHINE/sudo-is-forbidden"
+  run --separate-stderr dotyard link
+  assert_exit_code 1
+  assert_contains "$stderr" "skipped: htop, jq"
+  assert_same_text 1 "$(grep -c "^sudo " "$COMMAND_LOG")"
+  assert_contains "$(cat "$COMMAND_LOG")" "cargo install my-crate"
+}
+
 @test "a dry run shows the packages and installs nothing" {
   write_config_with_packages "$SYSTEM_MANAGER = htop"
   local files_before
@@ -171,6 +214,15 @@ assert_package_installed() {
   assert_not_contains "$output" "installed by hand"
 }
 
+@test "doctor knows a package that is listed with its processor" {
+  skip_on_macos
+  write_config_with_packages "apt = jq:amd64"
+  install_by_hand jq
+  run --separate-stderr dotyard doctor
+  assert_exit_code 0
+  assert_not_contains "$output" "installed by hand"
+}
+
 @test "doctor doesn't suggest a line for a package manager that link can't use" {
   skip_on_macos
   write_config_with_packages
@@ -235,6 +287,50 @@ assert_package_installed() {
   run --separate-stderr dotyard doctor
   assert_exit_code 0
   assert_contains "$stderr" "backup.conf has a mistake in it"
+}
+
+@test "doctor can't tell what has a backup when backup refuses a path" {
+  mkdir -p "$DOTFILES_REPO/config/dotyard"
+  echo "*.key" >"$DOTFILES_REPO/.gitignore"
+  touch "$DOTFILES_REPO/one.key"
+  local wrong_path
+  for wrong_path in "one.key" "$DOTFILES_REPO/config/.." "$DOTFILES_REPO/./one.key"; do
+    printf '%s\n' "[[git]]" "path = $wrong_path" >"$DOTFILES_REPO/config/dotyard/backup.conf"
+    run --separate-stderr dotyard doctor
+    assert_exit_code 0
+    assert_contains "$stderr" "can't tell which ignored files have a backup"
+    run --separate-stderr dotyard backup "$FAKE_MACHINE/backup"
+    assert_exit_code 1
+    assert_contains "$stderr" "backup.conf:2: \"$wrong_path\""
+    assert_contains "$stderr" "nothing was backed up"
+  done
+}
+
+@test "doctor says so when it can't read backup.conf or git fails" {
+  mkdir -p "$DOTFILES_REPO/config/dotyard"
+  touch "$DOTFILES_REPO/config/dotyard/backup.conf"
+  chmod 000 "$DOTFILES_REPO/config/dotyard/backup.conf"
+  run --separate-stderr dotyard doctor
+  assert_contains "$stderr" "can't tell which ignored files have a backup"
+  rm -f "$DOTFILES_REPO/config/dotyard/backup.conf"
+  echo "broken" >"$DOTFILES_REPO/.git/index"
+  run --separate-stderr dotyard doctor
+  assert_contains "$stderr" "git can't list the ignored files"
+}
+
+@test "doctor shows control characters in a file name as ?" {
+  echo "*.key" >"$DOTFILES_REPO/.gitignore"
+  touch "$DOTFILES_REPO/"$'a\e[31m\npath = b.key'
+  run --separate-stderr dotyard doctor
+  assert_exit_code 0
+  assert_contains "$output" "a reinstall would lose them: 1 (a?[31m?path = b.key)"
+  # The line to copy would have another name in it.
+  assert_not_contains "$output" $'\npath = '
+
+  touch "$DOTFILES_REPO/normal.key"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 0
+  assert_contains "$output" $'\n'"path = $DOTFILES_REPO/normal.key"$'\n'
 }
 
 @test "doctor names an ignored folder once, without what is in it" {
