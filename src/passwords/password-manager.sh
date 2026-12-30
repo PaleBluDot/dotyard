@@ -1,0 +1,161 @@
+# The password manager of this machine. The rest of dotyard only calls the functions
+# in this file and in fill-in-secrets.sh, and never a manager itself.
+#
+# No manager is the default, and nothing in dotyard needs one. The setting
+# password_manager in dotyard.conf chooses one.
+#
+# To add a manager:
+#   1. Add one word to PASSWORD_MANAGERS below, such as bitwarden. That is also the
+#      value of the setting.
+#   2. Write src/passwords/<word>.sh and add it to src/modules.list. It has these
+#      functions, with the word at the end. A - in the word becomes _ there:
+#        print_program_for_<word>
+#            Prints the name of its command line program.
+#        sign_in_to_<word>
+#            Signs in when that is needed. Asks for a password at most once in a run,
+#            and only on a terminal. Exit code: 1 when it isn't signed in afterwards.
+#        print_secret_from_<word> <vault> <item> <field>
+#            Prints one value exactly as it is, without a line break after it.
+#            Exit code: 1 when it can't, with the reason on stderr.
+#        list_ssh_keys_in_<word> <vault>
+#            Prints a line for each SSH key: the name, a tab, and the public key.
+#            Exit code: 1 when it can't read them all, with the reason on stderr.
+#        make_ssh_key_in_<word> <vault> <name>
+#            Makes a new Ed25519 key inside the manager, and prints nothing.
+#            Exit code: 1 when it can't, with the reason on stderr.
+#      A manager that can't hold SSH keys returns 1 in the last two, after saying so.
+#
+# A secret may never be an argument of a program: everybody on the machine can see
+# those. It may not go to log either, and a private key never goes to a file.
+
+# Every password manager that dotyard knows, with a space between.
+PASSWORD_MANAGERS="1password"
+
+# Prints the manager that dotyard.conf chooses: a word, or none.
+print_password_manager() {
+  local manager
+  manager="$(print_setting password_manager)"
+  echo "${manager:-none}"
+}
+
+# Checks that this machine has a manager that dotyard knows.
+#   $1: what needs it, for the message
+# Exit code: 1 when it hasn't, after saying which setting to change.
+check_password_manager_is_chosen() {
+  local manager
+  manager="$(print_password_manager)"
+  if [[ $manager == none ]]; then
+    log error "$1 needs a password manager, and none is chosen; set password_manager under [[settings]] in dotyard.conf to one of: $PASSWORD_MANAGERS"
+    return 1
+  fi
+  if ! list_has_word "$PASSWORD_MANAGERS" "$manager"; then
+    log error "$1 needs a password manager, but password_manager in dotyard.conf must be one of: none $PASSWORD_MANAGERS"
+    return 1
+  fi
+}
+
+# Checks that the program of a manager is installed.
+#   $1: the manager
+#   $2: what needs it, for the message
+# Exit code: 1 when it isn't, after saying so.
+check_password_program_is_installed() {
+  local program_name
+  program_name="$("print_program_for_${1//-/_}")"
+  if ! command -v "$program_name" >/dev/null 2>&1; then
+    log warn "$2 needs $program_name, the command line program of $1, which isn't installed; skipped"
+    return 1
+  fi
+}
+
+# Signs in to a manager, when that is needed.
+#   $1: the manager
+# Exit code: 1 when it isn't signed in afterwards.
+sign_in_to_password_manager() {
+  "sign_in_to_${1//-/_}"
+}
+
+# Prints one secret exactly as it is. Send the output straight to a file that only the
+# user can read, or to the program that needs it.
+#   $1: the manager
+#   $2: the vault
+#   $3: the item
+#   $4: the field
+# Exit code: 1 when it can't, with the reason on stderr.
+print_secret() {
+  "print_secret_from_${1//-/_}" "$2" "$3" "$4"
+}
+
+# Makes the manager of this machine ready for a question about SSH keys.
+# Exit code: 1 when it can't be used, after saying why.
+prepare_password_manager_for_ssh() {
+  local manager
+  check_password_manager_is_chosen "keeping SSH keys in a password manager" || return 1
+  manager="$(print_password_manager)"
+  check_password_program_is_installed "$manager" "keeping SSH keys in $manager" || return 1
+  # Its messages go to stderr, because list_ssh_keys prints keys on stdout.
+  if ! sign_in_to_password_manager "$manager" >&2; then
+    log error "couldn't sign in to $manager"
+    return 1
+  fi
+}
+
+# Prints the SSH keys in the manager of this machine, one per line: the name, a tab,
+# and the public key. Never a private key.
+#   $1: the vault
+# Exit code: 1 when they can't all be read. That is not the same as no keys.
+list_ssh_keys() {
+  local manager
+  prepare_password_manager_for_ssh || return 1
+  manager="$(print_password_manager)"
+  "list_ssh_keys_in_${manager//-/_}" "$1"
+}
+
+# Prints the public key of one SSH key in the manager of this machine.
+#   $1: the vault
+#   $2: the name of the key
+# Exit code: 1 when it can't be read, or when there isn't exactly one with that name.
+print_ssh_public_key() {
+  local ssh_keys key_name public_key found_key="" found_count=0
+  ssh_keys="$(list_ssh_keys "$1")" || return 1
+  while IFS=$'\t' read -r key_name public_key; do
+    if [[ $key_name == "$2" ]]; then
+      found_key="$public_key"
+      found_count=$((found_count + 1))
+    fi
+  done <<<"$ssh_keys"
+  if [[ $found_count -ne 1 ]]; then
+    log error "expected one SSH key called $2 in the vault $1, but there are $found_count"
+    return 1
+  fi
+  printf '%s\n' "$found_key"
+}
+
+# Makes a new Ed25519 key in the manager of this machine. The private key stays there.
+# Prints no key: print_ssh_public_key does that.
+#   $1: the vault
+#   $2: the name for the key
+# Exit code: 1 when it wasn't made, also when there is a key with that name already.
+make_ssh_key() {
+  local vault="$1" new_name="$2" manager ssh_keys key_name
+  # Before anything asks for a password: a dry run only says what would happen.
+  if [[ $DRY_RUN == true ]]; then
+    SOMETHING_CHANGED=true
+    log info "dry run, would make the SSH key $new_name in the vault $vault"
+    return 0
+  fi
+  # When the keys can't be read, stop: it isn't known then whether this one exists.
+  ssh_keys="$(list_ssh_keys "$vault")" || return 1
+  while IFS=$'\t' read -r key_name _; do
+    if [[ $key_name == "$new_name" ]]; then
+      log error "there is already an SSH key called $new_name in the vault $vault; no new one made"
+      return 1
+    fi
+  done <<<"$ssh_keys"
+  manager="$(print_password_manager)"
+  if ! "make_ssh_key_in_${manager//-/_}" "$vault" "$new_name"; then
+    log error "couldn't make the SSH key $new_name in $manager"
+    return 1
+  fi
+  SOMETHING_CHANGED=true
+  log success "made the SSH key $new_name in $manager"
+}

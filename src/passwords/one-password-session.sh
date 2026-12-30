@@ -107,7 +107,7 @@ keep_one_password_session_alive() {
 # Makes sure op is signed in: with the session it has, with the saved one, or by
 # asking for the password on the terminal. It asks at most once per run.
 # Exit code: 1 when op isn't signed in afterwards.
-sign_in_to_one_password_once() {
+sign_in_to_1password() {
   if use_saved_one_password_session; then
     return 0
   fi

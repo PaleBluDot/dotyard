@@ -1,16 +1,32 @@
 #!/usr/bin/env bash
 #
-# A pretend 1Password CLI, for the tests of files with secrets. It is always
+# A pretend 1Password CLI, for the tests of secrets and SSH keys. It is always
 # signed in. It only knows the calls dotyard makes. Tests that need it link it
 # into <fake machine>/commands/ themselves.
 #
 # When <fake machine>/op-fails exists, "op inject" fails with the text in it.
+# "op read" prints the file <fake machine>/op-values/<vault>/<item>/<field>, and fails
+# when it isn't there. "op item list" prints <fake machine>/op-items.json.
+# Every call goes in <fake machine>/op-calls, with its arguments.
 
 set -euo pipefail
 
 # This file runs through a link in <fake machine>/commands/.
 FAKE_MACHINE="$(cd "$(dirname "$0")/.." && pwd)"
 readonly FAKE_MACHINE
+
+echo "$*" >>"$FAKE_MACHINE/op-calls"
+
+# Prints one value. Argument 1: the reference. Argument 2: what comes after the value.
+print_value() {
+  local value_file="$FAKE_MACHINE/op-values/${1#op://}"
+  if [[ ! -f $value_file ]]; then
+    echo "\"$1\" isn't an item" >&2
+    exit 1
+  fi
+  cat "$value_file"
+  printf '%s' "$2"
+}
 
 case "$*" in
   "vault list") echo "pretend vault" ;;
@@ -22,5 +38,10 @@ case "$*" in
     # Every reference gets the same value.
     sed 's|op://[A-Za-z0-9/_-]*|pretend-secret|g' "$4" >"$6"
     ;;
+  "read --no-newline op://"*) print_value "$3" "" ;;
+  "read op://"*) print_value "$2" $'\n' ;;
+  "item list --categories SSH Key --vault "*" --format json") cat "$FAKE_MACHINE/op-items.json" ;;
+  # The real one prints the new item.
+  "item create --category SSH Key --vault "*" --ssh-generate-key ed25519") echo "a new item" ;;
   *) exit 1 ;;
 esac
