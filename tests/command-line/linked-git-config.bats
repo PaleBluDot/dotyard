@@ -321,6 +321,55 @@ link_gitconfig_with() {
   assert_contains "$stderr" "config/fd/ignore (has a git filter)"
 }
 
+@test "a linked git config can't make git read a list of files as its rules" {
+  local file_number
+  # The first name in a list is the one that git would read as a rule. The last file
+  # is in another portion than the first.
+  for ((file_number = 100; file_number < 550; file_number++)); do
+    echo "text" >"$DOTFILES_REPO/config/fd/file-$file_number"
+  done
+  echo "secret" >"$DOTFILES_REPO/config/fd/my \"last\"
+file"
+  printf '%s\n' "config/fd/ignore filter=git-crypt" "config/fd/my* filter=git-crypt" \
+    "config/fd/file-549 filter=git-crypt" >"$DOTFILES_REPO/.gitattributes"
+  echo "archive/fd/my*" >"$DOTFILES_REPO/.gitignore"
+  link_gitconfig_with "[core]
+	attributesFile = /dev/stdin
+	excludesFile = /dev/stdin"
+  run --separate-stderr dotyard archive --force fd
+  assert_exit_code 1
+  assert_contains "$stderr" "config/fd/ignore (has a git filter)"
+  assert_contains "$stderr" "config/fd/file-549 (has a git filter)"
+  assert_contains "$stderr" '"config/fd/my \"last\"\nfile" (has a git filter)'
+  assert_contains "$stderr" '"archive/fd/my \"last\"\nfile" (git would ignore it there'
+  assert_not_contains "$stderr" "file-548"
+  assert_file_text "$DOTFILES_REPO/config/fd/ignore" "$(git -C "$DOTFILES_REPO" show HEAD:config/fd/ignore)"
+
+  # Without the rules, all of the files can go.
+  rm "$DOTFILES_REPO/.gitattributes" "$DOTFILES_REPO/.gitignore"
+  run --separate-stderr dotyard archive --force fd
+  assert_exit_code 0
+  assert_file_text "$DOTFILES_REPO/archive/fd/my \"last\"
+file" "secret"
+}
+
+@test "a linked git config can't add a command to the rebase of update" {
+  create_program_from_config rebase-step "exit 0"
+  create_plain_commit_on_origin
+  echo "my own" >"$DOTFILES_REPO/config/starship/my-own-file"
+  git -C "$DOTFILES_REPO" add config/starship
+  commit_in_repo "$DOTFILES_REPO" "feat: my own commit"
+  link_gitconfig_with "[rebase]
+	instructionFormat = \"%s%nexec $PROGRAMS_FOLDER/rebase-step\""
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_programs_that_ran ""
+  # The rebase itself is as always: the own commit is on top of the new one.
+  assert_same_text "feat: my own commit
+feat: a new commit on origin" "$(git -C "$DOTFILES_REPO" log -2 --format=%s)"
+  assert_file_text "$DOTFILES_REPO/config/starship/my-own-file" "my own"
+}
+
 @test "a linked git config can't turn an address into a command" {
   create_program_from_config server "exit 1"
   create_plain_commit_on_origin
