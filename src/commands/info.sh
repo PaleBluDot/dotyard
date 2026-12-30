@@ -1,8 +1,8 @@
 # The info command: shows the version, the platform, where every file is, and the
 # environment variables dotyard reads.
 #
-# It only prints. It writes no file, asks the network nothing, and hides the
-# user name and password in a URL.
+# It only prints. It writes no file, asks the network nothing, and doesn't show
+# the value of DOTYARD_REPO_URL, because there can be a password in that URL.
 
 # Prints one line of a section.
 #   $1: what it is
@@ -79,14 +79,8 @@ print_backup_suffix() {
   echo "${suffix:-$BACKUP_SUFFIX}"
 }
 
-# Prints a text with the user name and password in a URL hidden:
-# https://***@github.com/you/dotfiles.git
-#   $1: the text
-hide_url_password() {
-  sed 's#://[^/]*@#://***@#g' <<<"$1"
-}
-
-# Shows the environment variables dotyard reads, with their values.
+# Shows the environment variables dotyard reads, with their values. Of
+# DOTYARD_REPO_URL it only says that it is set.
 show_environment_variables() {
   local name summary value
   while IFS='|' read -r name summary; do
@@ -96,10 +90,12 @@ show_environment_variables() {
       # find_dotfiles_repo may have changed DOTYARD_REPO itself by now.
       value="$REPO_FROM_ENVIRONMENT"
     fi
-    if [[ -n $value ]]; then
-      printf '  %s=%s\n' "$name" "$(hide_url_password "$value")"
-    else
+    if [[ -z $value ]]; then
       printf '  %s  (not set)\n' "$name"
+    elif [[ $name == DOTYARD_REPO_URL ]]; then
+      printf '  %s  (set, not shown)\n' "$name"
+    else
+      printf '  %s=%s\n' "$name" "$value"
     fi
   done < <(print_environment_table)
 }
@@ -144,6 +140,9 @@ cmd_info() {
     log error "info takes no arguments (got: $*)"
     exit 2
   fi
+  # Read here once. Below, print_setting runs inside $(...), a separate process:
+  # each one would read the file again, and warn again when it can't be read.
+  load_machine_config
   show_program_and_platform
   show_file_locations
   printf '\nEnvironment\n'
