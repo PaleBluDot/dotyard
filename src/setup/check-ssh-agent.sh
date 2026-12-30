@@ -15,7 +15,7 @@ print_key_fingerprint() {
 # key or it can't be found.
 print_signing_key_fingerprint() {
   local signing_key
-  signing_key="$(git config --get user.signingkey 2>/dev/null)" || true
+  signing_key="$(safe_git config --get user.signingkey 2>/dev/null)" || true
   # A ~ at the start is the home folder.
   local key_file="${signing_key/#\~/$HOME}"
   if [[ $signing_key == key::* ]]; then

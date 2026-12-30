@@ -29,6 +29,15 @@ add_command_folder_to_path() {
   esac
 }
 
+# Turns off git's tracing (trace2) for this run, and for the programs it starts. A git
+# config can make it write to any file of the user, with text from that config, such as an
+# SSH key in authorized_keys. git doesn't read these settings from -c, so safe_git can't
+# turn them off. Also when the user set the variables: the text could still come from
+# somebody else's config. GIT_TRACE still works.
+turn_off_git_tracing() {
+  export GIT_TRACE2=0 GIT_TRACE2_EVENT=0 GIT_TRACE2_PERF=0
+}
+
 # Unsets the variables that tell git which repo to use, such as GIT_DIR. A git hook
 # has them, for example. With them, git would work in that other repo and not in the
 # one that dotyard names.
@@ -163,6 +172,8 @@ prepare_command() {
 #   $@: the command line
 main() {
   restart_without_sudo "$@"
+  # Before the first git call: dotyard --version has one too.
+  turn_off_git_tracing
   add_command_folder_to_path
   read_command_line "$@"
   local logged_command_line="$*"
