@@ -144,6 +144,12 @@ Run it again from the Actions page. The release stays a hidden draft until all
 its files are uploaded, and the tag is made when it's published. A second run
 replaces the draft, and does nothing if the version is already out.
 
+Always choose **Re-run all jobs**, never **Re-run failed jobs**, on an old
+release run. Re-running all jobs works out the version again, and publishes
+nothing when a newer release already has that commit in it. Re-running only the
+failed jobs skips that check: it publishes the version from back then, and an
+older version could be marked as "latest".
+
 ## Undo a bad release
 
 Never delete a tag or use a version number twice: people may already have it.

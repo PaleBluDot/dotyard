@@ -7,10 +7,10 @@
 # left by the OS (Arch, Git for Windows) or by an old link would hide it.
 # This hook moves ~/.bash_profile out of the way:
 #
-#   - Removed: a broken link into the dotfiles repo, or a file that only
-#     loads ~/.bashrc or Homebrew (the stock files, nothing of yours).
-#   - Kept as ~/.bash_profile.bak: anything else. A "next:" line says so.
-#     --force removes it without that backup.
+#   - Removed: a broken link into the dotfiles repo, which holds nothing.
+#   - Kept as ~/.bash_profile.bak: anything else, also the OS's own file. This
+#     hook can't tell for sure which lines are yours. A "next:" line says so.
+#     --force removes it without that backup, as it does everywhere in dotyard.
 #   - Left alone: a working link into the dotfiles repo (your own choice),
 #     and everything when ~/.profile isn't linked from the repo.
 #
@@ -48,25 +48,6 @@ is_link_into_repo() {
   [[ $link_target == "$DOTFILES_REPO"/* || $link_target == "$physical_repo"/* ]]
 }
 
-# True (exit 0) when ~/.bash_profile is a file where every line is empty, a
-# comment, loads ~/.bashrc, sets up Homebrew, or belongs to an "if" around it.
-has_only_stock_lines() {
-  local line
-  if [[ -L $BASH_PROFILE || ! -f $BASH_PROFILE ]]; then
-    return 1
-  fi
-  while IFS= read -r line || [[ -n $line ]]; do
-    line="${line#"${line%%[![:space:]]*}"}" # without leading spaces
-    if [[ -z $line || $line == '#'* || $line == *"brew shellenv"* ]] ||
-      [[ $line =~ (\.|source)[[:space:]]+[\"\']?(~|\$HOME|\$\{HOME\})/\.bashrc ]] ||
-      [[ $line =~ ^if[[:space:]].*/\.bashrc.*then$ ]] ||
-      [[ $line =~ ^(then|fi|else)$ ]]; then
-      continue
-    fi
-    return 1
-  done <"$BASH_PROFILE"
-}
-
 # Deletes ~/.bash_profile.
 remove_bash_profile() {
   if [[ $dry_run == true ]]; then
@@ -89,7 +70,7 @@ back_up_bash_profile() {
   fi
   mv "$BASH_PROFILE" "$BASH_PROFILE.bak"
   echo "bash: moved ~/.bash_profile to ~/.bash_profile.bak so login shells read ~/.profile"
-  echo "next: ~/.bash_profile.bak had settings of its own; move what you need into config/shell/profile, then delete it"
+  echo "next: look in ~/.bash_profile.bak for settings of your own; move what you need into config/shell/profile, then delete it"
 }
 
 # No ~/.bash_profile, not even a broken link: nothing hides ~/.profile.
@@ -111,7 +92,7 @@ if is_link_into_repo; then
   if [[ ! -e $BASH_PROFILE ]]; then
     remove_bash_profile
   fi
-elif [[ $force == true ]] || has_only_stock_lines; then
+elif [[ $force == true ]]; then
   remove_bash_profile
 else
   back_up_bash_profile

@@ -5,7 +5,9 @@
 # Usage:
 #   scripts/release-notes             the changes since the last release
 #   scripts/release-notes X.Y.Z       the whole changelog, with X.Y.Z as the
-#                                     name of the version being released now
+#                                     name of the version being released now.
+#                                     With the last version, the changes
+#                                     since it are left out
 #
 # Not part of the released tool. Written for Bash 3.2 and up.
 
@@ -72,6 +74,12 @@ print_notes() {
 # Arguments: 1 the version the current commit is released as
 print_changelog() {
   local version="$1" released_commit="HEAD" previous_version
+
+  # Nothing to release: the version is the last one, so start at its tag.
+  # Starting at the current commit would list that version twice.
+  if [[ $version == "$(version_released_before HEAD)" ]]; then
+    released_commit="v$version"
+  fi
 
   echo "# Changelog"
   # Walk back from release to release until there is none before it.

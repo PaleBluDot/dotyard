@@ -75,6 +75,10 @@ install_fuse_library() {
   if [[ $(/sbin/ldconfig -p 2>/dev/null) == *libfuse.so.2* ]]; then
     return 0
   fi
+  if [[ $dry_run == true ]]; then
+    echo "dry run, would install FUSE 2 (AppImages need it)"
+    return 0
+  fi
   if [[ $DOTYARD_PLATFORM == debian ]]; then
     # Newer Debian and Ubuntu call it libfuse2t64, older ones libfuse2.
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q libfuse2t64 >/dev/null 2>&1 ||
@@ -103,7 +107,6 @@ install_masscode() {
   fi
   install_masscode_release "$release_tag"
   echo "massCode: installed $release_tag in ~/.local/bin/masscode"
-  install_fuse_library
 }
 
 # Installs a newer release over the AppImage. Problems are printed but never
@@ -154,4 +157,9 @@ if [[ -x $MASSCODE_APPIMAGE ]]; then
   fi
 elif ! command -v masscode >/dev/null 2>&1; then
   install_masscode
+fi
+# Checked on every run, not only after an install: an earlier run may have
+# stopped between the AppImage and this library.
+if [[ -x $MASSCODE_APPIMAGE ]]; then
+  install_fuse_library
 fi

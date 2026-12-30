@@ -135,7 +135,7 @@ install_espanso_on_debian() {
 
 # First install on Fedora, from the Terra repo.
 install_espanso_on_fedora() {
-  local session_type espanso_path
+  local session_type
   session_type="$(print_session_type)"
   if [[ $dry_run == true ]]; then
     echo "dry run, would add the Terra repo and install espanso-$session_type from it"
@@ -143,12 +143,31 @@ install_espanso_on_fedora() {
   fi
   add_terra_repo
   install_with_dnf "espanso-$session_type" libcap
-  # On Wayland espanso needs this permission to read the keyboard.
-  espanso_path="$(command -v espanso)"
-  if [[ $session_type == wayland ]] && [[ $(getcap "$espanso_path" 2>/dev/null) != *cap_dac_override* ]]; then
-    sudo setcap cap_dac_override+p "$espanso_path"
-  fi
   echo "espanso: installed espanso-$session_type (Terra)"
+}
+
+# Gives Fedora's Wayland build the permission it needs to read the keyboard,
+# when it doesn't have it.
+allow_reading_keyboard_on_fedora() {
+  local espanso_path
+  # The X11 build doesn't need it.
+  if ! rpm -q espanso-wayland >/dev/null 2>&1; then
+    return 0
+  fi
+  espanso_path="$(command -v espanso)"
+  if [[ $(getcap "$espanso_path" 2>/dev/null) == *cap_dac_override* ]]; then
+    return 0
+  fi
+  if [[ $dry_run == true ]]; then
+    echo "dry run, would let espanso read the keyboard (setcap)"
+    return 0
+  fi
+  # libcap brings getcap and setcap.
+  if ! command -v setcap >/dev/null 2>&1; then
+    install_with_dnf libcap
+  fi
+  sudo setcap cap_dac_override+p "$espanso_path"
+  echo "espanso: allowed it to read the keyboard"
 }
 
 # Installs a newer release over espanso's .deb, on Debian. Problems are
@@ -262,6 +281,11 @@ if ! command -v espanso >/dev/null 2>&1; then
   fi
 elif [[ ${DOTYARD_COMMAND:-} == update && ${DOTYARD_PLATFORM:-} == debian ]]; then
   update_espanso_on_debian
+fi
+# Checked on every run, not only after an install: an earlier run may have
+# stopped before this.
+if [[ ${DOTYARD_PLATFORM:-} == fedora ]]; then
+  allow_reading_keyboard_on_fedora
 fi
 
 # 2. Check its config. Look for the folder before asking espanso, which would

@@ -73,9 +73,9 @@ The value is one of these:
 
 ```yaml
 package:
-  apt: glow                               # one package
-  pacman: [glow, glow-fish-completion]    # several, installed together
-  brew: ~                                 # part of the OS: only check the command
+  apt: glow                             # one package
+  pacman: [1password, 1password-cli]    # several, installed together
+  brew: ~                               # part of the OS: only check the command
 ```
 
 - Entries are alternatives. Only the first one that works on the machine is used.

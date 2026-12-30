@@ -11,7 +11,7 @@ DOTYARD_BIN=~/Downloads/dotyard tests/run current-bash    # test another file
 
 | Name | What it does |
 |---|---|
-| `lint` | Syntax check with Bash 5.3 and 3.2, shellcheck, actionlint, and `scripts/check-manifests` when it exists |
+| `lint` | Syntax check with Bash 5.3 and 3.2, shellcheck, actionlint and `scripts/check-manifests` |
 | `current-bash` | The command-line tests, on Debian's Bash 5 |
 | `bash-3.2` | The same tests with the oldest Bash that dotyard supports |
 | `launcher` | The same tests with the `dotyard` file from the repo, which loads `src/` |
@@ -29,10 +29,10 @@ exists in their own images, or for a GitHub-hosted runner.
 
 | Path | What it holds |
 |---|---|
-| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo |
+| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo. `hooks.bats` runs the hooks on their own |
 | `tests/real-packages/` | One machine from new to wiped, with the real ones |
 | `tests/fake-machine.bash` | Makes the fake home, runs dotyard on it, and has the `assert_` checks |
-| `tests/fake-commands/` | The pretend package manager and sudo |
+| `tests/fake-commands/` | The pretend package manager, sudo and curl |
 | `tests/fixtures/dotfiles/` | A dotfiles repo with three tools: git, starship and fd |
 | `tests/Dockerfile` | The images |
 | `tests/install-test-tools` | Downloads bats and yq in fixed versions, and checks them |

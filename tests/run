@@ -6,8 +6,8 @@
 #   tests/run                 everything
 #   tests/run NAME...         only these:
 #
-#     lint            syntax, shellcheck and actionlint, plus
-#                     scripts/check-manifests when it exists
+#     lint            syntax, shellcheck, actionlint and
+#                     scripts/check-manifests
 #     current-bash    the command-line tests with a current Bash
 #     bash-3.2        the same tests with the oldest supported Bash
 #     launcher        the same tests with the dotyard file in this repo, which
@@ -16,8 +16,7 @@
 #                     install and remove real packages on that distro
 #
 # Set DOTYARD_BIN to the path of a dotyard file to test that one, for example
-# a released one. Without it, scripts/build makes one, or the dotyard file in
-# this repo is used.
+# a released one. Without it, scripts/build makes one.
 #
 # Exit code: 0 when everything passed, 1 when something failed, 2 for a wrong
 # name. A failure doesn't stop the rest: they are listed at the end.
@@ -174,20 +173,14 @@ check_with_shellcheck() {
   done
   run_in_container shellcheck "$SHELLCHECK_IMAGE" --severity=warning "${scripts_to_check[@]}" || return 1
 
-  if [[ -f $PROJECT_FOLDER/scripts/build ]]; then
-    "$PROJECT_FOLDER/scripts/build" --output "$TEMPORARY_FOLDER/dotyard" >/dev/null || return 1
-    run_in_container shellcheck --volume "$TEMPORARY_FOLDER:/built:ro" "$SHELLCHECK_IMAGE" \
-      --rcfile=/project/.shellcheckrc --severity=warning /built/dotyard
-  fi
+  "$PROJECT_FOLDER/scripts/build" --output "$TEMPORARY_FOLDER/dotyard" >/dev/null || return 1
+  run_in_container shellcheck --volume "$TEMPORARY_FOLDER:/built:ro" "$SHELLCHECK_IMAGE" \
+    --rcfile=/project/.shellcheckrc --severity=warning /built/dotyard
 }
 
-# Checks dotyard's manifests with the repo's own checker, once it has one.
+# Checks dotyard's manifests with the repo's own checker.
 check_manifests() {
   local image_name
-  if [[ ! -f $PROJECT_FOLDER/scripts/check-manifests ]]; then
-    echo "scripts/check-manifests doesn't exist yet: skipped"
-    return 0
-  fi
   echo "scripts/check-manifests"
   # The debian test image has the yq that the checker needs.
   image_name="$(build_test_image debian)" || return 1

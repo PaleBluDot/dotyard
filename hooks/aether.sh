@@ -29,8 +29,8 @@ STATE_FOLDER="${XDG_STATE_HOME:-$HOME/.local/state}/dotyard"
 # Holds the installed release tag, for "dotyard update" to compare: the
 # binary can't tell its version without opening its window.
 INSTALLED_TAG_FILE="$STATE_FOLDER/versions/aether"
-# Holds settings.json and favorites.json as they were after the last run, to
-# tell which side changed since.
+# Holds settings.json and favorites.json as they were when both sides were last
+# the same, to tell which side changed since.
 LAST_SYNCED_FOLDER="$STATE_FOLDER/aether"
 
 # --dry-run: say what would happen, change nothing, never call sudo.
@@ -108,6 +108,10 @@ install_missing_libraries() {
   if [[ -z $(print_missing_libraries) ]]; then
     return 0
   fi
+  if [[ $dry_run == true ]]; then
+    echo "dry run, would install the libraries Aether needs: $(print_missing_libraries)"
+    return 0
+  fi
   case "${PKG_MANAGER:-}" in
     apt)
       sudo apt-get update -qq >/dev/null
@@ -117,6 +121,8 @@ install_missing_libraries() {
   esac
   if [[ -n $(print_missing_libraries) ]]; then
     echo "next: Aether needs GTK 4 and WebKitGTK 6.0; these libraries are missing: $(print_missing_libraries)"
+  else
+    echo "aether: installed the libraries it needs (GTK 4 and WebKitGTK 6.0)"
   fi
 }
 
@@ -143,7 +149,6 @@ install_aether() {
 
   install_aether_release "$release_tag"
   echo "aether: installed $release_tag in ~/.local/bin/aether"
-  install_missing_libraries
 }
 
 # Installs a newer release over the one this hook installed. Problems are
@@ -174,7 +179,6 @@ update_aether() {
     return 0
   fi
   echo "aether: updated ${installed_tag:-(version unknown)} -> $release_tag"
-  install_missing_libraries # a newer release can need other ones
 }
 
 # ─── 2. Aether's files, in the repo and on this machine ──────────────────
@@ -281,54 +285,101 @@ write_blueprints() {
   fi
 }
 
-# Copies file $1 (settings.json or favorites.json) to the side that didn't
-# change. Both sides change: Aether saves these, and git pull brings the
-# repo's. When both did, Aether's goes into the repo, and git still has the
-# repo's: commit the new one, or check out the old one and run this again.
+# Remembers this machine's file $1 as it is now, for the next run to compare
+# with. A dry run remembers nothing.
+remember_synced_file() {
+  local file_name="$1"
+  if [[ $dry_run == true ]]; then
+    return 0
+  fi
+  mkdir -p "$LAST_SYNCED_FOLDER"
+  cp "$AETHER_FOLDER/$file_name" "$LAST_SYNCED_FOLDER/$file_name"
+}
+
+# Writes the repo's file $1 into ~/.config/aether and remembers it.
+copy_settings_to_machine() {
+  local file_name="$1"
+  if [[ $dry_run == true ]]; then
+    echo "dry run, would write ~/.config/aether/$file_name with this machine's paths"
+    return 0
+  fi
+  write_machine_file "$REPO_AETHER_FOLDER/$file_name" "$AETHER_FOLDER/$file_name"
+  echo "aether: wrote ~/.config/aether/$file_name with this machine's paths"
+  remember_synced_file "$file_name"
+}
+
+# Writes this machine's file $1 into the repo and remembers it. Only for a
+# file the repo doesn't have, or hasn't changed since the last sync.
+# Argument 2: why, for the message.
+copy_settings_to_repo() {
+  local file_name="$1" reason="$2"
+  if [[ $dry_run == true ]]; then
+    echo "dry run, would copy ~/.config/aether/$file_name into the repo ($reason)"
+    return 0
+  fi
+  print_with_portable_paths "$AETHER_FOLDER/$file_name" >"$REPO_AETHER_FOLDER/$file_name"
+  echo "aether: copied $file_name into the repo ($reason; commit it)"
+  remember_synced_file "$file_name"
+}
+
+# Copies this machine's file $1 to <name>.bak next to it. Returns 1 with a
+# "next:" line when there is a backup already: that one is never replaced.
+back_up_machine_file() {
+  local file_name="$1"
+  local machine_file="$AETHER_FOLDER/$file_name"
+  if [[ -e $machine_file.bak || -L $machine_file.bak ]]; then
+    echo "next: ~/.config/aether/$file_name differs from the repo's, and $file_name.bak is in the way of a backup; move $file_name.bak away, then run: dotyard link aether"
+    return 1
+  fi
+  if [[ $dry_run == true ]]; then
+    echo "dry run, would copy ~/.config/aether/$file_name to $file_name.bak"
+    return 0
+  fi
+  cp "$machine_file" "$machine_file.bak"
+  echo "aether: kept this machine's $file_name as ~/.config/aether/$file_name.bak"
+}
+
+# True (exit 0) when the repo's file $1 is still what it was at the last sync.
+# The remembered file has this machine's paths, so one of the two has to be
+# rewritten first. Both ways are tried: a path in ~/.config/omarchy, or a full
+# path in the repo's file, comes out the same in only one of them.
+repo_file_is_unchanged() {
+  local repo_file="$REPO_AETHER_FOLDER/$1" last_synced_file="$LAST_SYNCED_FOLDER/$1"
+  print_with_machine_paths "$repo_file" | cmp -s - "$last_synced_file" ||
+    print_with_portable_paths "$last_synced_file" | cmp -s - "$repo_file"
+}
+
+# Makes file $1 (settings.json or favorites.json) the same on both sides.
+# Either side can change: Aether saves these files, and git pull brings the
+# repo's. The side that changed since the last sync goes over the other one.
+# When both did, nothing is copied and a "next:" line leaves the choice to you.
 sync_settings_file() {
-  local file_name="$1" copy_to="" reason=""
+  local file_name="$1"
   local repo_file="$REPO_AETHER_FOLDER/$file_name"
   local machine_file="$AETHER_FOLDER/$file_name"
   local last_synced_file="$LAST_SYNCED_FOLDER/$file_name"
 
-  # Decide which way to copy. Both the same: copy_to stays empty.
   if [[ ! -f $repo_file && ! -f $machine_file ]]; then
     return 0
   elif [[ ! -f $machine_file ]]; then
-    copy_to=machine
+    copy_settings_to_machine "$file_name"
   elif [[ ! -f $repo_file ]]; then
-    copy_to=repo reason="new"
-  elif ! print_with_machine_paths "$repo_file" | cmp -s - "$machine_file"; then
-    if [[ -f $last_synced_file ]] && cmp -s "$machine_file" "$last_synced_file"; then
-      copy_to=machine # only the repo's changed
-    elif [[ -f $last_synced_file ]] && print_with_machine_paths "$repo_file" | cmp -s - "$last_synced_file"; then
-      copy_to=repo reason="changed in Aether"
-    else
-      copy_to=repo reason="changed in Aether and in the repo; git diff shows both"
+    copy_settings_to_repo "$file_name" "new"
+  elif print_with_machine_paths "$repo_file" | cmp -s - "$machine_file"; then
+    remember_synced_file "$file_name"
+  elif [[ ! -f $last_synced_file ]]; then
+    # Never synced here, so nothing says which one is newer. The repo's wins,
+    # and this machine's is kept as a backup.
+    if back_up_machine_file "$file_name"; then
+      copy_settings_to_machine "$file_name"
     fi
+  elif cmp -s "$machine_file" "$last_synced_file"; then
+    copy_settings_to_machine "$file_name"
+  elif repo_file_is_unchanged "$file_name"; then
+    copy_settings_to_repo "$file_name" "changed in Aether"
+  else
+    echo "next: $file_name changed both in Aether and in the repo, so neither was touched; move away the one you don't want (~/.config/aether/$file_name or config/aether/$file_name in the repo), then run: dotyard link aether"
   fi
-
-  if [[ $dry_run == true ]]; then
-    case "$copy_to" in
-      machine) echo "dry run, would write ~/.config/aether/$file_name with this machine's paths" ;;
-      repo) echo "dry run, would copy ~/.config/aether/$file_name into the repo ($reason)" ;;
-    esac
-    return 0
-  fi
-
-  case "$copy_to" in
-    machine)
-      write_machine_file "$repo_file" "$machine_file"
-      echo "aether: wrote ~/.config/aether/$file_name with this machine's paths"
-      ;;
-    repo)
-      print_with_portable_paths "$machine_file" >"$repo_file"
-      echo "aether: copied $file_name into the repo ($reason; commit it)"
-      ;;
-  esac
-  # Remember this version for the next run, also when nothing was copied.
-  mkdir -p "$LAST_SYNCED_FOLDER"
-  cp "$machine_file" "$last_synced_file"
 }
 
 # Aether themes Omarchy, which is Linux only.
@@ -340,6 +391,11 @@ if ! command -v aether >/dev/null 2>&1 && [[ ! -x $AETHER_BINARY ]]; then
   install_aether
 elif [[ ${DOTYARD_COMMAND:-} == update && ${DOTYARD_PLATFORM:-} != arch ]]; then
   update_aether # pacman updates Arch's
+fi
+# Checked on every run, not only after an install: an earlier run may have
+# stopped halfway, and a newer release can need other libraries.
+if [[ -x $AETHER_BINARY ]]; then
+  install_missing_libraries
 fi
 
 # No Aether files in the dotfiles repo: nothing to keep the same.

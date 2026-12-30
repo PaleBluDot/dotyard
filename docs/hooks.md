@@ -133,14 +133,15 @@ echo "bat: rebuilt the theme cache"
 
 | Hook | Platforms | What it does |
 |---|---|---|
-| `aether` | linux | Installs the latest release where there is no package, and keeps its files the same in the repo and on the machine |
-| `bash` | all | Moves a `~/.bash_profile` that hides the linked `~/.profile` |
-| `cspell` | all | Installs cspell and its dictionaries with npm |
+| `aether` | linux | Installs the latest release where there is no package, and keeps its files the same in the repo and on the machine. When a file changed on both sides, it changes neither and says so |
+| `bash` | all | Moves a `~/.bash_profile` that hides the linked `~/.profile` to `~/.bash_profile.bak` |
+| `cspell` | all | Installs cspell (in `~/.local`) and its dictionaries with npm |
 | `espanso` | all | Installs it on Debian and Fedora, and starts it at boot |
 | `massCode` | debian fedora | Installs the AppImage |
-| `superfile` | debian fedora | Installs it from Terra or with its own installer |
+| `superfile` | debian fedora | Installs it from Terra on Fedora, and the latest release on Debian |
 | `warp` | debian fedora | Adds Warp's package repo and installs it |
 
 The programs that `aether`, `espanso` (on Debian), `massCode` and `superfile` (on
-Debian) download come over HTTPS from the projects' own GitHub releases or site.
-Their checksums are not checked.
+Debian) download come over HTTPS from the projects' own GitHub releases.
+`superfile` is checked against the checksums published with its release. The
+checksums of the other three are not checked.
