@@ -23,6 +23,25 @@ print_extra_packages() {
   done <<<"$EXTRA_PACKAGES"
 }
 
+# Says whether a package is in [[packages]], so that the user wants it also without
+# the tool it belongs to.
+#   $1: the package manager
+#   $2: the package
+package_is_in_extra_packages() {
+  local manager
+  local -a managers=("$1")
+  # These three install into the same list of packages.
+  if list_has_word "pacman yay paru" "$1"; then
+    managers=(pacman yay paru)
+  fi
+  for manager in "${managers[@]}"; do
+    if list_has_word "$(print_extra_packages "$manager")" "$2"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Says whether dotyard can install extra packages with a package manager on this
 # machine: it has to belong to this platform, and it has to work.
 #   $1: the package manager

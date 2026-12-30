@@ -3,6 +3,10 @@
 # This decides whether there is anything to do and reports how it went.
 # package-manager.sh does the installing and removing.
 
+# The tool, the package manager and the package that install_packages is installing
+# now, with a space between. Empty when it isn't installing.
+PACKAGE_BEING_INSTALLED=""
+
 # Installs a tool's package when the tool isn't installed yet.
 #   $1: the tool
 # Exit code: 1 when it failed.
@@ -193,7 +197,12 @@ install_packages() {
       log debug "package $package: already installed"
       continue
     fi
-    run_package_manager install "$manager" "$package" || return 1
+    PACKAGE_BEING_INSTALLED="$tool $manager $package"
+    if ! run_package_manager install "$manager" "$package"; then
+      PACKAGE_BEING_INSTALLED=""
+      return 1
+    fi
+    PACKAGE_BEING_INSTALLED=""
     # Right away: the next one can fail, and this one is there already.
     if [[ $DRY_RUN != true ]]; then
       remember_package "$tool" "$manager" "$package"
@@ -201,13 +210,25 @@ install_packages() {
   done
 }
 
+# After Ctrl-C: remembers the package of a tool that was being installed, when it is
+# there now. apt, for one, first completes a package that it is setting up.
+remember_interrupted_package() {
+  local tool manager package
+  read -r tool manager package <<<"$PACKAGE_BEING_INSTALLED"
+  if [[ -n $package ]] && package_manager_has_package "$manager" "$package"; then
+    remember_package "$tool" "$manager" "$package"
+  fi
+}
+
 # Prints the packages that unlink and wipe would remove for a tool, with spaces
-# between: the ones that dotyard installed and that are still there.
+# between: the ones that dotyard installed, that are still there and that aren't in
+# [[packages]] too.
 #   $1: the tool
 join_packages_to_remove() {
   local manager package packages_to_remove=""
   while read -r manager package; do
-    if [[ -n $package ]] && package_manager_has_package "$manager" "$package"; then
+    if [[ -n $package ]] && package_manager_has_package "$manager" "$package" &&
+      ! package_is_in_extra_packages "$manager" "$package"; then
       packages_to_remove="${packages_to_remove:+$packages_to_remove }$package"
     fi
   done <<<"$(list_remembered_packages "$1")"
@@ -216,7 +237,7 @@ join_packages_to_remove() {
 
 # Removes the packages that dotyard installed for a tool, without asking, each with
 # the package manager that installed it. Any other package is the user's own, and
-# stays.
+# stays. So does one that is in [[packages]] too.
 #   $1: the tool
 # Exit code: 1 when it failed.
 remove_tool_package() {
@@ -235,12 +256,16 @@ remove_tool_package() {
   for remembered_line in "${remembered_lines[@]}"; do
     manager="${remembered_line%% *}"
     package="${remembered_line#* }"
-    if package_manager_has_package "$manager" "$package"; then
-      remove_remembered_package "$tool" "$manager" "$package" || return 1
-      a_package_was_removed=true
-    else
+    if ! package_manager_has_package "$manager" "$package"; then
       log info "$tool: $manager doesn't have the package $package any more, or isn't here; left it alone"
       forget_package "$tool" "$manager" "$package"
+    elif package_is_in_extra_packages "$manager" "$package"; then
+      log info "$tool: kept the package $package, because it is in [[packages]] in dotyard.conf"
+      # From now on it is only the user's own.
+      forget_package "$tool" "$manager" "$package"
+    else
+      remove_remembered_package "$tool" "$manager" "$package" || return 1
+      a_package_was_removed=true
     fi
   done
 

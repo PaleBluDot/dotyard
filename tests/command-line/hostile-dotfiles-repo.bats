@@ -62,6 +62,10 @@ case "$1" in
     [ -f "$fake_machine/installed-packages/$package" ] || exit 1
     echo "$package 1.0"
     ;;
+  -Qq)
+    [ -f "$fake_machine/installed-packages/$package" ] || exit 1
+    echo "$package"
+    ;;
   -S)
     [ "$package" = official-tool ] || exit 1
     "$fake_machine/commands/apt" -o none install -y "$package"
@@ -418,6 +422,18 @@ yay = aur-tool"
   run --separate-stderr dotyard link my-own-tool
   assert_exit_code 0
   assert_contains "$(cat "$COMMAND_LOG")" "yay -S --needed --noconfirm --answerdiff None --answerclean None my-own-tool"
+}
+
+@test "unlink keeps a package from yay that is in [[packages]] under pacman" {
+  skip_on_macos
+  create_fake_arch
+  printf '%s\n' '[[packages]]' 'pacman = my-own-tool' '[[my-own-tool.package]]' 'yay = my-own-tool' \
+    >"$DOTYARD_CONFIG_FILE"
+  dotyard link my-own-tool
+  run --separate-stderr dotyard unlink my-own-tool
+  assert_exit_code 0
+  assert_contains "$output" "my-own-tool: kept the package my-own-tool, because it is in [[packages]]"
+  assert_file_text "$FAKE_MACHINE/installed-packages/my-own-tool" ""
 }
 
 @test "pacman still installs a tool from its own repos" {

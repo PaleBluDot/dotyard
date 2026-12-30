@@ -15,6 +15,8 @@
 #   ctrl-c-package        Ctrl-C reaches dotyard too, and the package manager ends
 #                         with an exit code of its own, as apt does
 #   ctrl-c-alone-package  only the package manager gets the Ctrl-C
+#   ctrl-c-finished-package  Ctrl-C reaches dotyard, but the package is installed
+#   held-package          dpkg says that the user keeps it at this version
 
 set -euo pipefail
 
@@ -99,6 +101,10 @@ case "$COMMAND_NAME $*" in
     kill -s INT "$PPID"
     exit 100
     ;;
+  *" install "*ctrl-c-finished-package)
+    install_package "$package_name"
+    kill -s INT "$PPID"
+    ;;
   *" install "*ctrl-c-alone-package)
     kill -s INT "$$"
     ;;
@@ -108,7 +114,11 @@ case "$COMMAND_NAME $*" in
   "dpkg-query "*'\n') describe_installed_packages ;;
   "dpkg-query "*)
     is_package_installed "$package_name" || exit 1
-    echo "install ok installed 1.0"
+    if [[ $package_name == held-package ]]; then
+      echo "hold ok installed 1.0"
+    else
+      echo "install ok installed 1.0"
+    fi
     ;;
   "brew list --versions "*)
     is_package_installed "$package_name" || exit 1

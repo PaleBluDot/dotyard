@@ -138,8 +138,52 @@ assert_package_installed() {
   run --separate-stderr dotyard link
   assert_exit_code 1
   assert_contains "$stderr" "skipped: htop, jq"
-  assert_same_text 1 "$(grep -c "^sudo " "$COMMAND_LOG")"
+  assert_same_text 1 "$(grep -c "^sudo -v" "$COMMAND_LOG")"
   assert_contains "$(cat "$COMMAND_LOG")" "cargo install my-crate"
+}
+
+@test "link says nothing about a password when sudo needs none" {
+  skip_on_macos
+  write_config_with_packages "apt = htop"
+  touch "$FAKE_MACHINE/sudo-needs-no-password"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_package_installed htop
+  assert_not_contains "$stderr" "password"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "sudo -v"
+}
+
+@test "a package that apt holds at its version counts as installed" {
+  skip_on_macos
+  write_config_with_packages "apt = held-package"
+  install_by_hand held-package
+  : >"$COMMAND_LOG"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_not_contains "$(cat "$COMMAND_LOG")" " install "
+}
+
+@test "a scoop package with a version is found after installing" {
+  # Makes dotyard think that this is Windows.
+  cat >"$FAKE_MACHINE/commands/uname" <<'EOF'
+#!/bin/sh
+if [ "$1" = -s ]; then echo MINGW64_NT-10.0; else PATH=/usr/bin:/bin uname "$@"; fi
+EOF
+  # A pretend scoop. Its list has the name without bucket and version.
+  cat >"$FAKE_MACHINE/commands/scoop" <<'EOF'
+#!/bin/sh
+fake_machine="$(dirname "$0")/.."
+echo "scoop $*" >>"$fake_machine/command-log"
+case "$1" in
+  install) touch "$fake_machine/scoop-has-python" ;;
+  list) if [ -f "$fake_machine/scoop-has-python" ]; then echo "python 3.12.1 versions"; fi ;;
+esac
+EOF
+  chmod 755 "$FAKE_MACHINE/commands/uname" "$FAKE_MACHINE/commands/scoop"
+  write_config_with_packages "scoop = versions/python@3.12"
+  run --separate-stderr dotyard link
+  assert_contains "$(cat "$COMMAND_LOG")" "scoop install versions/python@3.12"
+  assert_contains "$output" "extra package versions/python@3.12: installed"
 }
 
 @test "a dry run shows the packages and installs nothing" {
@@ -173,6 +217,37 @@ assert_package_installed() {
   assert_contains "$output" "fd: removed package"
   assert_package_installed htop
   assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "$SYSTEM_MANAGER = htop"
+}
+
+@test "unlink and wipe keep a tool's package that is in [[packages]] too" {
+  skip_without_terminal_support
+  write_config_with_packages "apt = fd-find"
+  dotyard link fd
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_contains "$output" "fd: kept the package fd-find, because it is in [[packages]] in dotyard.conf"
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+  assert_package_installed fd-find
+
+  # Installed by dotyard again, for wipe.
+  "$FAKE_MACHINE/commands/apt" -y remove fd-find
+  dotyard link fd
+  run dotyard_with_answer "$(uname -n)" wipe
+  assert_exit_code 0
+  assert_contains "$output" "packages that dotyard installed: none"
+  assert_contains "$output" "fd: kept the package fd-find"
+  assert_package_installed fd-find
+}
+
+@test "a tool's package that apt finishes after Ctrl-C is removed by unlink" {
+  skip_on_macos
+  printf '%s\n' "[[tools]]" "fd" "[[fd.package]]" "apt = ctrl-c-finished-package" >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard link fd
+  assert_exit_code 130
+  assert_package_installed ctrl-c-finished-package
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/ctrl-c-finished-package"
 }
 
 @test "a wrong package name is reported with its line, and nothing is installed" {

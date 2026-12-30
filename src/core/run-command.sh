@@ -34,6 +34,7 @@ COMMAND_WAS_INTERRUPTED=false
 #   $2: that command
 stop_interrupted_run() {
   local message="stopped by Ctrl-C"
+  remember_interrupted_package
   if [[ -n $WORK_IN_PROGRESS ]]; then
     message+="; set up in this run: ${FINISHED_WORK:-nothing}; not finished: $WORK_IN_PROGRESS, and what comes after it"
   fi
