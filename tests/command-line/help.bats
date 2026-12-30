@@ -65,7 +65,8 @@ readonly ALL_COMMANDS="link unlink add remove update wipe status doctor list int
 @test "the help of a command names every flag that completions offer for it" {
   # The two are written in different files: the texts and the command table.
   local command_name flag offered_flags
-  source <(dotyard gen-completions bash)
+  # Not "source <(...)": Bash 3.2 reads nothing from that.
+  eval "$(dotyard gen-completions bash)"
   for command_name in $ALL_COMMANDS; do
     run --separate-stderr dotyard "$command_name" --help
     offered_flags="$(_dotyard_list_choices "$command_name" --)"

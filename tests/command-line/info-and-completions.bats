@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 #
-# dotyard info, and the completions for bash. The scripts for zsh and fish are
-# only checked for their names here: the test images don't have those shells.
+# dotyard info, and the completions for bash, zsh and fish. The tests for zsh and
+# fish are skipped where that shell isn't installed: only the Debian image has
+# both.
 
 load ../fake-machine
 
@@ -17,6 +18,26 @@ complete_words() {
   COMP_CWORD=$(($# - 1))
   _dotyard
   echo "${COMPREPLY[*]-}"
+}
+
+# Loads the completions in zsh or fish, and asks what they offer.
+# Argument 1: the shell. Argument 2: code for that shell.
+# Prints: what the code prints.
+run_in_other_shell() {
+  local shell_name="$1" shell_code="$2"
+  dotyard gen-completions "$shell_name" >"$FAKE_MACHINE/completions"
+  # The completions run "dotyard list tools", so dotyard has to be on PATH.
+  env -i HOME="$FAKE_HOME" DOTYARD_REPO="$DOTFILES_REPO" TERM=dumb \
+    COMPLETIONS_FILE="$FAKE_MACHINE/completions" \
+    PATH="$(dirname "$DOTYARD_PROGRAM"):$FAKE_PATH" \
+    "$shell_name" -c "$shell_code"
+}
+
+# Skips a test when a shell isn't installed. Argument 1: the shell.
+skip_without_shell() {
+  if ! command -v "$1" >/dev/null; then
+    skip "$1 isn't installed here"
+  fi
 }
 
 @test "info shows where everything is and writes nothing" {
@@ -93,4 +114,50 @@ complete_words() {
   assert_same_text "bash zsh fish" "$(complete_words dotyard gen-completions "")"
   assert_same_text "" "$(complete_words dotyard wipe "")"
   assert_same_text "$DOTFILES_REPO/config" "$(complete_words dotyard backup "$DOTFILES_REPO/c")"
+}
+
+@test "fish completes commands, flags and tools" {
+  skip_without_shell fish
+  # shellcheck disable=SC2016  # fish fills these in
+  run run_in_other_shell fish '
+    source $COMPLETIONS_FILE
+    for command_line in "dotyard unl" "dotyard link " "dotyard link --req" "dotyard gen-completions z"
+      complete --do-complete $command_line
+    end'
+  assert_exit_code 0
+  # fish sorts what it offers, and puts a tab before the explanation.
+  assert_same_text "unlink"$'\t'"remove tools and their links
+fd
+git
+starship
+--required"$'\t'"link: also mark the tools as required
+zsh" "$output"
+}
+
+@test "zsh completes commands, flags and tools" {
+  skip_without_shell zsh
+  # _describe and compadd only work while Tab is pressed. These stand-ins print
+  # the list they are given: their last argument is its name.
+  # shellcheck disable=SC2016  # zsh fills these in
+  run run_in_other_shell zsh '
+    compdef() { : }
+    _describe() { print -l -- "${(@P)@[-1]}" }
+    compadd() { print -l -- "${(@P)@[-1]}" }
+    source $COMPLETIONS_FILE
+    # Presses Tab after these words. The last one is the word being typed.
+    press_tab() { words=("$@"); CURRENT=$#; PREFIX="$@[-1]"; _dotyard }
+    press_tab dotyard link ""
+    press_tab dotyard gen-completions ""
+    press_tab dotyard link --
+    press_tab dotyard ""'
+  assert_exit_code 0
+  assert_contains "$output" "git
+starship
+fd
+bash
+zsh
+fish
+--dry-run:"
+  assert_contains "$output" "--required:link: also mark the tools as required"
+  assert_contains "$output" "unlink:remove tools and their links"
 }
