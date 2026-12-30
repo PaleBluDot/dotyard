@@ -281,3 +281,58 @@ assert_archive_refused() {
   assert_same_text "git" "$(tools_in_config tools)"
   assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
 }
+
+@test "after a plain git pull, unlink also removes an old link to the whole folder" {
+  dotyard link git
+  rm -r "$FAKE_HOME/.config/git"
+  ln -s "$DOTFILES_REPO/config/git" "$FAKE_HOME/.config/git"
+  mkdir "$DOTFILES_REPO/archive"
+  mv "$DOTFILES_REPO/config/git" "$DOTFILES_REPO/archive/git"
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_HOME/.config/git"
+  # A link to something else stays.
+  ln -s /somewhere/else "$FAKE_HOME/.config/git"
+  dotyard unlink git
+  assert_same_text "/somewhere/else" "$(readlink "$FAKE_HOME/.config/git")"
+}
+
+@test "archive refuses files whose changes git skips" {
+  dotyard link fd
+  git -C "$DOTFILES_REPO" update-index --skip-worktree config/fd/ignore
+  assert_archive_refused "config/fd/ignore (git skips changes" fd
+  git -C "$DOTFILES_REPO" update-index --no-skip-worktree --assume-unchanged config/fd/ignore
+  assert_archive_refused "config/fd/ignore (git skips changes" fd
+}
+
+@test "archive refuses a git repo inside the tool's folder" {
+  dotyard link fd
+  git init --quiet --template= "$DOTFILES_REPO/config/fd/plugin"
+  touch "$DOTFILES_REPO/config/fd/plugin/file"
+  git -C "$DOTFILES_REPO/config/fd/plugin" add file
+  commit_in_repo "$DOTFILES_REPO/config/fd/plugin" "feat: a plugin"
+  assert_archive_refused "config/fd/plugin (a git repo of its own)" fd
+}
+
+@test "archive refuses links that would break, and leaves the others" {
+  dotyard link fd
+  local tool_folder="$DOTFILES_REPO/config/fd"
+  # These still work from archive/fd.
+  ln -s ignore "$tool_folder/good-1"
+  ln -s ../../config/git/ignore "$tool_folder/good-2"
+  ln -s "$DOTFILES_REPO/config/git" "$tool_folder/good-3"
+  ln -s /etc/passwd "$tool_folder/good-4"
+  # These don't.
+  ln -s ../git/ignore "$tool_folder/bad-1"
+  ln -s "$tool_folder/ignore" "$tool_folder/bad-2"
+  ln -s ../fd/ignore "$DOTFILES_REPO/config/git/bad-3"
+  assert_archive_refused "config/fd/bad-1 (a link to config/git/ignore)" fd
+  assert_contains "$stderr" "config/fd/bad-2 (a link to config/fd/ignore)"
+  assert_contains "$stderr" "config/git/bad-3 (a link to config/fd/ignore)"
+  assert_not_contains "$stderr" "good-"
+  rm "$tool_folder/"bad-* "$DOTFILES_REPO/config/git/bad-3"
+  run --separate-stderr dotyard archive --force fd
+  assert_exit_code 0
+  cat "$DOTFILES_REPO/archive/fd/"good-[124] >/dev/null
+  ls "$DOTFILES_REPO/archive/fd/good-3/" >/dev/null
+}

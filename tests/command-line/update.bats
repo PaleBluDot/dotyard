@@ -174,3 +174,26 @@ assert_update_stops_before_pull() {
   assert_contains "$stderr" "archive/fd is in the new commits too"
   assert_contains "$(cat "$DOTFILES_REPO/archive/fd/ignore")" "only here"
 }
+
+@test "update doesn't forget a backup that an earlier update couldn't put back" {
+  mkdir "$FAKE_HOME/.config/fd.bak"
+  echo "my own" >"$FAKE_HOME/.config/fd.bak/ignore"
+  dotyard link fd
+  archive_fd_on_origin
+  # A pretend mv that can't put the backup back.
+  printf '#!/bin/sh\ncase "$*" in *fd.bak*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$FAKE_MACHINE/commands/mv"
+  chmod 755 "$FAKE_MACHINE/commands/mv"
+  # The second one finds no link any more, only the backup.
+  for _ in first second; do
+    run --separate-stderr dotyard update
+    assert_exit_code 1
+    assert_contains "$stderr" "your backup is still at ~/.config/fd.bak"
+    assert_contains "$(tools_in_config tools)" "fd"
+  done
+  rm "$FAKE_MACHINE/commands/mv"
+  mv "$FAKE_HOME/.config/fd.bak" "$FAKE_HOME/.config/fd"
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own"
+  assert_not_contains "$(tools_in_config tools)" "fd"
+}

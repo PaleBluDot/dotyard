@@ -147,3 +147,17 @@ make_rm_fail_for() {
   assert_contains "$stderr" "couldn't make ~/.config/fd a real folder"
   assert_repo_unchanged
 }
+
+@test "unlink never deletes a clone that has the dotfiles repo in it" {
+  local clone_folder="$FAKE_HOME/plugins"
+  git init --quiet --template= "$clone_folder"
+  git -C "$clone_folder" remote add origin https://example.com/plugins.git
+  mv "$DOTFILES_REPO" "$clone_folder/my-dotfiles"
+  DOTFILES_REPO="$clone_folder/my-dotfiles"
+  dotyard link fd
+  printf '\n[[fd.clone]]\nhttps://example.com/plugins.git = ~/plugins\n' >>"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 1
+  assert_contains "$stderr" "your dotfiles repo is in ~/plugins"
+  assert_repo_unchanged
+}

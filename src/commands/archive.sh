@@ -146,7 +146,7 @@ show_file_names() {
 #   $1: the tool
 # Exit code: 1 when git failed, also when the dotfiles repo isn't a git repo.
 list_what_cannot_be_archived() {
-  local tool="$1" config_path="$DOTYARD_REPO/config/$1" other_path
+  local tool="$1" config_path="$DOTYARD_REPO/config/$1"
   list_changed_system_files "$tool"
   # git can't say anything about a path behind a link.
   if [[ -L $DOTYARD_REPO/archive ]]; then
@@ -158,12 +158,7 @@ list_what_cannot_be_archived() {
     echo "config/$tool (a link)"
     return 0
   fi
-  for other_path in "$DOTYARD_REPO/config"/*; do
-    # -ef: both are the same file or folder on the disk.
-    if [[ -L $other_path && $other_path -ef $config_path ]]; then
-      echo "config/${other_path##*/} (a link to config/$tool)"
-    fi
-  done
+  list_links_that_would_break "$tool"
   # In archive/ another ignore rule counts, or none: git add could then commit a
   # token.
   list_untracked_files "$tool" --ignored --exclude-standard |
@@ -176,10 +171,59 @@ list_what_cannot_be_archived() {
   # Mode 160000 is a submodule. Its path is also in .gitmodules.
   git -C "$DOTYARD_REPO" ls-files --stage -- "config/$tool" |
     sed -n 's/^160000 [0-9a-f]* [0-3][[:space:]]\(.*\)$/\1 (a submodule)/p' || return 1
+  # git doesn't show changes in these files, so they can differ from what it has. S is
+  # skip-worktree, and a small letter is assume-unchanged.
+  git -C "$DOTYARD_REPO" ls-files -v -- "config/$tool" |
+    sed -n 's/^[S[:lower:]] \(.*\)$/\1 (git skips changes in it; undo that with git update-index --no-skip-worktree --no-assume-unchanged)/p' || return 1
+  # git can't commit the files of a git repo inside this one. It prints only the
+  # folder of such a repo, with a / at the end.
+  list_untracked_files "$tool" --exclude-standard |
+    sed -n 's|/\("\{0,1\}\)$|\1 (a git repo of its own)|p' || return 1
   # The place it goes to, and the place it is in now for when it is brought back:
   # git can have a file that a rule fits, but wouldn't add it again.
   list_places_git_would_ignore "$tool" config archive || return 1
   list_places_git_would_ignore "$tool" config config || return 1
+}
+
+# Prints the links in config/ that would lead nowhere once a tool is in archive/, one
+# per line: links in its folder to something that they don't reach from there, and
+# links in other folders to this one. Leaves out links that are broken already.
+#   $1: the tool
+list_links_that_would_break() {
+  local config_folder link_path link_target real_target place leads_to_tool goes_through_config
+  config_folder="$(resolve_symlinks "$DOTYARD_REPO/config")"
+  # -print0 and -d '': a name can have a line break in it.
+  while IFS= read -r -d '' link_path; do
+    [[ -e $link_path ]] || continue
+    link_target="$(readlink "$link_path")"
+    # A full path, or one that goes up and names config/ again, still leads to
+    # config/ after the move. Any other one starts from where the link is.
+    case "$link_target" in
+      /* | *../config/*) goes_through_config=true ;;
+      *) goes_through_config=false ;;
+    esac
+    if [[ $link_target != /* ]]; then
+      link_target="$(dirname "$link_path")/$link_target"
+    fi
+    real_target="$(resolve_symlinks "$link_target")"
+    # Something outside config/ is still there after the move.
+    [[ $real_target == "$config_folder"/* ]] || continue
+    leads_to_tool=false
+    if [[ $real_target/ == "$config_folder/$1"/* ]]; then
+      leads_to_tool=true
+    fi
+    place="${link_path#"$config_folder"/}"
+    # Between two files of the tool only a path through config/ breaks. From the tool
+    # to another one it is the other way around.
+    if [[ $place == "$1"/* && $leads_to_tool != "$goes_through_config" ]]; then
+      continue
+    fi
+    if [[ $place != "$1"/* && $leads_to_tool == false ]]; then
+      continue
+    fi
+    set_text_without_control_characters "config/$place (a link to config/${real_target#"$config_folder"/})"
+    echo "$TEXT_WITHOUT_CONTROL_CHARACTERS"
+  done < <(find "$config_folder" -type l -print0)
 }
 
 # Prints where git would ignore the files of a tool after a move, with the ignore
@@ -319,8 +363,31 @@ put_away_tools_archived_elsewhere() {
       log info "$tool is archived in the new commits: removing its links and taking it off dotyard.conf"
     fi
     remove_all_links_of_tool "$tool" || return 1
+    check_no_backup_is_left "$tool" || return 1
     move_tool_to_config_list "$tool" none || return 1
   done
+}
+
+# Checks that the backups of a tool are back in their places, now that its links are
+# gone. One that an earlier update couldn't put back would be forgotten after the
+# pull.
+#   $1: the tool
+# Exit code: 1 when one is still there, after naming each of them.
+check_no_backup_is_left() {
+  local tool="$1" destination backup_path all_are_back=true
+  # A dry run hasn't put them back.
+  if [[ $DRY_RUN == true ]]; then
+    return 0
+  fi
+  while IFS=$'\t' read -r _ destination; do
+    # The backup of a system file is in another place.
+    backup_path="$HOME/$destination$BACKUP_SUFFIX"
+    if [[ $destination != /* && (-e $backup_path || -L $backup_path) ]]; then
+      log error "$tool: your backup is still at $(shorten_home_path "$backup_path"); put it back or move it away"
+      all_are_back=false
+    fi
+  done < <(list_tool_links "$tool")
+  [[ $all_are_back == true ]]
 }
 
 # Checks that a pull that archives a tool takes all of its files along. A file that
