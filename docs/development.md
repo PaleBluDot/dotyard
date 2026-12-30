@@ -13,6 +13,7 @@ combining them.
 | `src/link/` | Linking configs, and setting up one tool. |
 | `src/theme/` | Colour themes on machines without Omarchy. |
 | `src/setup/` | Setting up dotyard itself, git signing and SSH keys. |
+| `src/backup/` | Backing up and restoring files. |
 | `src/ui/` | What the user sees and answers. |
 | `src/commands/` | The commands. A long one has more than one file. |
 | `src/main.sh` | Reads the command line and runs the command |

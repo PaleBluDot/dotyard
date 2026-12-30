@@ -18,6 +18,8 @@ cmd_help() {
     update) show_help_for_update ;;
     status) show_help_for_status ;;
     doctor) show_help_for_doctor ;;
+    backup) show_help_for_backup ;;
+    restore) show_help_for_restore ;;
     list) show_help_for_list ;;
     help) show_help_for_help ;;
     *)
@@ -44,6 +46,8 @@ Commands:
   wipe                  undo everything dotyard set up here (for re-testing)
   status [tool]         what's installed and linked
   doctor [tool]         check (and fix) what dotyard needs
+  backup <folder>       copy the files listed in backup.yml to a folder
+  restore <folder>      put the files of a backup back
   list <type>           names only: aliases, functions or tools
   help [command]        this overview, or help for one command
 

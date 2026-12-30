@@ -48,7 +48,7 @@ show_version_if_asked() {
 #   $1: the command
 check_command_exists() {
   case "$1" in
-    interactive | link | unlink | update | wipe | status | doctor | help | add | remove | list) ;;
+    interactive | link | unlink | update | wipe | status | doctor | help | add | remove | list | backup | restore) ;;
     install | uninstall)
       log error "'$1' is gone: use 'dotyard link' (installs and links) or 'dotyard unlink' (removes and unlinks)"
       exit 2
@@ -71,6 +71,15 @@ check_command_exists() {
 #   $1: the command
 prepare_command() {
   local command_name="$1"
+  # These two don't use the list of tools. They must not make a settings file
+  # either: it would be newer than the one in the backup, so restore would skip
+  # that one.
+  case "$command_name" in
+    backup | restore)
+      warn_unused_flags "$command_name"
+      return 0
+      ;;
+  esac
   case "$command_name" in
     interactive | update) print_banner ;;
     help | status | doctor) print_version_title ;;
