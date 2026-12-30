@@ -108,11 +108,15 @@ show_and_log_output_line() {
 # Exit code: the command's, or 0 in a dry run.
 run_cmd() {
   SOMETHING_CHANGED=true
+  # safe_git and safe_gh are functions of dotyard that run git and gh. Show those names,
+  # so that the user can copy the command.
+  local shown_command="$*"
+  shown_command="${shown_command#safe_}"
   if [[ $DRY_RUN == true ]]; then
-    log info "dry run, would run: $*"
+    log info "dry run, would run: $shown_command"
     return 0
   fi
-  log info "running: $*"
+  log info "running: $shown_command"
   local output_line exit_code=0
   # Ctrl-C reaches dotyard and the command. Bash runs this trap when the command has
   # ended. It is needed because the exit code doesn't always tell: a program can end
@@ -139,7 +143,7 @@ run_cmd() {
   fi
   # 130 is a command that was ended by an interrupt that only the command got.
   if [[ $COMMAND_WAS_INTERRUPTED == true || $exit_code -eq 130 ]]; then
-    stop_interrupted_run "$exit_code" "$*"
+    stop_interrupted_run "$exit_code" "$shown_command"
   fi
   return "$exit_code"
 }
