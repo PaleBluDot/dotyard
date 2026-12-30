@@ -126,11 +126,12 @@ skip_without_shell() {
     end'
   assert_exit_code 0
   # fish sorts what it offers, and puts a tab before the explanation.
-  assert_same_text "unlink"$'\t'"remove tools and their links
+  local tab=$'\t'
+  assert_same_text "unlink${tab}remove tools and their links
 fd
 git
 starship
---required"$'\t'"link: also mark the tools as required
+--required${tab}link: also mark the tools as required
 zsh" "$output"
 }
 
