@@ -55,14 +55,16 @@ run_with_sudo_if() {
 }
 
 # Asks for the sudo password, so that the sudo calls after this don't ask again.
+# Asks nothing when sudo needs no password.
 # Never call it in a dry run. Stops the run with exit code 1 when it is refused.
 #   $1: why sudo is needed, for the message
 ask_sudo_for_backup_files() {
   if [[ $EUID -eq 0 ]]; then
     return 0
   fi
-  log info "$1; sudo needs your password"
-  if ! sudo -v; then
+  # </dev/null: sudo can otherwise take what the user typed already, such as the
+  # answer to the next question. It asks for a password on the terminal itself.
+  if ! ask_sudo_password_because "$1" </dev/null; then
     log error "sudo was refused; nothing changed"
     exit 1
   fi
