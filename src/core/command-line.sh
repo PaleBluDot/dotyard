@@ -20,6 +20,7 @@ read_command_line() {
       --no-color) NO_COLOR_FLAG=true ;;
       --required) REQUIRED_FLAG=true ;;
       --help) HELP_FLAG=true ;;
+      --version) VERSION_FLAG=true ;;
       -[!-]*) read_short_flags "$argument" ;;
       -*)
         log error "unknown flag: $argument (see: dotyard --help)"
@@ -42,6 +43,7 @@ read_short_flags() {
       d) DRY_RUN=true ;;
       v) VERBOSE=true ;;
       h) HELP_FLAG=true ;;
+      V) VERSION_FLAG=true ;;
       *)
         log error "unknown flag: -$letter in $short_flags (see: dotyard --help)"
         exit 2

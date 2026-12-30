@@ -41,6 +41,7 @@ VERBOSE=false         # -v, --verbose: show every step
 NO_COLOR_FLAG=false   # --no-color: the banner without colour
 REQUIRED_FLAG=false   # --required: link adds the tools to required: in config.yml
 HELP_FLAG=false       # -h, --help: explain the command instead of running it
+VERSION_FLAG=false    # -V, --version: print the version instead of running it
 
 # true on the interactive screens: info and success messages and the output of
 # commands then go to the log only.

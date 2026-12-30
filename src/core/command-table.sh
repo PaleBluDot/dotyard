@@ -1,8 +1,10 @@
 # The one list of dotyard's commands, flags and environment variables.
 #
 # The help, the completions, the man page, dotyard info and the check whether a
-# command exists all read these tables. Only the text of dotyard <command>
-# --help is somewhere else, in commands/help-texts.sh.
+# command exists all read these tables. Two things are somewhere else:
+#   the text of dotyard <command> --help   in commands/help-texts.sh
+#   setting a variable for each flag       in read_command_line, in
+#                                          core/command-line.sh
 
 # Prints one line per command, in the order help shows them, with | between:
 #   group       commands with the same group are shown together, so keep the
@@ -94,14 +96,4 @@ command_has_flag() {
     fi
   done < <(print_command_table)
   return 1
-}
-
-# Says whether a command only prints. Such a command must not write anything: no
-# settings file, and no log either.
-#   $1: the command
-command_only_prints() {
-  case "$1" in
-    info | list | gen-completions) return 0 ;;
-    *) return 1 ;;
-  esac
 }

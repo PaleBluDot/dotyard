@@ -29,20 +29,6 @@ add_command_folder_to_path() {
   esac
 }
 
-# Shows the version and stops the run when --version or -V is on the command line.
-# Nothing is read or written for it, not even the log.
-#   $@: the command line
-show_version_if_asked() {
-  local argument
-  for argument in "$@"; do
-    if [[ $argument == --version || $argument == -V ]]; then
-      find_dotfiles_repo
-      echo "dotyard $(print_dotfiles_version)"
-      exit 0
-    fi
-  done
-}
-
 # Stops the run with exit code 2 when a command doesn't exist, before anything
 # is written.
 #   $1: the command
@@ -70,16 +56,31 @@ check_command_exists() {
   esac
 }
 
+# Says whether a command only prints. Such a command must not write anything: no
+# settings file, and no log either.
+#   $1: the command
+command_only_prints() {
+  case "$1" in
+    info | list | gen-completions) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Does what has to happen before a command: shows its title, reads the settings,
 # and makes config.yml match the tools that are installed.
 #   $1: the command
 prepare_command() {
   local command_name="$1"
-  # These don't use the list of tools. backup and restore must not make a
-  # settings file either: it would be newer than the one in the backup, so
-  # restore would skip that one.
+  # Of the commands that only print, only list uses the list of tools.
+  if command_only_prints "$command_name" && [[ $command_name != list ]]; then
+    warn_unused_flags "$command_name"
+    return 0
+  fi
   case "$command_name" in
-    backup | restore | info | gen-completions)
+    # These don't use the list of tools either, and must not make a settings
+    # file: it would be newer than the one in the backup, so restore would skip
+    # that one.
+    backup | restore)
       warn_unused_flags "$command_name"
       return 0
       ;;
@@ -109,18 +110,24 @@ prepare_command() {
 main() {
   restart_without_sudo "$@"
   add_command_folder_to_path
-  show_version_if_asked "$@"
   read_command_line "$@"
   local original_command_line="$*"
   # From here on, $1 is the command and the rest are its arguments. The + form
   # is for Bash 3.2, where an empty list counts as a variable that isn't set.
   set -- ${COMMAND_ARGUMENTS[@]+"${COMMAND_ARGUMENTS[@]}"}
-  # Help comes before anything else, so it writes nothing and runs nothing.
+  # The version and the help come before anything else, so they write nothing,
+  # not even the log, and run no command.
+  if [[ $VERSION_FLAG == true ]]; then
+    find_dotfiles_repo
+    echo "dotyard $(print_dotfiles_version)"
+    exit 0
+  fi
   if [[ $HELP_FLAG == true ]]; then
     show_help "${1:-}"
     exit 0
   fi
   COMMAND_NAME="${1:-interactive}"
+  check_command_exists "$COMMAND_NAME"
   if [[ $# -gt 0 ]]; then
     shift
   fi
@@ -135,7 +142,6 @@ main() {
 
   find_dotfiles_repo
   detect_platform
-  check_command_exists "$COMMAND_NAME"
   # From "curl ... | bash": install dotyard and stop. Not when the user only
   # asked for something to read, such as dotyard info.
   if [[ $RUNNING_FROM_FILE != true ]] && ! command_only_prints "$COMMAND_NAME"; then
