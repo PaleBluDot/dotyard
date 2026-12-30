@@ -18,13 +18,14 @@ COPY install-test-tools /usr/local/bin/
 RUN install-test-tools /opt/test-tools
 
 # ─── Debian ─────────────────────────────────────────────────────────────
+# zsh and fish are there to test their completions.
 FROM debian:trixie-slim AS debian
 # tests/run fills in today's date, so Docker's saved copy of the package list
 # is at most a day old. An older list names versions that are gone.
 ARG PACKAGE_LIST_DATE
 RUN echo "package list of $PACKAGE_LIST_DATE" \
   && apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl git sudo
+  && apt-get install -y --no-install-recommends ca-certificates curl git sudo zsh fish
 COPY --from=test-tools /opt/test-tools /opt/test-tools
 COPY prepare-test-image /tmp/
 RUN /tmp/prepare-test-image

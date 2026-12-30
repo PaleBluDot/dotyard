@@ -14,10 +14,12 @@ set -o errtrace
 DOTYARD_VERSION="0.0.0-dev"
 
 # ─── The dotfiles repo ──────────────────────────────────────────────────
-# Where to look for it, and its URL. DOTYARD_REPO (the folder) and
-# DOTYARD_REPO_URL in the environment override them.
+# Where to look for it. DOTYARD_REPO in the environment overrides this.
 readonly SUGGESTED_REPO_DIR="$HOME/Projects/github.com/PaleBluDot/dotfiles"
-readonly DEFAULT_REPO_URL="https://github.com/PaleBluDot/dotfiles.git"
+
+# DOTYARD_REPO as it was in the environment, for dotyard info. Later in the run
+# it is the folder that was found.
+REPO_FROM_ENVIRONMENT="${DOTYARD_REPO:-}"
 
 # dotyard's own repo on GitHub, its releases, and the folder that the curl
 # install puts a release in.
@@ -43,6 +45,8 @@ FORCE=false           # --force: no questions, no backups
 VERBOSE=false         # -v, --verbose: show every step
 NO_COLOR_FLAG=false   # --no-color: the banner without colour
 REQUIRED_FLAG=false   # --required: link adds the tools to required: in config.yml
+HELP_FLAG=false       # -h, --help: explain the command instead of running it
+VERSION_FLAG=false    # -V, --version: print the version instead of running it
 CHECK_ONLY=false      # --check: self-update only says whether there is a newer dotyard
 WANTED_VERSION=""     # --version X.Y.Z after self-update: the version to install
 

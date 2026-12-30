@@ -3,7 +3,8 @@
 # on it and check the result. Every .bats file loads this.
 #
 # The tests only use dotyard's command line and look at the files, output and
-# exit code. They never call its functions, so its code can change freely.
+# exit code. They never call its functions, so its code can change freely. The
+# one exception is list_commands, for tests that go through every command.
 #
 # Settings, from the environment:
 #   DOTYARD_BIN   the dotyard file to test. Default: a fresh scripts/build.

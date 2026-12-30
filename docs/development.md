@@ -21,6 +21,7 @@ combining them.
 | `dotyard` | The launcher: runs dotyard from a clone, without building |
 | `bootstrap.ps1` | Installs dotyard on Windows. Released as it is, not built |
 | `scripts/build` | Combines `src/` into `dist/dotyard`. Not part of a release |
+| `scripts/build-man-and-completions` | Writes the man page and completions for a release |
 
 Every file starts with a comment on what it is for. See
 [Names and comments](#names-and-comments).
@@ -66,13 +67,20 @@ the `src/` file when dotyard runs from a clone.
 ## Add a command
 
 1. Write `cmd_<name>` in `src/commands/<name>.sh` and add it to `modules.list`.
-2. In `src/main.sh`, add the name to `check_command_exists`. `main` then runs
-   `cmd_<name>`. `prepare_command` says what a command needs first, such as the
-   package list. Check that it fits.
-3. In `src/commands/help-texts.sh`, add `show_help_for_<name>`. In
-   `src/commands/help.sh`, call it from `cmd_help` and add the command to the
-   overview.
-4. In `src/core/command-line.sh`, add it to the flags it supports.
+   A `-` in the name becomes `_` in every function name.
+2. In `src/core/command-table.sh`, add a line for it: its group, arguments,
+   flags and a summary. The help, the completions, the man page and the check
+   whether a command exists all read that table. If the command only prints, add
+   it to `command_only_prints` in `src/main.sh` too: then it writes no log or settings.
+3. In `src/commands/help-texts.sh`, add `show_help_for_<name>`.
+4. In `src/main.sh`, check that what `prepare_command` does first, such as
+   reading the settings, fits the command.
+
+The groups are Getting started (interactive, and later setup, init and config),
+Tools, Maintenance and About dotyard.
+
+A new flag goes in `print_flag_table`, in the same file, and in
+`read_command_line`, in `src/core/command-line.sh`.
 
 ## Use the files that ship with dotyard
 

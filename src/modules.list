@@ -11,6 +11,7 @@ core/end-of-run.sh
 core/find-dotfiles-repo.sh
 core/detect-platform.sh
 core/run-command.sh
+core/command-table.sh
 core/command-line.sh
 core/find-dotyard-files.sh
 core/show-version.sh
@@ -89,6 +90,8 @@ ui/apply-setup.sh
 # The commands. A long one has more than one file.
 commands/help.sh
 commands/help-texts.sh
+commands/info.sh
+commands/gen-completions.sh
 commands/interactive.sh
 commands/link.sh
 commands/unlink.sh
