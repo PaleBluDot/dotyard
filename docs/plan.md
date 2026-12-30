@@ -56,7 +56,7 @@ packages, shell completions, and written records of design decisions.
 | mise, npm, cargo and other language tools are package manager options | 2026-12-30 |
 | Every commit on `main` is signed, with no bypass | 2026-12-28 |
 | No license for now | 2026-12-27 |
-| The name is `dotyard`. It shares no files, folders or commands with `dotfiles` | 2026-12-30 |
+| The name is `dotyard`. It shares no files, folders, commands or environment variables with `dotfiles` | 2026-12-30 |
 
 ## 3. What goes where
 
@@ -99,7 +99,7 @@ config/dotfiles/hooks/<tool>.sh   optional extra steps
 
 - `manifest.yml` gets a `version: 1` line, so a dotyard that is too old or too
   new refuses with a clear message.
-- The dotfiles repo is found from `DOTFILES`, then `repo:` in `config.yml`,
+- The dotfiles repo is found from `DOTYARD_REPO`, then `repo:` in `config.yml`,
   then by asking.
 - On the first run, the tool lists and settings are copied from
   `~/.config/dotfiles/config.yml`. That file is left alone, so dotyard and the
@@ -203,7 +203,9 @@ list exists for pacman only; apt, dnf and brew still need it.
 
 - A hook runs after its tool's package and links. A tool can be only a hook.
 - It receives `--dry-run`, `--verbose` and `--force`, and variables such as
-  `DOTFILES`, `DOTFILES_PLATFORM`, `DOTFILES_COMMAND` and `PKG_MANAGER`.
+  `DOTYARD_REPO`, `DOTYARD_PLATFORM`, `DOTYARD_COMMAND` and `PKG_MANAGER`.
+  Hooks that still read the old `DOTFILES_*` names get those too, only while
+  they run.
 - It prints nothing when there is nothing to do. `next: …` lines go to Next
   steps.
 

@@ -6,13 +6,11 @@
 set -euo pipefail
 set -o errtrace
 
-# ─── First run (plan Section 2) ─────────────────────────────────────────
-# A bare machine's first run asks where to clone; this is only the suggested
-# answer. DOTFILES / DOTFILES_REPO / DOTFILES_BRANCH in the environment skip
-# the question or override the source (testing, other paths).
-readonly SUGGESTED_DOTFILES_DIR="$HOME/Projects/github.com/PaleBluDot/dotfiles"
-readonly DEFAULT_DOTFILES_REPO="https://github.com/PaleBluDot/dotfiles.git"
-ORIG_ARGS=()   # the arguments as given, for re-running from the clone
+# ─── The dotfiles repo ──────────────────────────────────────────────────
+# Where to look for it, and its URL. DOTYARD_REPO (the folder) and
+# DOTYARD_REPO_URL in the environment override them.
+readonly SUGGESTED_REPO_DIR="$HOME/Projects/github.com/PaleBluDot/dotfiles"
+readonly DEFAULT_REPO_URL="https://github.com/PaleBluDot/dotfiles.git"
 ORIG_PATH="$PATH"   # PATH as the user has it (the hint in _path_check checks this)
 RUNNING_FROM_FILE=false
 
@@ -218,9 +216,9 @@ _real_dir() {
   (cd "$(dirname "$src")" 2>/dev/null && pwd -P)
 }
 
-# DOTFILES is the dotfiles repo (config/). It comes from the environment
+# DOTYARD_REPO is the dotfiles repo (config/). It comes from the environment
 # when set. Otherwise: the folder this script lives in, following symlinks,
-# then the repo ~/.local/bin/dotfiles links to, then SUGGESTED_DOTFILES_DIR,
+# then the repo ~/.local/bin/dotfiles links to, then SUGGESTED_REPO_DIR,
 # each only when it has a manifest.yml.
 # SCRIPT_DIR is the folder this script lives in, for its own command link.
 SCRIPT_DIR=""
@@ -229,48 +227,47 @@ resolve_dotfiles() {
     RUNNING_FROM_FILE=true
     SCRIPT_DIR="$(_real_dir "${BASH_SOURCE[0]}")"
   fi
-  if [[ -n ${DOTFILES:-} ]]; then
-    log debug "DOTFILES from the environment: $DOTFILES"
-    # On a first run (curl | bash) the clone doesn't exist yet: no warning.
-    if [[ $RUNNING_FROM_FILE == true && ! -d $DOTFILES ]]; then
-      log warn "DOTFILES is set to $DOTFILES, but that folder doesn't exist"
+  if [[ -n ${DOTYARD_REPO:-} ]]; then
+    log debug "DOTYARD_REPO from the environment: $DOTYARD_REPO"
+    if [[ $RUNNING_FROM_FILE == true && ! -d $DOTYARD_REPO ]]; then
+      log warn "DOTYARD_REPO is set to $DOTYARD_REPO, but that folder doesn't exist"
     fi
   else
-    DOTFILES=""
+    DOTYARD_REPO=""
     if [[ $RUNNING_FROM_FILE == true ]]; then
       local dir="" link="$HOME/.local/bin/dotfiles"
       if [[ -L $link && -e $link ]]; then
         dir="$(_real_dir "$link")" || dir=""
       fi
       if [[ -f $SCRIPT_DIR/config/dotfiles/manifest.yml ]]; then
-        DOTFILES="$SCRIPT_DIR"
-        log debug "DOTFILES not set; using the script's folder: $DOTFILES"
+        DOTYARD_REPO="$SCRIPT_DIR"
+        log debug "DOTYARD_REPO not set; using the script's folder: $DOTYARD_REPO"
       elif [[ -n $dir && -f $dir/config/dotfiles/manifest.yml ]]; then
-        DOTFILES="$dir"
-        log debug "DOTFILES not set; using the repo ~/.local/bin/dotfiles links to: $DOTFILES"
-      elif [[ -f $SUGGESTED_DOTFILES_DIR/config/dotfiles/manifest.yml ]]; then
-        DOTFILES="$SUGGESTED_DOTFILES_DIR"
-        log debug "DOTFILES not set; using the suggested folder: $DOTFILES"
+        DOTYARD_REPO="$dir"
+        log debug "DOTYARD_REPO not set; using the repo ~/.local/bin/dotfiles links to: $DOTYARD_REPO"
+      elif [[ -f $SUGGESTED_REPO_DIR/config/dotfiles/manifest.yml ]]; then
+        DOTYARD_REPO="$SUGGESTED_REPO_DIR"
+        log debug "DOTYARD_REPO not set; using the suggested folder: $DOTYARD_REPO"
       else
-        log debug "DOTFILES not set and no dotfiles repo found"
+        log debug "DOTYARD_REPO not set and no dotfiles repo found"
       fi
     else
-      log debug "DOTFILES not set and the script isn't running from a file (curl | bash?)"
+      log debug "DOTYARD_REPO not set and the script isn't running from a file (curl | bash?)"
     fi
   fi
 
   # Two files: every tool (manifest.yml, in the repo), and what this machine
   # uses (config.yml, a real file in ~/.config/dotyard, never committed).
-  if [[ -n $DOTFILES ]]; then
-    DOTYARD_TOOLS="$DOTFILES/config/dotfiles/manifest.yml"
-    HOOKS_DIR="$DOTFILES/config/dotfiles/hooks"
+  if [[ -n $DOTYARD_REPO ]]; then
+    DOTYARD_TOOLS="$DOTYARD_REPO/config/dotfiles/manifest.yml"
+    HOOKS_DIR="$DOTYARD_REPO/config/dotfiles/hooks"
   else
     DOTYARD_TOOLS=""
     HOOKS_DIR=""
   fi
   CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotyard"
   DOTYARD_CONFIG="$CONFIG_DIR/config.yml"
-  export DOTFILES DOTYARD_CONFIG
+  export DOTYARD_REPO DOTYARD_CONFIG
   log debug "DOTYARD_TOOLS: ${DOTYARD_TOOLS:-<none>} DOTYARD_CONFIG: $DOTYARD_CONFIG"
 }
 
@@ -373,7 +370,7 @@ detect_os() {
     PLATFORM_KEYS+="linux "
   fi
   PLATFORM_KEYS+="all"
-  export DOTFILES_PLATFORM="$PLATFORM"
+  export DOTYARD_PLATFORM="$PLATFORM"
 
   export DOTYARD_OS DOTYARD_DISTRO
   log debug "DOTYARD_OS=${DOTYARD_OS:-<unknown>} DOTYARD_DISTRO=${DOTYARD_DISTRO:-<none>} package manager=${PKG_MANAGER:-<none>} platform=${PLATFORM:-<none>}"
@@ -790,7 +787,7 @@ _link_flags_get() {
   _name_id "$src"
   var="CFG_F_$NAME_ID"
   if [[ -z ${!var:-} ]]; then
-    src_path="$DOTFILES/config/$src"
+    src_path="$DOTYARD_REPO/config/$src"
     printf -v "$var" '%s' "-"
     if [[ -f $src_path ]]; then
       if grep -q 'op://' "$src_path" 2>/dev/null; then
@@ -1002,7 +999,7 @@ EOF
 # made from the template first.
 _config_write() {
   local required="$1" used="$2" file="$DOTYARD_CONFIG" tmp
-  if [[ -L $CONFIG_DIR && $(_physical "$CONFIG_DIR") == "$(_physical "$DOTFILES/config/dotfiles")" ]]; then
+  if [[ -L $CONFIG_DIR && $(_physical "$CONFIG_DIR") == "$(_physical "$DOTYARD_REPO/config/dotfiles")" ]]; then
     log error "$(_tilde "$CONFIG_DIR") still links into the repo; config.yml must not go in git (run: dotyard doctor)"
     return 1
   fi
@@ -1187,7 +1184,7 @@ _shell_apply() {
 # from git. Neither = a new machine: empty lists. Either way _config_sync
 # then lists only what's installed here.
 _config_migrate() {
-  if [[ -z $DOTFILES ]]; then
+  if [[ -z $DOTYARD_REPO ]]; then
     return 0
   fi
   local shown
@@ -1203,12 +1200,12 @@ _config_migrate() {
       (.tools // [] | .[] | "U\t" + (. | tostring)),
       (.settings // {} | to_entries | .[] | select((.value | tag) != "!!null") | "G\t" + .key + "\t" + (.value | tostring))' "$theirs" 2>/dev/null)" || dump=""
     from="$(_tilde "$theirs")"
-  elif [[ -f $DOTFILES/config/dotfiles/config.yaml ]]; then
-    old="$(cat "$DOTFILES/config/dotfiles/config.yaml")"
+  elif [[ -f $DOTYARD_REPO/config/dotfiles/config.yaml ]]; then
+    old="$(cat "$DOTYARD_REPO/config/dotfiles/config.yaml")"
     from="config/dotfiles/config.yaml"
   elif command -v git >/dev/null 2>&1 &&
-    rev="$(git -C "$DOTFILES" log -1 --diff-filter=D --format=%h -- config/dotfiles/config.yaml 2>/dev/null)" && [[ -n $rev ]]; then
-    old="$(git -C "$DOTFILES" show "$rev^:config/dotfiles/config.yaml" 2>/dev/null)" || old=""
+    rev="$(git -C "$DOTYARD_REPO" log -1 --diff-filter=D --format=%h -- config/dotfiles/config.yaml 2>/dev/null)" && [[ -n $rev ]]; then
+    old="$(git -C "$DOTYARD_REPO" show "$rev^:config/dotfiles/config.yaml" 2>/dev/null)" || old=""
     from="config.yaml from git (before $rev)"
   fi
 
@@ -2042,11 +2039,11 @@ _version() {
     echo "unknown"
     return 0
   fi
-  if [[ -n ${DOTFILES:-} ]]; then
-    tag="$(git -C "$DOTFILES" describe --tags --abbrev=0 2>/dev/null)" || tag=""
+  if [[ -n ${DOTYARD_REPO:-} ]]; then
+    tag="$(git -C "$DOTYARD_REPO" describe --tags --abbrev=0 2>/dev/null)" || tag=""
   fi
   if [[ -z $tag ]]; then
-    tag="$(git ls-remote --tags --refs --sort=-v:refname "${DOTFILES_REPO:-$DEFAULT_DOTFILES_REPO}" 'v*' 2>/dev/null |
+    tag="$(git ls-remote --tags --refs --sort=-v:refname "${DOTYARD_REPO_URL:-$DEFAULT_REPO_URL}" 'v*' 2>/dev/null |
       head -n 1 | sed 's|.*refs/tags/||')" || tag=""
   fi
   echo "${tag:-unknown}"
@@ -2061,14 +2058,14 @@ _title() {
 
 # The release a commit is at: the latest v* tag it contains, or nothing.
 _release_tag() {
-  git -C "$DOTFILES" describe --tags --abbrev=0 --match 'v*' "$1" 2>/dev/null || true
+  git -C "$DOTYARD_REPO" describe --tags --abbrev=0 --match 'v*' "$1" 2>/dev/null || true
 }
 
 # What changed from one commit to another, for people: the feat, fix and
 # perf commit titles (✨ feature, 🐞 fix, ⚡ faster), without the type,
 # scope or PR number. At most 10 lines, then how many more.
 _changelog() {
-  git -C "$DOTFILES" log --no-merges --format=%s "$1..$2" 2>/dev/null | awk '
+  git -C "$DOTYARD_REPO" log --no-merges --format=%s "$1..$2" 2>/dev/null | awk '
     /^(feat|fix|perf)(\([^)]*\))?!?: / {
       type = $0; sub(/[(!:].*/, "", type)
       text = $0; sub(/^[^:]*: /, "", text); sub(/ \(#[0-9]+\)$/, "", text)
@@ -2140,7 +2137,7 @@ _physical() {
 
 # Where a link's source lives: src is a path under config/.
 _src_path() {
-  echo "$DOTFILES/config/$1"
+  echo "$DOTYARD_REPO/config/$1"
 }
 
 # State of one link:
@@ -2193,7 +2190,7 @@ _tool_link_state() {
 # _tool_link_state into LINK_STATE.
 LINK_STATE=""
 _tool_link_state_get() {
-  local tool="$1" src="$2" dest_path src_path="$DOTFILES/config/$2"
+  local tool="$1" src="$2" dest_path src_path="$DOTYARD_REPO/config/$2"
   case "$3" in
     /*) dest_path="$3" ;;
     *) dest_path="$HOME/$3" ;;
@@ -2485,9 +2482,9 @@ _list_usage() {
 # Every alias name in config/shell/aliases, sorted, each once. The file is
 # read, not sourced, so aliases set only for zsh or only for bash show too.
 _list_aliases() {
-  local file="$DOTFILES/config/shell/aliases"
-  if [[ -z $DOTFILES || ! -f $file ]]; then
-    log error "no aliases file${DOTFILES:+ at $file}"
+  local file="$DOTYARD_REPO/config/shell/aliases"
+  if [[ -z $DOTYARD_REPO || ! -f $file ]]; then
+    log error "no aliases file${DOTYARD_REPO:+ at $file}"
     exit 1
   fi
   sed -n 's/^[[:space:]]*alias[[:space:]]\{1,\}\([^=[:space:]]\{1,\}\)=.*/\1/p' "$file" | LC_ALL=C sort -u
@@ -2496,9 +2493,9 @@ _list_aliases() {
 # Every function: config/shell/functions/ has one file per function, named
 # after it.
 _list_functions() {
-  local dir="$DOTFILES/config/shell/functions" file
-  if [[ -z $DOTFILES || ! -d $dir ]]; then
-    log error "no functions folder${DOTFILES:+ at $dir}"
+  local dir="$DOTYARD_REPO/config/shell/functions" file
+  if [[ -z $DOTYARD_REPO || ! -d $dir ]]; then
+    log error "no functions folder${DOTYARD_REPO:+ at $dir}"
     exit 1
   fi
   for file in "$dir"/*; do
@@ -2573,7 +2570,7 @@ _nearest_existing() {
 _inside_repo() {
   local path repo
   path="$(_physical "$(_nearest_existing "$1")")"
-  repo="$(_physical "$DOTFILES")"
+  repo="$(_physical "$DOTYARD_REPO")"
   case "$path/" in
     "$repo/"*) return 0 ;;
     *) return 1 ;;
@@ -3006,7 +3003,7 @@ _inject_path() {
   local dest_path="$HOME/$3" shown="~/$3" tmp err src_hash
   local first="# GENERATED FILE: do not edit. Changes here are overwritten."
   if [[ ! -f $src_path ]]; then
-    log error "$tool: source ${src_path#"$DOTFILES"/} doesn't exist"
+    log error "$tool: source ${src_path#"$DOTYARD_REPO"/} doesn't exist"
     return 1
   fi
   src_hash="$(_sha256 <"$src_path")"
@@ -3029,14 +3026,14 @@ _inject_path() {
   fi
   CHANGED=true
   if [[ $DRY_RUN == true ]]; then
-    log info "dry run, would fill $shown from ${src_path#"$DOTFILES"/} with op inject (owner-only)"
+    log info "dry run, would fill $shown from ${src_path#"$DOTYARD_REPO"/} with op inject (owner-only)"
     return 0
   fi
 
   _op_signin || true
   mkdir -p "$(dirname "$dest_path")"
   tmp="$(mktemp "$(dirname "$dest_path")/.dotyard-inject.XXXXXX")"
-  log info "running: op inject -i ${src_path#"$DOTFILES"/} -o $shown"
+  log info "running: op inject -i ${src_path#"$DOTYARD_REPO"/} -o $shown"
   if ! err="$(op inject -f -i "$src_path" -o "$tmp" 2>&1 >/dev/null)"; then
     rm -f "$tmp"
     log error "$tool: op inject failed for $shown (is 1Password unlocked?): $err"
@@ -3068,7 +3065,7 @@ _inject_path() {
   chmod 600 "$tmp.full"
   rm -f "$tmp"
   mv -f "$tmp.full" "$dest_path"
-  log success "$tool: filled $shown from ${src_path#"$DOTFILES"/} (owner-only)"
+  log success "$tool: filled $shown from ${src_path#"$DOTYARD_REPO"/} (owner-only)"
 }
 
 # Folders (under $HOME) that must stay owner-only: the 1Password CLI
@@ -3113,7 +3110,7 @@ _link_path() {
   shown="~/$dest"
 
   if [[ ! -e $src_path ]]; then
-    log error "$tool: source ${src_path#"$DOTFILES"/} doesn't exist"
+    log error "$tool: source ${src_path#"$DOTYARD_REPO"/} doesn't exist"
     return 1
   fi
 
@@ -3207,7 +3204,7 @@ _link_path() {
   fi
   run_cmd ln -s "$src_path" "$dest_path"
   if [[ $DRY_RUN != true ]]; then
-    log success "$tool: linked $shown -> ${src_path#"$DOTFILES"/}"
+    log success "$tool: linked $shown -> ${src_path#"$DOTYARD_REPO"/}"
     if [[ $VERBOSE == true ]]; then
       out "$(ls -ld "$dest_path")"
     fi
@@ -3235,7 +3232,7 @@ _clone_one() {
   # Inside the repo (through a linked folder) the clone must be gitignored,
   # or it would show up as a nested repo in git status.
   if [[ $DRY_RUN != true ]] && _inside_repo "$(dirname "$dest_path")" &&
-    ! git -C "$DOTFILES" check-ignore -q "$(_physical "$(dirname "$dest_path")")/$(basename "$dest_path")" 2>/dev/null; then
+    ! git -C "$DOTYARD_REPO" check-ignore -q "$(_physical "$(dirname "$dest_path")")/$(basename "$dest_path")" 2>/dev/null; then
     log warn "$tool: $shown is inside the repo but not gitignored; add it to .gitignore"
   fi
   if ! command -v git >/dev/null 2>&1; then
@@ -3268,7 +3265,7 @@ _unfold_tool_link() {
     [[ $'\n'$UNFOLDED$'\n' == *$'\n'"$parent"$'\n'* ]] && continue
     if [[ -L $parent ]]; then
       target="$(_physical "$parent")"
-      if [[ $target == "$(_physical "$DOTFILES/config/$tool")" ]]; then
+      if [[ $target == "$(_physical "$DOTYARD_REPO/config/$tool")" ]]; then
         # Clones under the folder. One inside another (a plugin inside
         # oh-my-zsh) moves along with it, so it isn't moved on its own.
         moves=""
@@ -3283,7 +3280,7 @@ _unfold_tool_link() {
           done <<<"$moves"
           [[ $skip == true ]] && continue
           # Only what git ignores: never move something the repo tracks.
-          git -C "$DOTFILES" check-ignore -q "$old" 2>/dev/null || continue
+          git -C "$DOTYARD_REPO" check-ignore -q "$old" 2>/dev/null || continue
           moves+="$old"$'\t'"$new"$'\n'
         done < <(tool_clones "$tool")
         run_cmd rm "$parent"
@@ -3297,7 +3294,7 @@ _unfold_tool_link() {
           run_cmd mkdir -p "$(dirname "$new")"
           run_cmd mv "$old" "$new"
           if [[ $DRY_RUN != true ]]; then
-            log info "$tool: moved the clone ${old#"$(_physical "$DOTFILES")"/} out of the repo to $(_tilde "$new")"
+            log info "$tool: moved the clone ${old#"$(_physical "$DOTYARD_REPO")"/} out of the repo to $(_tilde "$new")"
           fi
         done <<<"$moves"
       fi
@@ -3326,7 +3323,7 @@ _unlink_old_folder_link() {
     parent="$(dirname "$HOME/$dest")"
     [[ $'\n'$done_list$'\n' == *$'\n'"$parent"$'\n'* ]] && continue
     done_list+="$parent"$'\n'
-    if [[ -L $parent && $(_physical "$parent") == "$(_physical "$DOTFILES/config/$tool")" ]]; then
+    if [[ -L $parent && $(_physical "$parent") == "$(_physical "$DOTYARD_REPO/config/$tool")" ]]; then
       CHANGED=true
       run_cmd rm "$parent"
       if [[ $DRY_RUN != true ]]; then
@@ -3359,7 +3356,7 @@ _unclone_tool() {
       ok=false
       continue
     fi
-    if _inside_repo "$path" && ! git -C "$DOTFILES" check-ignore -q "$(_physical "$path")" 2>/dev/null; then
+    if _inside_repo "$path" && ! git -C "$DOTYARD_REPO" check-ignore -q "$(_physical "$path")" 2>/dev/null; then
       log warn "$tool: $shown is inside the repo and not gitignored; left it alone"
       ok=false
       continue
@@ -3398,16 +3395,27 @@ _link_configs() {
 # ─── hooks: config/dotfiles/hooks/<tool>.sh ─────────────────────────────
 # Runs, when it exists, after the tool's package and links (link, update,
 # interactive). Gets --dry-run, --verbose and --force as given to dotyard,
-# and DOTFILES, DOTYARD_OS, DOTFILES_PLATFORM, DOTFILES_TOOL,
-# DOTFILES_COMMAND (link, update or interactive) and PKG_MANAGER in its
-# environment. Its output shows as it runs (and goes to
+# and DOTYARD_REPO, DOTYARD_OS, DOTYARD_PLATFORM, DOTYARD_TOOL,
+# DOTYARD_COMMAND (link, update or interactive) and PKG_MANAGER in its
+# environment, plus the old names (see _hook_env). Its output shows as it runs (and goes to
 # the log; the interactive screen shows it with -v only). A line
 # "next: <text>" goes to the Next steps list at the end instead. A hook
 # prints nothing when there's nothing to do (link, update and the
-# interactive setup run it on every pass; DOTFILES_COMMAND tells them
+# interactive setup run it on every pass; DOTYARD_COMMAND tells them
 # apart); anything else it prints counts as a change. An exit code other
 # than 0 = the tool failed.
 NEXT_STEPS=""
+
+# Run a hook from the dotfiles repo. Those hooks still read the DOTFILES_*
+# names, so they are set for that one command only: dotyard itself never
+# reads them, and nothing else sees them.
+_hook_env() {
+  DOTFILES="$DOTYARD_REPO" DOTFILES_PLATFORM="${DOTYARD_PLATFORM:-}" \
+    DOTFILES_TOOL="${DOTYARD_TOOL:-}" DOTFILES_COMMAND="${DOTYARD_COMMAND:-}" \
+    DOTFILES_THEME_SET="${DOTYARD_THEME_SET:-}" \
+    DOTFILES_THEME_NO_RELOAD="${DOTYARD_THEME_NO_RELOAD:-}" "$@"
+}
+
 _run_hook() {
   local tool="$1" hook="$HOOKS_DIR/$1.sh" line code_file code=0 printed=false
   local -a args=()
@@ -3438,7 +3446,7 @@ _run_hook() {
         _log_to_file "INFO" "  $tool hook> $line"
         ;;
     esac
-  done < <(DOTFILES_TOOL="$tool" DOTFILES_COMMAND="$LOG_CMD" PKG_MANAGER="$PKG_MANAGER" bash "$hook" ${args[@]+"${args[@]}"} </dev/null 2>&1
+  done < <(DOTYARD_TOOL="$tool" DOTYARD_COMMAND="$LOG_CMD" PKG_MANAGER="$PKG_MANAGER" _hook_env bash "$hook" ${args[@]+"${args[@]}"} </dev/null 2>&1
     echo "$?" >"$code_file")
   code="$(cat "$code_file" 2>/dev/null)" || code=1
   rm -f "$code_file"
@@ -3503,11 +3511,10 @@ trap - ERR EXIT
 set -u
 
 NAME="theme-set"
-DOTFILES_DIR="$DOTFILES"
-THEMES_DIR="$DOTFILES_DIR/config/omarchy/themes"
-TEMPLATES_DIR="$DOTFILES_DIR/config/theme/templates"
-TOOLS_FILE="$DOTFILES_DIR/config/theme/tools"
-HOOK="$DOTFILES_DIR/config/omarchy/hooks/theme-set.d/60-dotfiles-theme"
+THEMES_DIR="$DOTYARD_REPO/config/omarchy/themes"
+TEMPLATES_DIR="$DOTYARD_REPO/config/theme/templates"
+TOOLS_FILE="$DOTYARD_REPO/config/theme/tools"
+HOOK="$DOTYARD_REPO/config/omarchy/hooks/theme-set.d/60-dotfiles-theme"
 STATE_DIR="$HOME/.local/state/omarchy/current"
 THEME_DIR="$STATE_DIR/theme"
 
@@ -4059,18 +4066,13 @@ apply_theme() {
   printf '%s\n' "$THEME" >"$STATE_DIR/theme.name.$$" && mv "$STATE_DIR/theme.name.$$" "$STATE_DIR/theme.name"
 
   # The same hook Omarchy runs after a theme change (starship, bat, tmux,
-  # the local VS Code themes). DOTFILES_THEME_SET=1: everything is rendered,
-  # no --extras run needed. DOTFILES_PLATFORM=mac: vscode.sh looks for the
-  # app's own CLI too, as it does under dotyard.
-  if [ "$(uname -s)" = Darwin ]; then
-    DOTFILES_PLATFORM="${DOTFILES_PLATFORM:-mac}"
-    export DOTFILES_PLATFORM
-  fi
+  # the local VS Code themes). DOTYARD_THEME_SET=1: everything is rendered,
+  # no --extras run needed.
   if [ -f "$HOOK" ]; then
     if [ "$RELOAD" = true ]; then
-      DOTFILES_THEME_SET=1 bash "$HOOK" "$THEME"
+      DOTYARD_THEME_SET=1 _hook_env bash "$HOOK" "$THEME"
     else
-      DOTFILES_THEME_SET=1 DOTFILES_THEME_NO_RELOAD=1 bash "$HOOK" "$THEME"
+      DOTYARD_THEME_SET=1 DOTYARD_THEME_NO_RELOAD=1 _hook_env bash "$HOOK" "$THEME"
     fi
   fi
   vscode_theme
@@ -4218,14 +4220,14 @@ _render_theme() {
     log debug "theme: no settings.theme in config.yml; nothing to render"
     return 0
   fi
-  local colors="$DOTFILES/config/omarchy/themes/$theme/colors.toml"
+  local colors="$DOTYARD_REPO/config/omarchy/themes/$theme/colors.toml"
   if [[ ! -f $colors ]]; then
     log warn "theme: the theme is $theme, but config/omarchy/themes/$theme/colors.toml doesn't exist"
     return 0
   fi
   local stamp tpl tools
   tools="$(theme_set --tools)"
-  stamp="$( { echo "$theme"; echo "$tools"; cat "$colors"; declare -f theme_set; cat "$DOTFILES/config/theme/tools"; for tpl in "$DOTFILES/config/theme/templates"/*.tpl; do [[ -f $tpl ]] && cat "$tpl"; done; } | _sha256)"
+  stamp="$( { echo "$theme"; echo "$tools"; cat "$colors"; declare -f theme_set; cat "$DOTYARD_REPO/config/theme/tools"; for tpl in "$DOTYARD_REPO/config/theme/templates"/*.tpl; do [[ -f $tpl ]] && cat "$tpl"; done; } | _sha256)"
   if [[ -f $THEME_STATE_DIR/.dotyard-stamp && $(<"$THEME_STATE_DIR/.dotyard-stamp") == "$stamp" ]]; then
     log debug "theme: $theme already rendered"
     return 0
@@ -4383,7 +4385,7 @@ cmd_add() {
       continue
     fi
     src_config="$HOME/.config/$tool"
-    repo_config="$DOTFILES/config/$tool"
+    repo_config="$DOTYARD_REPO/config/$tool"
 
     if [[ ! -e $src_config && ! -L $src_config ]]; then
       log error "$tool: $(_tilde "$src_config") does not exist"
@@ -4432,7 +4434,7 @@ cmd_add() {
     if [[ $DRY_RUN == true ]]; then
       log info "dry run, would copy $(_tilde "$src_config") -> config/$tool"
     else
-      run_cmd mkdir -p "$DOTFILES/config"
+      run_cmd mkdir -p "$DOTYARD_REPO/config"
       src_copy="$src_config"
       # Copy the target's contents when ~/.config/<tool> is an existing
       # symlink. The symlink itself is moved to the backup below.
@@ -4527,7 +4529,7 @@ cmd_remove() {
     fi
 
     src_config="$HOME/.config/$tool"
-    repo_config="$DOTFILES/config/$tool"
+    repo_config="$DOTYARD_REPO/config/$tool"
     bak="$src_config$BACKUP_SUFFIX"
 
     has_tool="$(_yq ".tools.\"$tool\" // \"\"" 2>/dev/null || true)"
@@ -5563,13 +5565,13 @@ PULLED=false   # update: the pull brought new commits
 UPDATE_FROM="" # update: the commit before the pull (for the summary)
 _update_pull() {
   local upstream output incoming count
-  if ! upstream="$(git -C "$DOTFILES" rev-parse --abbrev-ref '@{u}' 2>/dev/null)"; then
-    log error "the current branch has no upstream to pull from; set one with: git -C \"$DOTFILES\" branch --set-upstream-to origin/<branch>"
+  if ! upstream="$(git -C "$DOTYARD_REPO" rev-parse --abbrev-ref '@{u}' 2>/dev/null)"; then
+    log error "the current branch has no upstream to pull from; set one with: git -C \"$DOTYARD_REPO\" branch --set-upstream-to origin/<branch>"
     return 1
   fi
 
   log info "fetching $upstream"
-  if ! output="$(git -C "$DOTFILES" fetch 2>&1)"; then
+  if ! output="$(git -C "$DOTYARD_REPO" fetch 2>&1)"; then
     log error "git fetch failed: $output"
     return 1
   fi
@@ -5578,12 +5580,12 @@ _update_pull() {
   fi
 
   # HEAD..@{u} = commits on the upstream that aren't here yet.
-  incoming="$(git -C "$DOTFILES" log --oneline 'HEAD..@{u}')"
+  incoming="$(git -C "$DOTYARD_REPO" log --oneline 'HEAD..@{u}')"
   if [[ -z $incoming ]]; then
     log success "repo: up to date with $upstream"
     return 0
   fi
-  UPDATE_FROM="$(git -C "$DOTFILES" rev-parse HEAD 2>/dev/null)" || UPDATE_FROM=""
+  UPDATE_FROM="$(git -C "$DOTYARD_REPO" rev-parse HEAD 2>/dev/null)" || UPDATE_FROM=""
   out "Incoming from $upstream:"
   while IFS= read -r output; do
     out "  $output"
@@ -5593,8 +5595,8 @@ _update_pull() {
   if [[ $DRY_RUN == true ]]; then
     log info "dry run: the installs and links below use manifest.yml as it is now; the pull may change it"
   fi
-  if ! run_cmd git -C "$DOTFILES" pull --rebase --autostash; then
-    log error "git pull failed. Check: git -C \"$DOTFILES\" status. If a rebase is in progress, fix the files, then git rebase --continue (or git rebase --abort to undo)."
+  if ! run_cmd git -C "$DOTYARD_REPO" pull --rebase --autostash; then
+    log error "git pull failed. Check: git -C \"$DOTYARD_REPO\" status. If a rebase is in progress, fix the files, then git rebase --continue (or git rebase --abort to undo)."
     return 1
   fi
   PULLED=true
@@ -5604,7 +5606,7 @@ _update_pull() {
 }
 
 # Pull the repo's latest changes, run the hooks of the tools in config.yml
-# (DOTFILES_COMMAND=update: hooks that install from GitHub releases look
+# (DOTYARD_COMMAND=update: hooks that install from GitHub releases look
 # for a newer one), then show what changed when the pull reached a new
 # release. No installing and no relinking: that's dotyard link. Linked
 # configs follow the pull on their own (they point into the repo).
@@ -5613,8 +5615,8 @@ cmd_update() {
     log error "git isn't installed; run: dotyard doctor"
     exit 1
   fi
-  if [[ -z $DOTFILES ]] || ! git -C "$DOTFILES" rev-parse --git-dir >/dev/null 2>&1; then
-    log error "${DOTFILES:-the dotfiles repo} isn't a git repo; nothing to pull"
+  if [[ -z $DOTYARD_REPO ]] || ! git -C "$DOTYARD_REPO" rev-parse --git-dir >/dev/null 2>&1; then
+    log error "${DOTYARD_REPO:-the dotfiles repo} isn't a git repo; nothing to pull"
     exit 1
   fi
   if ! _update_pull; then
@@ -5699,7 +5701,7 @@ _signs_through_agent() {
 # How this machine signs, for doctor's line: set by _setup_git_signing.
 GIT_SIGNING_HOW=""
 _setup_git_signing() {
-  local helper want how file="$DOTFILES/config/git/local.gitconfig"
+  local helper want how file="$DOTYARD_REPO/config/git/local.gitconfig"
   helper="$(_op_ssh_sign_path)"
   if [[ -n $helper ]]; then
     how="op-ssh-sign for $DOTYARD_OS"
@@ -5721,15 +5723,15 @@ _setup_git_signing() {
   fi
   GIT_SIGNING_HOW="$how"
   if [[ -f $file && $(cat "$file") == "$want" ]]; then
-    log debug "git signing: ${file#"$DOTFILES"/} is up to date"
+    log debug "git signing: ${file#"$DOTYARD_REPO"/} is up to date"
     return 0
   fi
   if [[ $DRY_RUN == true ]]; then
-    log info "dry run, would write ${file#"$DOTFILES"/} ($how)"
+    log info "dry run, would write ${file#"$DOTYARD_REPO"/} ($how)"
     return 0
   fi
   printf '%s\n' "$want" >"$file"
-  log success "git signing: wrote ${file#"$DOTFILES"/} ($how)"
+  log success "git signing: wrote ${file#"$DOTYARD_REPO"/} ($how)"
 }
 
 # Make (or repair) both self links. Returns 1 if one isn't in place.
@@ -5769,85 +5771,9 @@ _path_check() {
   ui "  export PATH=\"\$HOME/${shown#\~/}:\$PATH\""
 }
 
-# Running from curl | bash: get git, clone the repo, then run the cloned
-# copy instead of this one in memory (plan Section 2).
-_bootstrap() {
-  local branch="${DOTFILES_BRANCH:-main}" repo="${DOTFILES_REPO:-$DEFAULT_DOTFILES_REPO}"
-  if [[ -z ${DOTFILES:-} ]]; then
-    local answer=""
-    if [[ $DRY_RUN == true ]]; then
-      log info "dry run, would ask where to clone (suggestion: $(_tilde "$SUGGESTED_DOTFILES_DIR"))"
-    elif { true </dev/tty; } 2>/dev/null; then
-      printf 'Clone the dotfiles repo to [%s]: ' "$(_tilde "$SUGGESTED_DOTFILES_DIR")" >/dev/tty
-      read -r answer </dev/tty || true
-      _log_to_file "INFO" "asked: clone to -> ${answer:-<Enter>}"
-    else
-      # No terminal to ask (run from a script or over ssh): take the default.
-      log info "first run: no terminal to ask where to clone; using the default"
-    fi
-    answer="${answer/#\~/$HOME}"            # a typed ~ means $HOME
-    DOTFILES="${answer:-$SUGGESTED_DOTFILES_DIR}"
-    if [[ $DOTFILES != /* ]]; then
-      DOTFILES="$PWD/$DOTFILES"               # a relative path is from here
-    fi
-  fi
-  log info "first run: not running from a clone; using $DOTFILES"
-
-  if [[ -d $DOTFILES/.git ]]; then
-    log info "found an existing clone at $DOTFILES"
-  else
-    if ! command -v git >/dev/null 2>&1; then
-      _doctor_install git || true
-      if [[ $DRY_RUN != true ]] && ! command -v git >/dev/null 2>&1; then
-        log error "first run: git is needed to clone the repo and couldn't be installed"
-        exit 1
-      fi
-    fi
-    if [[ -e $DOTFILES && -n $(ls -A "$DOTFILES" 2>/dev/null) ]]; then
-      log error "first run: $DOTFILES exists, isn't empty, and isn't a git clone; move it or set DOTFILES to another folder"
-      exit 1
-    fi
-    run_cmd mkdir -p "$(dirname "$DOTFILES")"
-    if ! run_cmd git clone --branch "$branch" "$repo" "$DOTFILES"; then
-      log error "first run: cloning $repo ($branch) failed"
-      exit 1
-    fi
-  fi
-
-  if [[ $DRY_RUN == true ]]; then
-    log info "dry run: would continue with $DOTFILES/dotfiles.sh"
-    exit 0
-  fi
-  log info "first run: continuing with the cloned copy, $DOTFILES/dotfiles.sh"
-  export DOTFILES
-  export DOTFILES_FIRST_RUN=1
-  export APT_UPDATED   # the cloned copy doesn't refresh apt's lists again
-  PATH="$ORIG_PATH"    # hand over the user's PATH, not this run's
-  # exec replaces this process: what runs from here on is the file on disk.
-  exec bash "$DOTFILES/dotfiles.sh" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
-}
-
-# First run, now from the clone: yq, the self links, the PATH hint. Then
-# the requested command runs as usual (interactive install by default).
-_first_run_setup() {
-  unset DOTFILES_FIRST_RUN
-  log info "first run: setting up dotyard"
-  _doctor_yq
-  if [[ $YQ_OK != true ]]; then
-    log error "first run: yq is needed to read manifest.yml; fix the yq problem above, then run: $SCRIPT_DIR/dotyard"
-    exit 1
-  fi
-  load_settings
-  if ! _setup_self_links; then
-    log warn "first run: the dotyard command link isn't in place (see above); dotyard still works from $SCRIPT_DIR/dotyard"
-  fi
-  _setup_git_signing || true
-  _path_check
-}
-
 # doctor: the command link and PATH.
 _doctor_self_links() {
-  if [[ -z $DOTFILES ]]; then
+  if [[ -z $DOTYARD_REPO ]]; then
     return 0
   fi
   local src dest state missing=false
@@ -6209,8 +6135,8 @@ CONFIG_OK=false
 
 # manifest.yml: there, valid YAML, read.
 _doctor_config() {
-  if [[ -z $DOTFILES ]]; then
-    _check_fail "manifest.yml: DOTFILES isn't set, and there's no dotfiles repo behind ~/.local/bin/dotfiles or at $(_tilde "$SUGGESTED_DOTFILES_DIR")"
+  if [[ -z $DOTYARD_REPO ]]; then
+    _check_fail "manifest.yml: DOTYARD_REPO isn't set, and there's no dotfiles repo behind ~/.local/bin/dotfiles or at $(_tilde "$SUGGESTED_REPO_DIR")"
     return 0
   fi
   if [[ ! -f $DOTYARD_TOOLS ]]; then
@@ -6238,7 +6164,7 @@ _doctor_config() {
     [[ -f $hook ]] && hooks=$((hooks + 1))
   done
   _check_ok "manifest.yml: valid YAML, $(grep -c . <<<"$CFG_TOOLS") tools, $hooks hooks ($DOTYARD_TOOLS)"
-  if [[ -f $DOTFILES/config/dotfiles/config.yaml ]]; then
+  if [[ -f $DOTYARD_REPO/config/dotfiles/config.yaml ]]; then
     log warn "config/dotfiles/config.yaml is the old layout; manifest.yml replaced it (#51). Delete it once config.yml is written"
   fi
 }
@@ -6251,7 +6177,7 @@ _doctor_machine() {
   fi
   local shown
   shown="$(_tilde "$DOTYARD_CONFIG")"
-  if [[ -L $CONFIG_DIR && $(_physical "$CONFIG_DIR") == "$(_physical "$DOTFILES/config/dotfiles")" ]]; then
+  if [[ -L $CONFIG_DIR && $(_physical "$CONFIG_DIR") == "$(_physical "$DOTYARD_REPO/config/dotfiles")" ]]; then
     if [[ $DRY_RUN == true ]]; then
       log info "config.yml: $(_tilde "$CONFIG_DIR") still links into the repo (dry run; doctor without -d makes it a real folder)"
     else
@@ -6541,7 +6467,6 @@ EOF
 }
 
 main() {
-  ORIG_ARGS=("$@")
   # No need to start dotyard with sudo: it asks for sudo itself when a
   # tool has system files. Started with sudo anyway: run as the user who ran
   # it, so the clone, links, config.yml and log stay theirs (sudo doesn't
@@ -6609,18 +6534,16 @@ main() {
       exit 2
       ;;
   esac
-  # From curl | bash there is no file on disk: clone first (plan Section 2).
+  # From curl | bash there is no file on disk to link the command to.
   if [[ $RUNNING_FROM_FILE != true ]]; then
-    _bootstrap
+    log error "dotyard can't run through a pipe yet; clone its repo and run the dotyard file in it"
+    exit 1
   fi
-  # After _bootstrap: a first run from curl | bash shows it once, from the clone.
   case "$cmd" in
     interactive | update) _banner ;;
     help | status | doctor) _title ;;
   esac
-  if [[ ${DOTFILES_FIRST_RUN:-} == 1 ]]; then
-    _first_run_setup
-  elif [[ $cmd != doctor ]]; then
+  if [[ $cmd != doctor ]]; then
     load_settings
   fi
   case "$cmd" in
