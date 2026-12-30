@@ -11,6 +11,13 @@ COMMAND_ARGUMENTS=()
 # when there is none. Set by main.
 COMMAND_FIRST_ARGUMENT=""
 
+# The flags of dotyard ssh.
+SSH_IP_FLAG=""             # --ip: the address of this computer
+SSH_TAILSCALE_FLAG=false   # --tailscale: use its Tailscale address
+SSH_USER_FLAG=""           # --user: the user to sign in as
+SSH_PORT_FLAG=""           # --port: the port
+SSH_CHANGE_FLAG=false      # --change: show the list of keys again
+
 # Sets the flag variables and COMMAND_ARGUMENTS. Flags can be anywhere on the
 # line. Stops the run with exit code 2 for a flag it doesn't know.
 #   $@: the command line
@@ -35,6 +42,25 @@ read_command_line() {
         fi
         PATH_FLAG="$1"
         shift
+        ;;
+      --tailscale) SSH_TAILSCALE_FLAG=true ;;
+      --change) SSH_CHANGE_FLAG=true ;;
+      --ip | --user | --port)
+        if [[ -z ${1:-} || $1 == -* ]]; then
+          log error "$argument needs a value (see: dotyard ssh --help)"
+          exit 2
+        fi
+        case "$argument" in
+          --ip) SSH_IP_FLAG="$1" ;;
+          --user) SSH_USER_FLAG="$1" ;;
+          --port) SSH_PORT_FLAG="$1" ;;
+        esac
+        shift
+        ;;
+      -----BEGIN*)
+        # Not shown: it can be a private key, pasted by mistake.
+        log error "that looks like a private key; never give that to anybody. The public key is the line in the file that ends in .pub"
+        exit 2
         ;;
       --version)
         if [[ ${COMMAND_ARGUMENTS[0]:-} != self-update ]]; then
@@ -96,6 +122,9 @@ warn_unused_flags() {
   fi
   if [[ -n $PATH_FLAG ]] && ! command_has_flag "$command_name" --path; then
     log warn "--path has no effect on '$command_name' (only init)"
+  fi
+  if [[ $1 != ssh && ($SSH_TAILSCALE_FLAG == true || $SSH_CHANGE_FLAG == true || -n $SSH_IP_FLAG$SSH_USER_FLAG$SSH_PORT_FLAG) ]]; then
+    log warn "--ip, --tailscale, --user, --port and --change have no effect on '$command_name' (only ssh)"
   fi
   if [[ $CHECK_ONLY == true ]] && ! command_has_flag "$command_name" --check; then
     log warn "--check has no effect on '$command_name' (only self-update)"

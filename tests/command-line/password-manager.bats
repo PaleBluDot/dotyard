@@ -396,6 +396,17 @@ create_kept_sessions() {
   assert_nothing_at "$SECRET_FILE"
 }
 
+@test "1Password: a command that needs no secrets also ends the session of dotyard, a dry run doesn't" {
+  create_kept_sessions
+  run --separate-stderr dotyard link --dry-run fd
+  assert_exit_code 0
+  assert_same_text $'dotyard-op-session\nop-session' "$(ls -A "$FAKE_MACHINE/memory")"
+  run --separate-stderr dotyard status git
+  assert_exit_code 0
+  assert_same_text "op-session" "$(ls -A "$FAKE_MACHINE/memory")"
+  assert_nothing_at "$FAKE_MACHINE/op-calls"
+}
+
 @test "1Password: the background process ends the session when the setting is gone" {
   create_kept_sessions
   EXTRA_ENVIRONMENT+=("OPSIGNIN_INTERVAL=1")
@@ -418,7 +429,7 @@ create_kept_sessions() {
 }
 
 # ─── SSH keys ───────────────────────────────────────────────────────────
-# No command uses these functions yet, so they are called directly.
+# The functions are called directly here. ssh.bats tests dotyard ssh, which uses them.
 
 # Loads all of dotyard's files and runs one function, with "run".
 # Arguments: the function and its arguments.

@@ -4,7 +4,8 @@ A config file can need a password or a token that must not be in your dotfiles r
 a reference in the file instead. `dotyard link` then writes a copy with the real value,
 outside the repo, that only you can read.
 
-You don't need a password manager for anything else. dotyard uses none until you choose
+`dotyard ssh` can keep SSH keys in it too: see [Set up SSH](ssh.md). You don't need a
+password manager for anything else. dotyard uses none until you choose
 one.
 
 ## Choose one
@@ -85,8 +86,8 @@ dotyard then keeps the session in `$XDG_RUNTIME_DIR/dotyard-op-session`, for its
 runs, and a background process keeps it from ending. That file is in memory, and only you
 can read it. Until shutdown, every program that runs as you can read your vaults.
 
-After you take the setting away or make it `false`, that session ends the next time dotyard
-needs 1Password, and otherwise within 20 minutes. dotyard never touches a session that you
+After you take the setting away or make it `false`, that session ends the next time you run
+dotyard, and otherwise within 20 minutes. A command that only prints, and a dry run, leave it. dotyard never touches a session that you
 saved yourself.
 
 ## Add a password manager to dotyard
@@ -100,5 +101,5 @@ folders or your dotfiles repo.
 3. Name it in the text for a new `dotyard.conf`, in `src/config/write-machine-config.sh`,
    and in the table under "Choose one" on this page.
 
-The comment at the top of `password-manager.sh` lists the five functions that the new file
-needs. `src/passwords/1password.sh` is an example.
+The comment at the top of `password-manager.sh` lists the functions that the new file needs:
+for secrets, for SSH keys and for the servers of `dotyard ssh`. `src/passwords/1password.sh` is an example.

@@ -27,7 +27,22 @@
 #        make_ssh_key_in_<word> <vault> <name>
 #            Makes a new Ed25519 key inside the manager, and prints nothing.
 #            Exit code: 1 when it can't, with the reason on stderr.
-#      A manager that can't hold SSH keys returns 1 in the last two, after saying so.
+#        print_ssh_private_key_from_<word> <vault> <name>
+#            Prints one private key in OpenSSH's own form, with a line break at the end.
+#            Only load_ssh_key calls it, and sends it straight to ssh-add.
+#            Exit code: 1 when it can't, with the reason on stderr.
+#        print_ssh_agent_of_<word>
+#            Prints where the ssh-agent of the manager's own app listens. Nothing when it
+#            has none or it is off. dotyard loads no keys when there is one.
+#        list_items_in_<word> <vault>
+#            Prints the names of all items in the vault, one per line.
+#            Exit code: 1 when it can't read them all, with the reason on stderr.
+#        make_server_in_<word> <vault> <name> <address> <user> <port>
+#            Makes an item with the fields hostname, username and port, and prints
+#            nothing. print_secret_from_<word> has to find them by those names.
+#            Exit code: 1 when it can't, with the reason on stderr.
+#      A manager that can't hold SSH keys or servers returns 1 in the ones that need
+#      them, after saying so. Its print_ssh_agent_of_<word> then prints nothing.
 #   3. Name it in the two texts for the user that name the managers: the text for a new
 #      dotyard.conf in src/config/write-machine-config.sh, and docs/passwords.md.
 #
@@ -161,4 +176,65 @@ make_ssh_key() {
   fi
   SOMETHING_CHANGED=true
   log success "made the SSH key $new_name in $manager"
+}
+
+# Loads a private key from the manager of this machine into the ssh-agent. It goes from
+# one program straight into the other: never to a file, an argument or a variable.
+#   $1: the vault
+#   $2: the name of the key
+# Exit code: 1 when the agent doesn't have it afterwards, after saying so.
+load_ssh_key() {
+  local vault="$1" key_name="$2" manager error_text
+  if [[ $DRY_RUN == true ]]; then
+    log info "dry run, would load the SSH key $key_name into the ssh-agent"
+    return 0
+  fi
+  prepare_password_manager_for_ssh || return 1
+  manager="$(print_password_manager)"
+  # Keeps only what the two programs say on stderr. The key is on stdout, which goes to
+  # ssh-add.
+  if ! error_text="$({ "print_ssh_private_key_from_$manager" "$vault" "$key_name" | ssh-add -q - >/dev/null; } 2>&1)"; then
+    log error "couldn't load the SSH key $key_name from $manager into the ssh-agent"
+    # Not in the message above: that also goes to the system's journal.
+    show_file_names "$error_text"
+    return 1
+  fi
+  log success "loaded the SSH key $key_name from $manager into the ssh-agent"
+}
+
+# Prints where the ssh-agent of the manager's own app listens. Nothing when there is none.
+print_ssh_agent_of_password_manager() {
+  local manager
+  manager="$(print_password_manager)"
+  if [[ $manager != none ]]; then
+    "print_ssh_agent_of_$manager"
+  fi
+}
+
+# Puts how to reach a computer in an item of the manager of this machine. An item with
+# the name that is there already stays as it is.
+#   $1: the vault
+#   $2: the name of the computer
+#   $3: the address
+#   $4: the user
+#   $5: the port
+# Exit code: 1 when the item isn't there afterwards, after saying so.
+make_server_item() {
+  local vault="$1" name="$2" manager item_names
+  prepare_password_manager_for_ssh || return 1
+  manager="$(print_password_manager)"
+  # When the items can't be read, stop: it isn't known then whether this one exists.
+  if ! item_names="$("list_items_in_$manager" "$vault")"; then
+    log error "couldn't read the items in the vault $vault of $manager"
+    return 1
+  fi
+  if is_line_in_list "$name" "$item_names"; then
+    log warn "$manager has an item called $name already, so that one is used and left as it is; check its fields hostname, username and port"
+    return 0
+  fi
+  if ! "make_server_in_$manager" "$@"; then
+    log error "couldn't make the item $name in $manager"
+    return 1
+  fi
+  log success "made the item $name in $manager"
 }

@@ -19,6 +19,8 @@ CONF_SETTINGS+=" backup_suffix"
 CONF_SETTINGS+=" check_for_updates"
 CONF_SETTINGS+=" password_manager"
 CONF_SETTINGS+=" keep_password_session"
+CONF_SETTINGS+=" ssh_key_vault"
+CONF_SETTINGS+=" ssh_server_vault"
 
 # Every login shell that dotyard can set.
 CONF_SHELLS="zsh bash fish"
@@ -95,5 +97,24 @@ check_setting_password_manager() {
 check_setting_keep_password_session() {
   if [[ $LINE_VALUE != true && $LINE_VALUE != false ]]; then
     LINE_MISTAKE="keep_password_session must be true or false"
+  fi
+}
+
+# ssh_key_vault: where dotyard ssh finds and makes SSH keys in the password manager.
+check_setting_ssh_key_vault() {
+  check_vault_name
+}
+
+# ssh_server_vault: where dotyard ssh register puts how to reach a computer.
+check_setting_ssh_server_vault() {
+  check_vault_name
+}
+
+# Checks the name of a vault, in LINE_VALUE. It becomes a part of a reference such as
+# secret://vault/item/field, and an argument of the manager's program.
+# Sets: LINE_MISTAKE when it is wrong.
+check_vault_name() {
+  if [[ $LINE_VALUE == -* || $LINE_VALUE == *[!A-Za-z0-9\ ._-]* ]]; then
+    LINE_MISTAKE="$LINE_KEY can have only letters, numbers, spaces, ., _ and -, and can't start with a -; for a vault with another name, use its id"
   fi
 }

@@ -136,7 +136,8 @@ prepare_command() {
     # would skip that one. self-update has to work when the settings are broken.
     # init and config read the settings when they need them, and work without a
     # dotfiles repo.
-    backup | restore | self-update | init | config)
+    # ssh reads the links in the manifests only for dotyard ssh register.
+    backup | restore | self-update | init | config | ssh)
       warn_unused_flags "$command_name"
       return 0
       ;;
@@ -202,6 +203,12 @@ main() {
   # The address for init can have a password in it, and it isn't checked yet.
   if [[ $COMMAND_NAME == init ]]; then
     logged_command_line=init
+  # A key can be on the line, and a mistake could make that a private one.
+  elif [[ $COMMAND_NAME == ssh ]]; then
+    logged_command_line=ssh
+    case "$COMMAND_FIRST_ARGUMENT" in
+      keys | register | allow) logged_command_line+=" $COMMAND_FIRST_ARGUMENT" ;;
+    esac
   fi
 
   if ! command_only_prints "$COMMAND_NAME"; then
@@ -229,6 +236,11 @@ main() {
     backup | restore) check_config_mistakes_for_backup ;;
   esac
   prepare_command "$COMMAND_NAME"
+  # Also for a command that doesn't use 1Password: a session that the user doesn't want any
+  # more must not stay open until the next one that does.
+  if [[ $DRY_RUN != true ]] && ! command_only_prints "$COMMAND_NAME"; then
+    end_unwanted_one_password_session
+  fi
   # Every command has a function: cmd_link, cmd_gen_completions, ...
   # check_command_exists has made sure that this is one of them.
   "cmd_${COMMAND_NAME//-/_}" "$@"
