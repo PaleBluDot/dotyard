@@ -74,7 +74,7 @@ leave_out_tools_with_hooks() {
 # Adds the installed tools without a hook to dotyard.conf, and takes off the tools
 # that were removed. Does nothing when the config files weren't read.
 match_config_to_installed_tools() {
-  if [[ $MACHINE_CONFIG_LOADED != true || -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS ]]; then
+  if [[ $MACHINE_CONFIG_LOADED != true || $MANIFEST_LOADED != true ]]; then
     return 0
   fi
   if [[ ! -f $DOTYARD_CONFIG && $DRY_RUN != true ]]; then
@@ -87,7 +87,7 @@ match_config_to_installed_tools() {
   fi
   INSTALLED_TOOLS_KNOWN=true
 
-  local installed_now removed_tools new_tools required_tools other_tools
+  local installed_now removed_tools new_tools required_tools other_tools tool
   installed_now="$(list_installed_tools)"
   removed_tools="$(list_tools_removed_outside_dotyard "$installed_now")"
   # $(...) takes off the last newline, and the lists need it.
@@ -96,6 +96,10 @@ match_config_to_installed_tools() {
   new_tools="$(print_lines_not_in_list "$installed_now" "$required_tools$other_tools")"
   new_tools="$(leave_out_tools_with_hooks "$new_tools")"
   other_tools+="$new_tools"$'\n'
+  # Not quoted on purpose: one word for each tool.
+  for tool in $removed_tools; do
+    forget_packages_that_are_gone "$tool"
+  done
 
   if [[ -n $new_tools || -n $removed_tools ]]; then
     # In a message the tools go on one line.

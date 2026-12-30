@@ -17,9 +17,9 @@ print_new_config() {
   # "if", and Bash doesn't stop at a failed command there.
   cat <<EOF || return 1
 # What this machine uses. Keep this file out of your dotfiles repo.
-# dotyard changes only the names in [[required]] and [[tools]], and the shell
-# you pick on the setup screen. The rest is yours. docs/manifest.md in dotyard's
-# repo explains the format.
+# dotyard changes only the names in [[required]] and [[tools]], the shell you
+# pick on the setup screen, and the sections that dotyard add needs for a tool.
+# The rest is yours. docs/manifest.md in dotyard's repo explains the format.
 
 [[settings]]
 ${settings_lines}# Take the # off a line to use it.

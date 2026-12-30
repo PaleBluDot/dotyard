@@ -116,8 +116,8 @@ is_under_replaced_folder_link() {
   return 1
 }
 
-# For unlink and wipe: removes old links to a whole folder. manifest.yml doesn't
-# have them any more, so unlink_tool_configs doesn't know them.
+# For unlink and wipe: removes old links to a whole folder. The tool doesn't have
+# them any more, so unlink_tool_configs doesn't know them.
 #   $1: the tool
 remove_old_folder_links() {
   local tool="$1" folder
