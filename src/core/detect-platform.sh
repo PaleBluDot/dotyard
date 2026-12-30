@@ -1,23 +1,30 @@
 # Works out what kind of machine this is.
 #
-# detect_platform sets the operating system, the Linux distro, the package manager
-# to use, and which platform names in manifest.yml apply here.
+# detect_platform sets the operating system, the Linux distro, the package
+# manager to use, and which platform names in manifest.yml apply here. They are
+# empty when dotyard doesn't support the system.
 
-DOTYARD_OS=""      # macos | linux | windows
-DOTYARD_DISTRO=""  # display only, Linux only: "<NAME> <kernel>"
-DISTRO_FAMILY=""        # internal, Linux only: debian | pacman | fedora
-PKG_MANAGER=""      # internal: pacman | apt | dnf | brew | winget
-PLATFORM=""         # the manifest.yml key: arch | debian | fedora | mac | windows
-PLATFORM_KEYS="all" # the keys that apply here, most specific first: "arch linux all"
+DOTYARD_OS=""       # macos, linux or windows
+DOTYARD_DISTRO=""   # Linux only, for messages: the distro's name and the kernel
+DISTRO_FAMILY=""    # Linux only: debian, pacman or fedora
+PKG_MANAGER=""      # pacman, apt, dnf, brew or winget
+PLATFORM=""         # the name in manifest.yml: arch, debian, fedora, mac or windows
 
-# Print one field from an os-release file. The file is read, not sourced:
-# sourcing would run it as code and overwrite variables like NAME and ID.
+# Every name in manifest.yml that applies here, the most specific one first:
+# "arch linux all".
+PLATFORM_KEYS="all"
+
+# Prints the value of one field from an os-release file. The file is read and
+# not sourced, because sourcing would run it as code.
+#   $1: the field, such as ID
+#   $2: the file
 read_os_release_field() {
-  local field="$1" file="$2"
-  local key value
-  # "|| [[ -n $key ]]" keeps the last line when the file has no final newline.
-  while IFS='=' read -r key value || [[ -n $key ]]; do
-    if [[ $key == "$field" ]]; then
+  local wanted_field="$1" os_release_file="$2"
+  local field value
+  # The || part keeps the last line when the file doesn't end with a newline.
+  while IFS='=' read -r field value || [[ -n $field ]]; do
+    if [[ $field == "$wanted_field" ]]; then
+      # Take off the quotes around the value, double or single.
       value="${value%\"}"
       value="${value#\"}"
       value="${value%\'}"
@@ -25,81 +32,120 @@ read_os_release_field() {
       printf '%s' "$value"
       return 0
     fi
-  done <"$file"
+  done <"$os_release_file"
 }
 
-# Map "ID ID_LIKE..." to the internal distro ID. The first word that
-# matches wins, so ID beats ID_LIKE.
+# Prints the distro family for the names in an os-release file: debian, pacman
+# or fedora. Nothing when none is known.
+#   $1: the ID and ID_LIKE fields, with spaces between the names. The first name
+#       that is known counts, so ID goes before ID_LIKE.
 find_distro_family() {
-  local word
-  # $1 is unquoted on purpose: "omarchy arch" splits into two words.
-  for word in $1; do
-    case "$word" in
-      debian | ubuntu) echo "debian"; return 0 ;;
-      arch)            echo "pacman"; return 0 ;;
-      fedora)          echo "fedora"; return 0 ;;
+  local distro_name
+  # Not quoted on purpose: "omarchy arch" has to become two words.
+  for distro_name in $1; do
+    case "$distro_name" in
+      debian | ubuntu)
+        echo "debian"
+        return 0
+        ;;
+      arch)
+        echo "pacman"
+        return 0
+        ;;
+      fedora)
+        echo "fedora"
+        return 0
+        ;;
     esac
   done
 }
 
+# Sets DISTRO_FAMILY and DOTYARD_DISTRO from the system's os-release file.
+# Warns when the distro isn't supported.
 detect_linux_distro() {
-  local file="/etc/os-release"
-  # The os-release spec: use /usr/lib/os-release when /etc has none.
-  if [[ ! -r $file ]]; then
-    file="/usr/lib/os-release"
+  local os_release_file="/etc/os-release"
+  # The os-release rules: use /usr/lib/os-release when /etc has none.
+  if [[ ! -r $os_release_file ]]; then
+    os_release_file="/usr/lib/os-release"
   fi
-  if [[ ! -r $file ]]; then
+  if [[ ! -r $os_release_file ]]; then
     DOTYARD_DISTRO="unknown $(uname -r)"
     log warn "no os-release file found; can't tell which Linux distro this is"
     return 0
   fi
 
-  local id id_like name
-  id="$(read_os_release_field ID "$file")"
-  id_like="$(read_os_release_field ID_LIKE "$file")"
-  name="$(read_os_release_field NAME "$file")"
-  log debug "os-release ($file): ID=${id:-<none>} ID_LIKE=${id_like:-<none>} NAME=${name:-<none>}"
+  local distro_id similar_distros distro_name
+  distro_id="$(read_os_release_field ID "$os_release_file")"
+  similar_distros="$(read_os_release_field ID_LIKE "$os_release_file")"
+  distro_name="$(read_os_release_field NAME "$os_release_file")"
+  log debug "os-release ($os_release_file): ID=${distro_id:-<none>} ID_LIKE=${similar_distros:-<none>} NAME=${distro_name:-<none>}"
 
-  DISTRO_FAMILY="$(find_distro_family "$id $id_like")"
-  DOTYARD_DISTRO="${name:-${id:-unknown}} $(uname -r)"
+  DISTRO_FAMILY="$(find_distro_family "$distro_id $similar_distros")"
+  DOTYARD_DISTRO="${distro_name:-${distro_id:-unknown}} $(uname -r)"
 
   if [[ -z $DISTRO_FAMILY ]]; then
-    log warn "unsupported Linux distro (ID=$id, ID_LIKE=${id_like:-none}); supported: debian, arch and fedora families"
+    log warn "unsupported Linux distro (ID=$distro_id, ID_LIKE=${similar_distros:-none}); supported: debian, arch and fedora families"
   fi
 }
 
-detect_platform() {
-  local kernel
-  kernel="$(uname -s)"
-  log debug "uname -s: $kernel"
+# Sets DOTYARD_OS, and on Linux also the distro. Warns when the system isn't
+# supported.
+detect_operating_system() {
+  local kernel_name
+  kernel_name="$(uname -s)"
+  log debug "uname -s: $kernel_name"
 
-  case "$kernel" in
-    Darwin)                   DOTYARD_OS="macos" ;;
-    Linux)                    DOTYARD_OS="linux"; detect_linux_distro ;;
+  case "$kernel_name" in
+    Darwin) DOTYARD_OS="macos" ;;
+    Linux)
+      DOTYARD_OS="linux"
+      detect_linux_distro
+      ;;
     MINGW* | MSYS* | CYGWIN*)
       DOTYARD_OS="windows"
-      # Git Bash's ln -s silently copies when it can't make a symlink.
-      # nativestrict makes it fail instead, so a link is a link or an error.
+      # ln -s in Git Bash makes a copy when it can't make a link, and doesn't
+      # say so. nativestrict makes it fail instead.
       export MSYS="winsymlinks:nativestrict${MSYS:+ $MSYS}"
       ;;
-    *) log warn "unsupported OS: $kernel" ;;
+    *) log warn "unsupported OS: $kernel_name" ;;
   esac
+}
+
+# Sets everything at the top of this file.
+detect_platform() {
+  detect_operating_system
 
   case "$DOTYARD_OS:$DISTRO_FAMILY" in
-    linux:pacman) PKG_MANAGER="pacman"; PLATFORM="arch" ;;
-    linux:debian) PKG_MANAGER="apt";    PLATFORM="debian" ;;
-    linux:fedora) PKG_MANAGER="dnf";    PLATFORM="fedora" ;;
-    macos:*)      PKG_MANAGER="brew";   PLATFORM="mac" ;;
-    windows:*)    PKG_MANAGER="winget"; PLATFORM="windows" ;;
+    linux:pacman)
+      PKG_MANAGER="pacman"
+      PLATFORM="arch"
+      ;;
+    linux:debian)
+      PKG_MANAGER="apt"
+      PLATFORM="debian"
+      ;;
+    linux:fedora)
+      PKG_MANAGER="dnf"
+      PLATFORM="fedora"
+      ;;
+    macos:*)
+      PKG_MANAGER="brew"
+      PLATFORM="mac"
+      ;;
+    windows:*)
+      PKG_MANAGER="winget"
+      PLATFORM="windows"
+      ;;
   esac
-  # The manifest.yml keys that apply here, most specific first.
+
   PLATFORM_KEYS="${PLATFORM:+$PLATFORM }"
   if [[ $DOTYARD_OS == linux ]]; then
     PLATFORM_KEYS+="linux "
   fi
   PLATFORM_KEYS+="all"
-  export DOTYARD_PLATFORM="$PLATFORM"
 
+  # Exported for the hooks.
+  export DOTYARD_PLATFORM="$PLATFORM"
   export DOTYARD_OS DOTYARD_DISTRO
   log debug "DOTYARD_OS=${DOTYARD_OS:-<unknown>} DOTYARD_DISTRO=${DOTYARD_DISTRO:-<none>} package manager=${PKG_MANAGER:-<none>} platform=${PLATFORM:-<none>}"
 }

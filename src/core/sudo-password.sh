@@ -1,72 +1,70 @@
 # Asks for the sudo password once, before the work starts.
 #
-# Only when one of the tools has system files that would change. Never in a
-# dry run.
+# Only when one of the tools has system files (files outside the home folder)
+# that would change. Never in a dry run.
 
-# "true" when linking (link) or unlinking (unlink) a tool would change a
-# system file: for link, a copy is missing or differs, or its unit isn't
-# enabled yet; for unlink, a copy is there to remove.
+# Says whether linking or unlinking a tool would change a system file.
+#   $1: the tool
+#   $2: link or unlink
 system_files_would_change() {
-  local tool="$1" mode="$2" src dest state
-  while IFS=$'\t' read -r src dest; do
-    set_link_kind "$src" "$dest"
+  local tool="$1" action="$2" source destination state
+  while IFS=$'\t' read -r source destination; do
+    set_link_kind "$source" "$destination"
     if [[ $LINK_IS_COPY != true ]]; then
       continue
     fi
-    state="$(print_system_file_state "$(config_source_path "$src")" "$dest")"
-    if [[ $mode == unlink ]]; then
+    state="$(print_system_file_state "$(config_source_path "$source")" "$destination")"
+    if [[ $action == unlink ]]; then
+      # There is something to remove.
       if [[ $state != missing ]]; then
-        echo true
         return 0
       fi
     elif [[ $state != copied ]]; then
-      echo true
+      # The copy is missing or differs.
       return 0
     elif [[ $LINK_IS_SYSTEMD_UNIT == true ]] &&
       command -v systemctl >/dev/null 2>&1 &&
-      ! systemctl is-enabled --quiet "$(basename "$dest")" 2>/dev/null; then
-      echo true
+      ! systemctl is-enabled --quiet "$(basename "$destination")" 2>/dev/null; then
+      # The copy is right, but the systemd unit isn't turned on yet.
       return 0
     fi
   done < <(list_tool_links "$tool")
-  echo false
+  return 1
 }
 
-# Tools with system files (a dest outside $HOME) need root for them. Before
-# changing anything, ask for the sudo password (sudo -v); refused = stop,
-# nothing changed. Later sudo calls in this run don't ask again. A dry run
-# changes nothing, so it doesn't ask.
-# Only tools whose system files would actually change count: a link run
-# where every copy is already in place (and its unit enabled) doesn't ask,
-# so a repeat link or update with nothing to change doesn't prompt for one.
-#   ask_sudo_password link|unlink <tool...>
+# Asks for the sudo password when it will be needed, so that later sudo calls
+# don't ask again. Stops the run with exit code 1 when sudo isn't there or is
+# refused, before anything is changed.
+#   $1: link or unlink
+#   $2 and on: the tools
 ask_sudo_password() {
-  local mode="$1" tool need=""
+  local action="$1" tool tools_with_changes="" reason
   shift
   if [[ $DRY_RUN == true || $EUID -eq 0 ]]; then
     return 0
   fi
   for tool in "$@"; do
-    if [[ $(system_files_would_change "$tool" "$mode") == true ]]; then
-      need="${need:+$need, }$tool"
+    if system_files_would_change "$tool" "$action"; then
+      tools_with_changes="${tools_with_changes:+$tools_with_changes, }$tool"
     fi
   done
-  if [[ -z $need ]]; then
+  if [[ -z $tools_with_changes ]]; then
     return 0
   fi
   if ! command -v sudo >/dev/null 2>&1; then
-    log error "$need installs system files and needs root, but sudo isn't installed; nothing changed"
+    log error "$tools_with_changes installs system files and needs root, but sudo isn't installed; nothing changed"
     exit 1
   fi
-  # Shown even when QUIET: it explains the password prompt that follows.
-  local why="system files to install or update"
-  if [[ $mode == unlink ]]; then
-    why="system files to remove"
+  reason="system files to install or update"
+  if [[ $action == unlink ]]; then
+    reason="system files to remove"
   fi
-  printf '%s\n' "$need: $why; sudo needs your password" >&2
-  write_to_log_file "INFO" "$need: $why; sudo needs your password"
+  # Not through log: this explains the password question that follows, so it
+  # has to show on the quiet screens too.
+  printf '%s\n' "$tools_with_changes: $reason; sudo needs your password" >&2
+  write_to_log_file "INFO" "$tools_with_changes: $reason; sudo needs your password"
   if ! sudo -v; then
-    log error "$need installs system files and sudo was refused; nothing changed"
+    log error "$tools_with_changes installs system files and sudo was refused; nothing changed"
     exit 1
   fi
 }

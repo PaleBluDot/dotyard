@@ -6,6 +6,8 @@
 # What every other file uses: settings, logging, paths, running commands.
 core/global-settings.sh
 core/logging.sh
+core/hold-success-messages.sh
+core/end-of-run.sh
 core/find-dotfiles-repo.sh
 core/detect-platform.sh
 core/run-command.sh
