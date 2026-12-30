@@ -8,6 +8,42 @@ load ../fake-machine
 setup() {
   create_fake_machine
   COMMAND_LINK="$FAKE_HOME/.local/bin/dotyard"
+  # Most tests have no terminal, and sudo can't ask for a password then.
+  touch "$FAKE_MACHINE/sudo-needs-no-password"
+}
+
+# Takes a program away from the machine: dotyard then only finds the other ones.
+# Argument 1: its name.
+remove_program() {
+  local program_path
+  rm -f "$FAKE_MACHINE/commands/$1"
+  mkdir "$FAKE_MACHINE/other-programs"
+  for program_path in /bin/* /usr/bin/* /usr/local/bin/*; do
+    if [[ ${program_path##*/} != "$1" ]]; then
+      ln -sf "$program_path" "$FAKE_MACHINE/other-programs/"
+    fi
+  done
+  FAKE_PATH="$FAKE_MACHINE/commands:$FAKE_MACHINE/installed-programs:$FAKE_MACHINE/other-programs"
+}
+
+# Changes a fixed path in the copy of dotyard under test. The code is in one file, or in
+# src/ next to the launcher.
+# Argument 1: the path. Argument 2: the new path.
+replace_path_in_dotyard() {
+  local code_file changed_code
+  while IFS= read -r code_file; do
+    changed_code="$(sed "s#$1#$2#g" "$code_file")"
+    printf '%s\n' "$changed_code" >"$code_file"
+  done < <(grep -rlF "$1" "$FAKE_MACHINE/program")
+}
+
+# Gives the machine 1Password's signing program, and a gitconfig that includes
+# local.gitconfig.
+create_signing_program() {
+  printf '[include]\n\tpath = local.gitconfig\n' >>"$DOTFILES_REPO/config/git/gitconfig"
+  replace_path_in_dotyard /opt/1Password/ "$FAKE_MACHINE/commands/"
+  echo "#!/bin/sh" >"$FAKE_MACHINE/commands/op-ssh-sign"
+  chmod 755 "$FAKE_MACHINE/commands/op-ssh-sign"
 }
 
 # Prints a line for everything in the home folder, the repo and dotyard's own folder, with
@@ -31,16 +67,15 @@ describe_everything() {
 # two that it leaves alone: fd is a folder of the user's own, and gitt is a typing mistake.
 create_problems() {
   # link also makes the log folder, so that only the log itself changes after this.
-  dotyard link git starship fd
+  dotyard link git fd
   rm "$FAKE_HOME/.gitconfig" "$FAKE_HOME/.config/fd"
   mkdir "$FAKE_HOME/.config/fd"
   echo "my own" >"$FAKE_HOME/.config/fd/ignore"
-  "$FAKE_MACHINE/commands/apt" -o none remove -y starship
-  "$FAKE_MACHINE/commands/brew" uninstall starship
   chmod go+w "$FAKE_HOME/.config/dotyard"
   sed -e 's/^\[\[settings\]\]$/&\
 theme = sea/' -e 's/^\[\[tools\]\]$/&\
-gitt/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
+gitt\
+starship/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
   cat "$FAKE_MACHINE/new-config" >"$DOTYARD_CONFIG_FILE"
   : >"$COMMAND_LOG"
 }
@@ -107,9 +142,12 @@ assert_own_things_are_left_alone() {
   run --separate-stderr dotyard doctor fix
   assert_exit_code 1
   assert_contains "$stderr" "add --force"
+  assert_contains "$output" "Left for you:"
+  assert_contains "$stderr" "run: dotyard link fd"
   assert_same_text "$files_before" "$(describe_everything)"
   run --separate-stderr dotyard doctor fix --dry-run --force
-  assert_exit_code 0
+  assert_exit_code 1
+  assert_contains "$output" "Left for you:"
   assert_contains "$output" "  - git: link ~/.gitconfig to config/git/gitconfig"
   assert_same_text "$files_before" "$(describe_everything)"
   assert_not_contains "$(cat "$COMMAND_LOG")" "install -y"
@@ -122,6 +160,8 @@ assert_own_things_are_left_alone() {
   files_before="$(describe_everything)"
   run dotyard_with_answer n doctor fix
   assert_exit_code 1
+  assert_contains "$output" "Left for you:"
+  assert_contains "$output" "run: dotyard link fd"
   assert_same_text "$files_before" "$(describe_everything)"
 }
 
@@ -203,13 +243,21 @@ assert_own_things_are_left_alone() {
   assert_contains "$stderr" 'dotyard.conf:2: "shel = zsh": unknown key shel'
   assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before"
   assert_nothing_at "$FAKE_HOME/.config/fd"
+  # Nothing says that the tools are fine, because they weren't checked.
+  run --separate-stderr dotyard doctor
+  assert_contains "$output" "tools: not checked until dotyard.conf is right"
+  assert_not_contains "$output" "tools: no problems"
+  run --separate-stderr dotyard doctor fd
+  assert_contains "$output" "fd: not checked until dotyard.conf is right"
+  assert_not_contains "$output" "[SUCCESS] fd"
 }
 
 @test "doctor fix fills in a file with secrets again when its source is newer" {
   local secret_file="$FAKE_HOME/.config/git/ignore"
   ln -s "$TESTS_FOLDER/fake-commands/op" "$FAKE_MACHINE/commands/op"
   echo "value: op://vault/item/field" >"$DOTFILES_REPO/config/git/ignore"
-  dotyard link git
+  # --force: without a terminal, link gets no new secrets.
+  dotyard link --force git
   dotyard doctor fix --force
   echo "newer: op://vault/item/field" >"$DOTFILES_REPO/config/git/ignore"
   chmod 644 "$secret_file"
@@ -238,16 +286,8 @@ assert_own_things_are_left_alone() {
 }
 
 @test "doctor fix installs git" {
-  local program_path
   skip_on_macos
-  # Every program of this machine except git.
-  mkdir "$FAKE_MACHINE/programs-without-git"
-  for program_path in /bin/* /usr/bin/* /usr/local/bin/*; do
-    if [[ ${program_path##*/} != git ]]; then
-      ln -sf "$program_path" "$FAKE_MACHINE/programs-without-git/"
-    fi
-  done
-  FAKE_PATH="$FAKE_MACHINE/commands:$FAKE_MACHINE/installed-programs:$FAKE_MACHINE/programs-without-git"
+  remove_program git
   run --separate-stderr dotyard doctor
   assert_exit_code 1
   assert_contains "$stderr" "git: not installed (dotyard doctor fix repairs this)"
@@ -270,7 +310,7 @@ assert_own_things_are_left_alone() {
   mkdir "$DOTFILES_REPO/config/fix"
   printf '%s\n' "[[tools]]" fd fix "[[fix.package]]" "apt = -" "brew = -" >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard doctor fix fix --dry-run
-  assert_exit_code 0
+  assert_exit_code 1
   assert_contains "$output" "fix: link ~/.config/fix to config/fix"
   assert_not_contains "$output" "fd: "
   run --separate-stderr dotyard doctor fix fix --force
@@ -278,4 +318,177 @@ assert_own_things_are_left_alone() {
   assert_nothing_at "$FAKE_HOME/.config/fd"
   run --separate-stderr dotyard doctor fix fix fd
   assert_exit_code 2
+}
+
+# ─── A tool that was removed without dotyard ────────────────────────────
+
+# Removes a package the way a user would.
+# Argument 1: the package.
+remove_without_dotyard() {
+  "$FAKE_MACHINE/commands/apt" -o none remove -y "$1"
+  "$FAKE_MACHINE/commands/brew" uninstall "$1"
+}
+
+@test "a tool that was removed without dotyard is left for the user" {
+  dotyard link git starship
+  dotyard link --required fd
+  remove_without_dotyard starship
+  remove_without_dotyard fd-find
+  : >"$COMMAND_LOG"
+  # The second time too: doctor fix must not forget that the user removed them.
+  for _ in 1 2; do
+    run --separate-stderr dotyard doctor fix --force
+    assert_exit_code 1
+    assert_contains "$stderr" "starship: removed without dotyard; to install it again: dotyard link starship, to stop using it: dotyard unlink starship"
+    assert_not_contains "$(cat "$COMMAND_LOG")" "install -y"
+  done
+  # Both commands do what doctor says, also for a required tool. The other tool comes off
+  # dotyard.conf, and link says so.
+  run --separate-stderr dotyard link starship
+  assert_exit_code 0
+  assert_contains "$(cat "$COMMAND_LOG")" "install -y starship"
+  assert_contains "$(tools_in_config tools)" "starship"
+  assert_contains "$stderr" "[WARN] fd: removed without dotyard, so it isn't in dotyard.conf any more; to install it again, run: dotyard link fd"
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+  run --separate-stderr dotyard doctor
+  assert_not_contains "$stderr" "removed without dotyard"
+}
+
+@test "unlink stops using a required tool that was removed without dotyard" {
+  dotyard link --required fd
+  remove_without_dotyard fd-find
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_not_contains "$stderr" "to install it again"
+  assert_same_text "" "$(tools_in_config required)"
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+}
+
+@test "doctor fix remembers the tools that it installed" {
+  dotyard link git
+  printf '%s\n' "[[tools]]" git starship >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 0
+  remove_without_dotyard starship
+  run --separate-stderr dotyard doctor
+  assert_contains "$stderr" "starship: removed without dotyard"
+}
+
+# ─── A repair that can't work ───────────────────────────────────────────
+
+@test "without sudo, a package is left for the user" {
+  skip_on_macos
+  remove_program sudo
+  printf '%s\n' "[[tools]]" starship >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard doctor
+  assert_contains "$stderr" "starship: not installed, and it needs root, and sudo isn't installed"
+  assert_not_contains "$stderr" "starship: not installed (dotyard doctor fix repairs this)"
+}
+
+@test "without a terminal for sudo's password, a package is left for the user" {
+  skip_on_macos
+  rm "$FAKE_MACHINE/sudo-needs-no-password"
+  printf '%s\n' "[[tools]]" starship >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 1
+  assert_contains "$stderr" "without a terminal sudo can't ask for your password"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "install -y"
+  # The other repairs are done.
+  assert_linked_to_repo "$FAKE_HOME/.config/starship.toml" starship/starship.toml
+}
+
+@test "when sudo is refused, only the repairs without it are done" {
+  skip_on_macos
+  skip_without_terminal_support
+  rm "$FAKE_MACHINE/sudo-needs-no-password"
+  touch "$FAKE_MACHINE/sudo-is-forbidden"
+  printf '%s\n' "[[tools]]" starship >"$DOTYARD_CONFIG_FILE"
+  run dotyard_with_answer y doctor fix
+  assert_exit_code 1
+  assert_contains "$output" "sudo was refused"
+  assert_contains "$output" "not repaired: starship: install starship"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "install -y"
+  assert_linked_to_repo "$FAKE_HOME/.config/starship.toml" starship/starship.toml
+}
+
+@test "without a network, a package is left for the user" {
+  skip_on_macos
+  # What Linux says when only the computer itself can be reached.
+  echo "Iface Destination Gateway" >"$FAKE_MACHINE/route"
+  echo "0000 80200000       lo" >"$FAKE_MACHINE/ipv6_route"
+  replace_path_in_dotyard /proc/net/ "$FAKE_MACHINE/"
+  printf '%s\n' "[[tools]]" starship >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard doctor
+  assert_contains "$stderr" "starship: not installed, and this computer has no network"
+}
+
+@test "without 1Password's program, a file with secrets is left for the user" {
+  echo "value: op://vault/item/field" >"$DOTFILES_REPO/config/git/ignore"
+  "$FAKE_MACHINE/commands/apt" -o none install -y git
+  printf '%s\n' "[[tools]]" git >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 1
+  assert_contains "$stderr" "it needs op, the program of 1password, which isn't installed; install it, then run: dotyard doctor fix git"
+  assert_not_contains "$output" "fill in"
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
+}
+
+@test "without a password manager, doctor names the setting" {
+  echo "value: {{ secret://vault/item/field }}" >"$DOTFILES_REPO/config/git/ignore"
+  printf '%s\n' "[[tools]]" git >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 1
+  assert_contains "$stderr" "no password manager is chosen; set password_manager under [[settings]] in dotyard.conf to one of: 1password"
+  assert_not_contains "$output" "fill in"
+  assert_nothing_at "$FAKE_HOME/.config/git/ignore"
+}
+
+@test "doctor fix shows how to get a dotfiles repo" {
+  mv "$DOTFILES_REPO" "$FAKE_MACHINE/somewhere"
+  DOTFILES_REPO=""
+  run --separate-stderr dotyard doctor fix
+  assert_exit_code 1
+  assert_contains "$output" "Left for you:"
+  assert_contains "$stderr" "dotyard init --path <folder>"
+}
+
+# ─── The user's own local.gitconfig ─────────────────────────────────────
+
+@test "doctor fix never replaces a local.gitconfig of the user" {
+  local signing_file="$DOTFILES_REPO/config/git/local.gitconfig" own_text
+  skip_on_macos
+  create_signing_program
+  # A file of the user's own, and dotyard's file with a line of the user in it.
+  for own_text in $'[user]\n\temail = me@example.com' \
+    $'# GENERATED FILE: do not edit. dotfiles writes this for this machine\'s OS.\n[user]\n\temail = me@example.com'; do
+    printf '%s\n' "$own_text" >"$signing_file"
+    run --separate-stderr dotyard doctor fix --force
+    assert_file_text "$signing_file" "$own_text"
+    assert_contains "$stderr" "add this line to it: [gpg \"ssh\"] program = $FAKE_MACHINE/commands/op-ssh-sign"
+  done
+  # git understands that line, and then there is nothing left to say.
+  echo "[gpg \"ssh\"] program = $FAKE_MACHINE/commands/op-ssh-sign" >>"$signing_file"
+  run --separate-stderr dotyard doctor
+  assert_not_contains "$stderr" "git signing"
+}
+
+@test "doctor fix keeps a line added to dotyard's own local.gitconfig" {
+  local signing_file="$DOTFILES_REPO/config/git/local.gitconfig" text_with_own_line
+  skip_on_macos
+  create_signing_program
+  dotyard doctor fix --force
+  assert_contains "$(cat "$signing_file")" "GENERATED FILE"
+  # Without a line of the user, an old path is corrected.
+  sed 's#program = .*#program = /old/place/op-ssh-sign#' "$signing_file" >"$FAKE_MACHINE/old-text"
+  cp "$FAKE_MACHINE/old-text" "$signing_file"
+  dotyard doctor fix --force
+  assert_contains "$(cat "$signing_file")" "program = $FAKE_MACHINE/commands/op-ssh-sign"
+  # With one, it stays.
+  printf '[user]\n\temail = me@example.com\n' >>"$FAKE_MACHINE/old-text"
+  cp "$FAKE_MACHINE/old-text" "$signing_file"
+  text_with_own_line="$(cat "$signing_file")"
+  run --separate-stderr dotyard doctor fix --force
+  assert_file_text "$signing_file" "$text_with_own_line"
 }

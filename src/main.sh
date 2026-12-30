@@ -163,9 +163,34 @@ prepare_command() {
   case "$command_name" in
     # status only reads: it shows dotyard.conf as it is.
     status | update | doctor | add | remove | archive) ;;
+    link | unlink)
+      match_config_to_installed_tools
+      warn_about_tools_taken_off
+      ;;
     *) match_config_to_installed_tools ;;
   esac
   warn_unused_flags "$command_name"
+}
+
+# Says clearly which tools link and unlink have just taken off dotyard.conf, because they
+# were removed without dotyard, and how to get them back. Not for the tools on the command
+# line: the command itself is about those. In a dry run nothing was taken off.
+warn_about_tools_taken_off() {
+  local tool
+  if [[ $DRY_RUN == true ]]; then
+    return 0
+  fi
+  while IFS= read -r tool; do
+    if [[ -z $tool ]] || list_has_word "${COMMAND_ARGUMENTS[*]}" "$tool"; then
+      continue
+    fi
+    if tool_is_known "$tool"; then
+      log warn "$tool: removed without dotyard, so it isn't in dotyard.conf any more; to install it again, run: dotyard link $tool"
+    else
+      # dotyard only knew its name from the list.
+      log warn "$tool: removed without dotyard, so it isn't in dotyard.conf any more; to install it again, put it back in [[tools]] there and run: dotyard link"
+    fi
+  done <<<"$REMOVED_TOOL_NAMES"
 }
 
 # Runs dotyard.

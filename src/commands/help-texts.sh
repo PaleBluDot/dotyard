@@ -130,11 +130,12 @@ changes. All in place = no password. A copy that differs from the repo is
 replaced after you say y. The file from before dotyard is kept in
 /var/lib/dotyard/backup.
 
-A file with op:// references (e.g. ~/.ssh/config) is filled in from
-1Password, only again when its source in the repo changed; --force fills
-it in again anyway (for values changed in 1Password). A file of your own
-in its place is backed up first, after asking. With --force there is no
-question and no backup.
+A file with secret:// or op:// references (e.g. ~/.ssh/config) is filled in
+from your password manager, only again when its source in the repo changed;
+--force fills it in again anyway (for values that changed there). New
+secrets are listed first, and dotyard asks once. --force lists them without
+asking. A file of your own in its place is backed up first, after asking.
+With --force there is no question and no backup.
 
 With no tool named, the shell in dotyard.conf (zsh, bash or fish) is linked
 and required, and made the login shell with chsh when it isn't yet. After the
@@ -147,7 +148,7 @@ the end.
   -d  show what would happen, change nothing (doesn't ask for sudo)
   -v  also show the package manager's output and ls -l of each link
   --force  no questions, no backups of files: replace what is in the way,
-           and fill in 1Password files again
+           and fill in files with secrets again
   --required  add the named tools to [[required]] in dotyard.conf
 
 Examples:
@@ -246,6 +247,8 @@ Settings:
   log_file           the full path of the log
   backup_suffix      the ending of backups, normally .bak
   check_for_updates  true or false: say when there is a new dotyard
+  password_manager   where secrets in config files come from: 1password or none
+  keep_password_session  true: stay signed in to it until shutdown. Normally false
 
 Tools aren't settings: change those with dotyard link and dotyard unlink.
 
@@ -425,16 +428,18 @@ It also notes what a reinstall would lose. These aren't problems:
 
 doctor fix shows a list of what it will repair, asks once, and repairs it:
   - git, when it isn't installed
-  - the package of a tool in dotyard.conf
+  - the package of a tool in dotyard.conf that wasn't installed here before
   - a link that is missing, or that leads to where the repo was before
-  - a file with secrets that is older than its source in the repo
+  - a file with secrets that is older than its source in the repo. It asks
+    about secrets that are new, as link does
   - the dotyard command in ~/.local/bin, and git's local.gitconfig
   - files and folders of dotyard that others can change or read
   - a theme line in dotyard.conf, which does nothing any more
 
 It never guesses. A mistake in dotyard.conf, a name that can be a typing
-mistake, and a file of yours in the place of a link are left for you. At the
-end it says what you have to do.
+mistake, a tool that you removed without dotyard, and a file of yours in the
+place of a link are left for you. So is a repair that can't work now, such as
+one that needs sudo or a network that isn't there. It says what you have to do.
 
 A tool that is called fix: dotyard doctor fix is always the repair of
 everything. For the tool, put its name after it: dotyard doctor fix fix, or
@@ -446,7 +451,8 @@ dotyard doctor fix fix -d to only look.
   --force  doctor fix: don't ask. Needed without a terminal. Unlike in link,
            it doesn't skip backups
 
-Exit code 1 when there is a problem, or when doctor fix leaves one.
+Exit code 1 when there is a problem, or when doctor fix leaves one. With -d,
+doctor fix leaves them all.
 
 Examples:
   dotyard doctor

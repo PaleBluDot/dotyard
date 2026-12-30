@@ -57,7 +57,9 @@ check_all_tools() {
     fi
     check_tool "$tool"
   done < <(list_manifest_tools)
-  if [[ $FAILED_CHECKS -eq $failed_checks_before ]]; then
+  if [[ $CONFIG_HAS_MISTAKES == true ]]; then
+    log info "tools: not checked until dotyard.conf is right"
+  elif [[ $FAILED_CHECKS -eq $failed_checks_before ]]; then
     report_passed_check "tools: no problems in $tool_count tools ($used_count used on ${PLATFORM:-this platform})"
   fi
 }
@@ -97,11 +99,21 @@ check_tool() {
     return 0
   fi
   check_hook_of_tool "$tool"
+  if [[ $CONFIG_HAS_MISTAKES == true ]]; then
+    if [[ -n $DOCTOR_TOOL ]]; then
+      log info "$tool: not checked until dotyard.conf is right"
+    fi
+    return 0
+  fi
   # Looking up a package takes time, and nobody would see the answer for this tool.
   if [[ -z $DOCTOR_TOOL && $VERBOSE != true ]] && ! tool_has_to_be_complete "$tool"; then
     return 0
   fi
   check_package_of_tool "$tool"
+  # The user first has to choose whether this tool stays.
+  if [[ $TOOL_WAS_REMOVED == true ]]; then
+    return 0
+  fi
   while IFS=$'\t' read -r source destination; do
     link_count=$((link_count + 1))
     check_link "$tool" "$source" "$destination"
@@ -119,23 +131,18 @@ tool_has_to_be_complete() {
   [[ -f $DOTYARD_CONFIG && $CONFIG_HAS_MISTAKES != true ]] && tool_is_in_config "$1"
 }
 
-# Prints why the package or a link of a tool may be missing, for messages.
-#   $1: the tool
-print_why_tool_can_be_incomplete() {
-  if tool_is_in_config "$1"; then
-    echo "not checked further before dotyard.conf is right"
-  else
-    echo "not in dotyard.conf"
-  fi
-}
-
 # ─── The package ────────────────────────────────────────────────────────
+
+# true when the tool that check_package_of_tool checked was removed without dotyard.
+TOOL_WAS_REMOVED=false
 
 # Checks that a tool is installed. One that dotyard can't install is only a warning, as
 # in dotyard link.
 #   $1: the tool
+# Sets: TOOL_WAS_REMOVED.
 check_package_of_tool() {
   local tool="$1" is_installed=false tool_command_name package_text
+  TOOL_WAS_REMOVED=false
   # This also sets TOOL_PACKAGE and TOOL_PACKAGE_MANAGER.
   if tool_is_installed "$tool"; then
     is_installed=true
@@ -149,17 +156,26 @@ check_package_of_tool() {
   if [[ $is_installed == true ]]; then
     show_tool_detail "$tool: $package_text"
   elif ! tool_has_to_be_complete "$tool"; then
-    show_tool_detail "$tool: $package_text; not installed, $(print_why_tool_can_be_incomplete "$tool")"
+    show_tool_detail "$tool: $package_text; not installed, not in dotyard.conf"
   elif [[ -z $TOOL_PACKAGE ]] && tool_has_hook "$tool"; then
     show_tool_detail "$tool: no package here; the hook installs it, or says how (command $tool_command_name)"
   elif [[ -z $TOOL_PACKAGE ]]; then
     log warn "$tool: $tool_command_name isn't installed, and dotyard has no package for it on ${PLATFORM:-this platform}; install it yourself"
+  # No installed tools given: this one isn't, and the answer for the others isn't used.
+  elif is_line_in_list "$tool" "$(list_tools_removed_outside_dotyard "")"; then
+    TOOL_WAS_REMOVED=true
+    report_failed_check "$tool: removed without dotyard; to install it again: dotyard link $tool, to stop using it: dotyard unlink $tool"
   elif ! tool_is_known "$tool"; then
     # Its name can be a typing mistake: check_unknown_tools_in_config asks about that.
     show_tool_detail "$tool: not installed, and dotyard doesn't know this tool; when the name is right, run: dotyard link $tool"
   elif ! package_manager_works "$TOOL_PACKAGE_MANAGER"; then
     report_failed_check "$tool: not installed, and its package $TOOL_PACKAGE needs $TOOL_PACKAGE_MANAGER, which can't be used here; install $TOOL_PACKAGE_MANAGER, or take $tool out of dotyard.conf with: dotyard unlink $tool"
   else
+    set_install_problem "$TOOL_PACKAGE_MANAGER"
+    if [[ -n $INSTALL_PROBLEM ]]; then
+      report_failed_check "$tool: not installed, and $INSTALL_PROBLEM, then run: dotyard doctor fix $tool"
+      return 0
+    fi
     report_repairable_problem "$tool: not installed" \
       "$tool: install $TOOL_PACKAGE with $TOOL_PACKAGE_MANAGER" repair_tool_package "$tool"
   fi
@@ -178,12 +194,35 @@ repair_tool_package() {
 
 # ─── The links ──────────────────────────────────────────────────────────
 
+# Why a file with secrets can't be filled in now, and what to do. Empty when it may work.
+# Set by set_secrets_problem.
+SECRETS_PROBLEM=""
+
+# Sets SECRETS_PROBLEM.
+#   $1: the full path of the file with the references
+set_secrets_problem() {
+  local manager program_name
+  SECRETS_PROBLEM=""
+  if file_waits_for_password_manager "$1"; then
+    SECRETS_PROBLEM="no password manager is chosen; set password_manager under [[settings]] in dotyard.conf to one of: $PASSWORD_MANAGERS"
+    return 0
+  fi
+  # A manager is always one word.
+  for manager in $(list_managers_for_file "$1"); do
+    program_name="$("print_program_for_$manager")"
+    if ! command -v "$program_name" >/dev/null 2>&1; then
+      SECRETS_PROBLEM="it needs $program_name, the program of $manager, which isn't installed; install it"
+    fi
+  done
+}
+
 # Checks one link of a tool, whatever kind of link it is.
 #   $1: the tool
 #   $2: the source, a path in config/
 #   $3: the destination
 check_link() {
   local tool="$1" source="$2" destination="$3" destination_path link_text state_text repair_text
+  local link_problem=""
   destination_path="$(full_destination_path "$destination")"
   set_link_state "$source" "$destination"
   state_text="$(describe_link_state "$LINK_STATE" "$destination_path")"
@@ -191,16 +230,20 @@ check_link() {
   repair_text="$tool: link $(shown_destination_path "$destination") to config/$source"
   if [[ $LINK_IS_COPY == true ]]; then
     repair_text="$tool: copy config/$source to $destination, as root"
+    set_root_problem
+    link_problem="$ROOT_PROBLEM"
   elif [[ $LINK_HAS_SECRETS == true ]]; then
     repair_text="$tool: fill in $(shown_destination_path "$destination") from config/$source"
+    set_secrets_problem "$DOTYARD_REPO/config/$source"
+    link_problem="$SECRETS_PROBLEM"
   fi
 
   if [[ $LINK_STATE == injected ]]; then
     check_permissions_of "$destination_path" go-rwx
     if ! filled_file_has_source "$destination_path" "$(calculate_sha256 <"$DOTYARD_REPO/config/$source")"; then
       if tool_has_to_be_complete "$tool"; then
-        report_repairable_problem "$link_text: older than its source in the repo" "$repair_text again" \
-          repair_link "$tool" "$source" "$destination"
+        report_link_to_repair "$link_text: older than its source in the repo" "$repair_text again" \
+          "$link_problem" "$tool" "$source" "$destination"
       fi
       return 0
     fi
@@ -208,14 +251,27 @@ check_link() {
   if link_state_is_good "$LINK_STATE"; then
     show_tool_detail "$link_text ($state_text)"
   elif ! tool_has_to_be_complete "$tool"; then
-    show_tool_detail "$link_text: $state_text ($(print_why_tool_can_be_incomplete "$tool"))"
+    show_tool_detail "$link_text: $state_text (not in dotyard.conf)"
   elif folder_of_link_is_broken "$destination_path"; then
     report_failed_check "$link_text: can't be made, because $(shorten_home_path "$(nearest_existing_path "$destination_path")") is a link to nothing; remove that link, then run: dotyard doctor fix $tool"
   elif link_has_one_right_answer "$source" "$destination_path"; then
-    report_repairable_problem "$link_text: $state_text" "$repair_text" repair_link "$tool" "$source" "$destination"
+    report_link_to_repair "$link_text: $state_text" "$repair_text" "$link_problem" "$tool" "$source" "$destination"
   else
     # Something of the user's own is there. link asks about it, and makes a backup.
     report_failed_check "$link_text: $state_text; to choose what happens with it, run: dotyard link $tool"
+  fi
+}
+
+# Reports a link that repair_link can repair, or the step the user has to take first.
+#   $1: what is wrong
+#   $2: what the repair does
+#   $3: why it can't work now, and what to do. Empty when it may work.
+#   $4 to $6: the tool, the source and the destination
+report_link_to_repair() {
+  if [[ -n $3 ]]; then
+    report_failed_check "$1, and $3, then run: dotyard doctor fix $4"
+  else
+    report_repairable_problem "$1" "$2" repair_link "$4" "$5" "$6"
   fi
 }
 

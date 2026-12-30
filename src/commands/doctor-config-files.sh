@@ -4,6 +4,9 @@
 # true once check_manifest has read the tools without problems.
 MANIFEST_IS_VALID=false
 
+# true when dotyard knows no dotfiles repo at all. Set by check_manifest.
+REPO_IS_UNKNOWN=false
+
 # true when dotyard.conf has a mistake in it, or names a repo that isn't there. It isn't
 # sure then what belongs on this machine, so no tool is repaired. Set by
 # check_config_mistakes.
@@ -18,8 +21,12 @@ check_manifest() {
     # another mistake, that can be in the line that says where the repo is.
     if [[ -n $REPO_FROM_ENVIRONMENT || -z $DOTYARD_REPO$MACHINE_CONFIG_MISTAKES ]]; then
       report_failed_check "$(print_missing_repo_message)"
-      if [[ -z $DOTYARD_REPO && $DOCTOR_FIXES_PROBLEMS != true ]]; then
-        print_ways_to_get_repo >&2
+      if [[ -z $DOTYARD_REPO ]]; then
+        REPO_IS_UNKNOWN=true
+        # doctor fix shows them in its list, see show_problems_for_user.
+        if [[ $DOCTOR_FIXES_PROBLEMS != true ]]; then
+          print_ways_to_get_repo >&2
+        fi
       fi
     fi
     return 0

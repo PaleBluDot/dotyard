@@ -12,6 +12,7 @@ combining them.
 | `src/config/sections/` | What each `[[section]]` of those files may contain. |
 | `src/packages/` | Installing and removing packages. |
 | `src/link/` | Linking configs, and setting up one tool. |
+| `src/passwords/` | Getting secrets from a password manager. `password-manager.sh` says how to add one. |
 | `src/setup/` | Setting up dotyard itself, git signing and SSH keys. |
 | `src/backup/` | Backing up and restoring files. |
 | `src/ui/` | What the user sees and answers. |

@@ -4,11 +4,15 @@
 # and then the checks run again. So a problem only counts as repaired when it is really
 # gone, and what is left for the user is what is still wrong at the end.
 
+# The repairs that didn't fail, one description per line. Set by run_repairs.
+FINISHED_REPAIRS=""
+
+# true once sudo was refused. The repairs that need it are then skipped.
+SUDO_WAS_REFUSED=false
+
 # Runs dotyard doctor fix.
-# Exit code: stops the run with 1 when there is still a problem.
+# Exit code: stops the run with 1 when there is still a problem, also in a dry run.
 fix_problems() {
-  local description repaired_descriptions=""
-  local -a wanted_repairs=()
   # Only warnings show. The problems come in lists.
   QUIET=true
   run_doctor_checks
@@ -19,33 +23,58 @@ fix_problems() {
     return 0
   fi
 
-  wanted_repairs=("${REPAIR_DESCRIPTIONS[@]}")
   print_always "dotyard doctor fix repairs:"
-  print_as_list "${wanted_repairs[@]}"
+  print_as_list "${REPAIR_DESCRIPTIONS[@]}"
+  # Before the question, so that a no or no terminal doesn't hide them. With --force
+  # there is no question, and the end of the run shows them.
+  if [[ $FORCE != true || $DRY_RUN == true ]]; then
+    show_problems_for_user
+  fi
   if [[ $DRY_RUN == true ]]; then
     log info "dry run, nothing changed"
-    show_problems_for_user
-    return 0
+    exit 1
   fi
   ask_to_repair
   run_repairs
+  save_tools_after_repairs
 
   # The second time, only the result counts. The warnings were shown already.
   QUIET=true
   run_doctor_checks 2>/dev/null
   QUIET=false
-  for description in "${wanted_repairs[@]}"; do
-    if ! is_line_in_list "$description" "$(printf '%s\n' ${REPAIR_DESCRIPTIONS[@]+"${REPAIR_DESCRIPTIONS[@]}"})"; then
-      repaired_descriptions+="$description"$'\n'
-    fi
-  done
-  if [[ -n $repaired_descriptions ]]; then
-    print_always "Repaired:"
-    while IFS= read -r description; do
-      print_as_list "$description"
-    done <<<"${repaired_descriptions%$'\n'}"
-  fi
+  show_finished_repairs
   finish_fix
+}
+
+# Shows the repairs that worked: they didn't fail, and the checks don't find the problem
+# any more.
+show_finished_repairs() {
+  local description problems_left title_is_shown=false
+  problems_left="$(printf '%s\n' ${REPAIR_DESCRIPTIONS[@]+"${REPAIR_DESCRIPTIONS[@]}"})"
+  while IFS= read -r description; do
+    if [[ -z $description ]] || is_line_in_list "$description" "$problems_left"; then
+      continue
+    fi
+    if [[ $title_is_shown == false ]]; then
+      print_always "Repaired:"
+      title_is_shown=true
+    fi
+    print_as_list "$description"
+  done <<<"$FINISHED_REPAIRS"
+}
+
+# Saves which tools are installed now, so that dotyard sees it when the user removes one
+# later. A tool that was removed without dotyard stays in the list: without that, doctor
+# would forget that the user removed it, and install it again.
+save_tools_after_repairs() {
+  local installed_now removed_tools
+  if [[ $MANIFEST_IS_VALID != true || $CONFIG_HAS_MISTAKES == true || ! -f $DOTYARD_CONFIG ]]; then
+    return 0
+  fi
+  # When looking fails, the list isn't complete, and the old one is better.
+  installed_now="$(list_installed_tools)" || return 0
+  removed_tools="$(list_tools_removed_outside_dotyard "$installed_now")" || return 0
+  write_tool_list_file "$INSTALLED_TOOLS_FILE" "$installed_now${removed_tools:+$'\n'$removed_tools}"
 }
 
 # Prints each text on a line of its own, as a list.
@@ -83,33 +112,53 @@ run_repairs() {
   FORCE=false
   ask_sudo_password_for_repairs
   for index in "${!REPAIR_FUNCTIONS[@]}"; do
+    if [[ $SUDO_WAS_REFUSED == true ]] && repair_needs_root "$index"; then
+      continue
+    fi
     # For the message after Ctrl-C.
     WORK_IN_PROGRESS="${REPAIR_DESCRIPTIONS[index]}"
     IFS="$CONF_SEPARATOR" read -r first_argument second_argument third_argument <<<"${REPAIR_ARGUMENTS[index]}"
     if "${REPAIR_FUNCTIONS[index]}" "$first_argument" "$second_argument" "$third_argument"; then
       FINISHED_WORK="${FINISHED_WORK:+$FINISHED_WORK, }$WORK_IN_PROGRESS"
+      FINISHED_REPAIRS+="$WORK_IN_PROGRESS"$'\n'
     fi
   done
   WORK_IN_PROGRESS=""
 }
 
-# Asks for the sudo password before the first repair, when a system file is missing.
-# Stops the run with exit code 1 when sudo is refused.
+# Says whether a repair needs root.
+#   $1: its place in the lists of repairs
+repair_needs_root() {
+  local tool destination
+  IFS="$CONF_SEPARATOR" read -r tool _ destination <<<"${REPAIR_ARGUMENTS[$1]}"
+  case "${REPAIR_FUNCTIONS[$1]}" in
+    repair_missing_git) package_manager_uses_root "$PKG_MANAGER" ;;
+    repair_tool_package)
+      set_tool_package "$tool"
+      package_manager_uses_root "$TOOL_PACKAGE_MANAGER"
+      ;;
+    # Only a system file has a full path.
+    repair_link) [[ $destination == /* ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+# Asks for the sudo password once, before the first repair, when a repair needs it.
+# Sets: SUDO_WAS_REFUSED.
 ask_sudo_password_for_repairs() {
-  local index tool destination
-  local -a tools_with_system_files=()
+  local index
+  if [[ $EUID -eq 0 ]]; then
+    return 0
+  fi
   for index in "${!REPAIR_FUNCTIONS[@]}"; do
-    if [[ ${REPAIR_FUNCTIONS[index]} == repair_link ]]; then
-      IFS="$CONF_SEPARATOR" read -r tool _ destination <<<"${REPAIR_ARGUMENTS[index]}"
-      # Only a system file has a full path.
-      if [[ $destination == /* ]]; then
-        tools_with_system_files+=("$tool")
+    if repair_needs_root "$index"; then
+      if ! ask_sudo_password_because "packages or system files to install"; then
+        SUDO_WAS_REFUSED=true
+        log error "sudo was refused, so the repairs that need it are skipped; they need a user who may use sudo"
       fi
+      return 0
     fi
   done
-  if [[ ${#tools_with_system_files[@]} -gt 0 ]]; then
-    ask_sudo_password link "${tools_with_system_files[@]}"
-  fi
 }
 
 # Shows the problems that only the user can solve.
@@ -122,6 +171,9 @@ show_problems_for_user() {
   while IFS= read -r problem; do
     log error "$problem"
   done <<<"${PROBLEMS_FOR_USER%$'\n'}"
+  if [[ $REPO_IS_UNKNOWN == true ]]; then
+    print_ways_to_get_repo >&2
+  fi
 }
 
 # Shows what is still wrong at the end of doctor fix. Stops the run with exit code 1 when

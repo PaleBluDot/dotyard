@@ -108,19 +108,31 @@ is_fd_installed() {
   assert_same_text "$files_before" "$(describe_home_and_repo)"
 }
 
-@test "doctor fix installs a package that was removed without dotyard" {
-  remove_fd_without_dotyard
-  run --separate-stderr dotyard doctor
-  assert_exit_code 1
+@test "doctor fix installs a package that is missing" {
+  dotyard unlink fd
   run is_fd_installed
+  assert_exit_code 1
+  # The user puts it back by hand.
+  sed 's/^\[\[tools\]\]$/&\
+fd/' "$DOTYARD_CONFIG_FILE" >"$FAKE_MACHINE/new-config"
+  cp "$FAKE_MACHINE/new-config" "$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard doctor
   assert_exit_code 1
   run --separate-stderr dotyard doctor fix --force
   assert_exit_code 0
   is_fd_installed
 }
 
-@test "a package removed without dotyard comes off dotyard.conf" {
+@test "doctor fix leaves a package that was removed without dotyard" {
   remove_fd_without_dotyard
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 1
+  assert_contains "$stderr" "to install it again: dotyard link fd, to stop using it: dotyard unlink fd"
+  run is_fd_installed
+  assert_exit_code 1
+}
+
+@test "a package removed without dotyard comes off dotyard.conf" {
   run --separate-stderr dotyard link git
   assert_exit_code 0
   assert_contains "$output" "took off (not installed any more): fd"

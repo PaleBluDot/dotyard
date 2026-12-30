@@ -125,6 +125,8 @@ check_git_signing_config() {
   check_signing_config_can_be_written "$config_file" "$shown_file" || return 0
   if [[ -f $config_file && $(cat "$config_file") == "$signing_config" ]]; then
     report_passed_check "git signing: $shown_file is up to date"
+  elif ! signing_config_may_be_replaced "$config_file"; then
+    explain_own_signing_config "$config_file" "$shown_file"
   else
     report_repairable_problem "git signing: $shown_file in the dotfiles repo is missing or not right for this machine" \
       "write $shown_file in the dotfiles repo, for signing with git" repair_git_signing_config

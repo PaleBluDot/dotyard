@@ -1,4 +1,51 @@
-# Doctor's checks for the system and git.
+# Doctor's checks for the system and git, and for what a repair needs: root rights and a
+# network. A repair that can't work is left for the user, with the step to take.
+
+# Why this user can't do something as root now, and what to do. Empty when it may work.
+# Set by set_root_problem.
+ROOT_PROBLEM=""
+
+# Why a package can't be installed now, and what to do. Empty when it may work. Set by
+# set_install_problem.
+INSTALL_PROBLEM=""
+
+# Sets ROOT_PROBLEM. On a terminal, only the password shows whether the user may use sudo,
+# so that isn't known here.
+set_root_problem() {
+  ROOT_PROBLEM=""
+  if [[ $EUID -eq 0 ]]; then
+    return 0
+  fi
+  if ! command -v sudo >/dev/null 2>&1; then
+    ROOT_PROBLEM="it needs root, and sudo isn't installed; install sudo as root"
+  # Only for the repair itself: doctor and a dry run never call sudo.
+  elif [[ $DOCTOR_FIXES_PROBLEMS == true && $DRY_RUN != true ]] && ! has_terminal &&
+    ! sudo -n true </dev/null >/dev/null 2>&1; then
+    ROOT_PROBLEM="it needs root, and without a terminal sudo can't ask for your password; open a terminal"
+  fi
+}
+
+# Says whether this computer surely has no network: Linux has no route to anywhere but
+# itself. It asks the network nothing, so a network that doesn't work isn't noticed.
+network_is_off() {
+  [[ $DOTYARD_OS == linux && -r /proc/net/route ]] || return 1
+  # The first line has the names of the columns. The file for IPv6 has none, and has the
+  # network device at the end of the line. lo is the computer itself.
+  [[ -z $(tail -n +2 /proc/net/route) ]] && ! grep -qsv ' lo$' /proc/net/ipv6_route
+}
+
+# Sets INSTALL_PROBLEM.
+#   $1: the package manager
+set_install_problem() {
+  INSTALL_PROBLEM=""
+  if package_manager_uses_root "$1"; then
+    set_root_problem
+    INSTALL_PROBLEM="$ROOT_PROBLEM"
+  fi
+  if [[ -z $INSTALL_PROBLEM ]] && network_is_off; then
+    INSTALL_PROBLEM="this computer has no network; connect it"
+  fi
+}
 
 # Checks that dotyard supports this system.
 check_operating_system() {
@@ -15,8 +62,11 @@ check_operating_system() {
 
 # Checks that git is there.
 check_git() {
+  set_install_problem "$PKG_MANAGER"
   if command -v git >/dev/null 2>&1; then
     report_passed_check "git: $(safe_git --version) at $(command -v git)"
+  elif [[ -n $PKG_MANAGER && -n $INSTALL_PROBLEM ]]; then
+    report_failed_check "git: not installed, and $INSTALL_PROBLEM, then run: dotyard doctor fix"
   elif [[ -n $PKG_MANAGER ]]; then
     report_repairable_problem "git: not installed" "install git with $PKG_MANAGER" repair_missing_git
   else
