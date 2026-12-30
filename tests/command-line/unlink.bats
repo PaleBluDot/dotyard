@@ -194,3 +194,70 @@ make_rm_fail_for() {
   assert_contains "$stderr" "your dotfiles repo is in ~/plugins"
   assert_repo_unchanged
 }
+
+# Makes a repo of a plugin, and a clone of it that fd has in its [[clone]] section.
+# Sets: PLUGIN_CLONE.
+create_plugin_clone() {
+  local plugin_repo="$FAKE_MACHINE/plugin-repo"
+  PLUGIN_CLONE="$FAKE_HOME/plugins"
+  git init --quiet --template= "$plugin_repo"
+  echo "a plugin" >"$plugin_repo/plugin.zsh"
+  printf '%s\n' "/custom/" "/cache/" >"$plugin_repo/.gitignore"
+  git -C "$plugin_repo" add .
+  commit_in_repo "$plugin_repo" "feat: a plugin"
+  dotyard link fd
+  printf '\n[[fd.clone]]\n%s = ~/plugins\n%s = ~/plugins/custom/inner\n' \
+    "file://$plugin_repo" "file://$plugin_repo/.git" >>"$DOTYARD_CONFIG_FILE"
+  dotyard link fd
+}
+
+@test "unlink removes a clone that nobody changed, and the clone inside it" {
+  create_plugin_clone
+  # The tool made this itself.
+  mkdir "$PLUGIN_CLONE/cache"
+  touch "$PLUGIN_CLONE/cache/list"
+  run --separate-stderr dotyard unlink fd --dry-run
+  assert_exit_code 0
+  assert_not_contains "$stderr" "stays, because"
+  assert_file_text "$PLUGIN_CLONE/plugin.zsh" "a plugin"
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_nothing_at "$PLUGIN_CLONE"
+}
+
+@test "unlink keeps a clone with work of the user in it" {
+  create_plugin_clone
+  # Checks that unlink keeps the clone. Argument 1: the reason it has to give.
+  assert_clone_stays() {
+    run --separate-stderr dotyard unlink fd
+    assert_exit_code 1
+    assert_contains "$stderr" "~/plugins stays, because $1"
+    assert_file_text "$PLUGIN_CLONE/.gitignore" $'/custom/\n/cache/'
+  }
+
+  echo "my change" >>"$PLUGIN_CLONE/plugin.zsh"
+  assert_clone_stays "this was added or changed in it: plugin.zsh"
+  # A commit that the server doesn't have, also when it is only in a stash.
+  git -C "$PLUGIN_CLONE" -c user.name=Tester -c user.email=tester@example.com stash --quiet
+  assert_clone_stays "it has a commit that isn't on the server"
+  git -C "$PLUGIN_CLONE" stash drop --quiet
+
+  echo "my file" >"$PLUGIN_CLONE/mine.zsh"
+  assert_clone_stays "this was added or changed in it: mine.zsh"
+  rm "$PLUGIN_CLONE/mine.zsh"
+  # A file that the plugin's repo ignores is the user's too.
+  mkdir -p "$PLUGIN_CLONE/custom"
+  echo "my file" >"$PLUGIN_CLONE/custom/mine.zsh"
+  assert_clone_stays "this was added or changed in it: custom/"
+  rm -r "$PLUGIN_CLONE/custom"
+
+  # git can't read this one.
+  mv "$PLUGIN_CLONE/.git/index" "$FAKE_MACHINE/good-index"
+  echo "broken" >"$PLUGIN_CLONE/.git/index"
+  assert_clone_stays "git can't say what was changed in it"
+  mv "$FAKE_MACHINE/good-index" "$PLUGIN_CLONE/.git/index"
+
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_nothing_at "$PLUGIN_CLONE"
+}

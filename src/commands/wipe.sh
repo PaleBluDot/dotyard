@@ -1,7 +1,7 @@
 # The wipe command: undoes everything dotyard set up on this machine.
 #
 # It first shows what will go, and asks to type the name of the machine. The
-# dotfiles repo, dotyard.conf and the log stay.
+# dotfiles repo, the repos in [[repos]], dotyard.conf and the log stay.
 
 # What went wrong during the wipe, with commas between. Set by wipe_one_tool.
 WIPE_PROBLEMS=""
@@ -9,7 +9,8 @@ WIPE_PROBLEMS=""
 # Shows what wipe will do.
 #   $@: the tools used on this platform
 show_wipe_preview() {
-  local tool packages_of_tool required_tools="" packages_to_remove="" fonts_to_remove
+  local tool packages_of_tool required_tools="" packages_to_remove=""
+  local fonts_to_remove own_repo_folder
   for tool in "$@"; do
     if tool_is_required "$tool"; then
       required_tools="${required_tools:+$required_tools }$tool"
@@ -31,6 +32,11 @@ show_wipe_preview() {
   print_always "  keep:    required packages: ${required_tools:-none}"
   print_always "  remove:  dotyard's own link: ~/.local/bin/dotyard"
   print_always "  keep:    $(shorten_home_path "$DOTYARD_CONFIG"), everything in the repo, the log"
+  while IFS= read -r own_repo_folder; do
+    if [[ -e $own_repo_folder ]]; then
+      print_always "  keep:    your own repo in $(shorten_home_path "$own_repo_folder")"
+    fi
+  done <<<"$(list_own_repo_folders)"
   print_always ""
 }
 

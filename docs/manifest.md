@@ -133,7 +133,8 @@ brew = -
 - dotyard remembers each package it installs, and with which package manager, in
   `~/.local/state/dotyard/package-managers`. `unlink` and `wipe` remove only those.
   A package that you installed yourself stays. So does one from before dotyard
-  remembered them: remove it with the package manager.
+  remembered them: remove it with the package manager. A package that another installed
+  package needs stays too, until nothing needs it.
 - `npm` packages go in `~/.local`, so they don't need root. `mise` adds the tool to
   its global config.
 - `npm` and `cargo` packages can run their own code while they install, as you. Only
@@ -211,7 +212,8 @@ env = ~/Library/Application Support/go/env
 - Run `dotyard unlink <tool>` before you change or remove a link in `dotyard.conf`, and
   `dotyard link <tool>` after it. dotyard only knows the links as they are now, so it
   would leave the old link and its backup behind.
-- A file with `op://` references is filled in from 1Password.
+- A file with `secret://` or `op://` references is filled in from your password manager.
+  See [passwords.md](passwords.md).
 
 ### clone
 
@@ -222,6 +224,9 @@ https://example.com/repo.git = ~/example
 ```
 
 `owner/repo` is on GitHub. Anything else needs its full address.
+
+`dotyard unlink` removes these clones. One with something of yours in it stays: another git
+repo, a file you added or changed, or a commit that isn't on the server.
 
 ### platforms
 
@@ -260,6 +265,9 @@ brew = htop jq
 [[fonts]]
 nerd = FiraCode JetBrainsMono Monaspace
 
+[[repos]]
+owner/website = ~/code/website
+
 [[required]]
 # unlink and the setup screen never remove these.
 git
@@ -291,8 +299,11 @@ Every section can be left out.
 | | `backup_suffix`: the ending of backups, normally `.bak` |
 | | `check_for_updates`: `false` to never hear about a new dotyard, or `true` |
 | | `repo`: the folder of your dotfiles repo. `dotyard init` fills it in |
+| | `password_manager`: where [secrets in config files](passwords.md) come from, `1password` or `none` |
+| | `keep_password_session`: `true` to stay signed in until shutdown, normally `false` |
 | `[[packages]]` | Package manager = the packages to install that [aren't a tool](#packages-with-no-config) |
 | `[[fonts]]` | `nerd`: the [fonts to install](#fonts), with icons |
+| `[[repos]]` | Git repo = destination: [your own repos](#your-own-repos) to clone |
 | `[[required]]` | One tool name on each line. `unlink`, `remove` and `archive` only take these with `--force` |
 | `[[tools]]` | One tool name on each line: the other tools used here |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
@@ -369,6 +380,32 @@ In the settings of a program you need the font's own name, which can be another 
 
 Monaspace has two names because its makers put the icons in themselves. Arch and
 Homebrew have a package of that. Nerd Fonts has to give its own version another name.
+
+### Your own repos
+
+```ini
+[[repos]]
+owner/website = ~/code/website
+git@example.com:owner/notes.git = ~/notes
+```
+
+The lines are the same as in the [`[[clone]]`](#clone) of a manifest, and any git address
+works. dotyard clones each repo that isn't there yet, with all its commits.
+
+- `owner/repo` is on GitHub. For a private one, log in with `gh auth login` first. Other
+  addresses use the login that git or SSH has. git doesn't ask for a password, and an
+  address with one in it is a mistake. SSH can still ask for the passphrase of your key,
+  or whether you trust a server it doesn't know.
+- A folder that is there is never changed, moved, pulled or deleted. When it is
+  something else than the repo, dotyard names it and goes on.
+- It counts as the repo when one of its remotes has the same owner and name.
+- When one can't be cloned, the others still are. Only when a server can't be reached,
+  dotyard doesn't try the ones after it: without a network, each one can take minutes.
+- When cloning was stopped halfway, for example by a power cut, dotyard names the folder.
+  Delete it and run `dotyard link` again.
+- Each repo needs a folder of its own.
+- `dotyard unlink` and `dotyard wipe` never delete these repos. A line you take out
+  leaves the folder where it is.
 
 ### Change a manifest
 

@@ -27,6 +27,7 @@ config/sections/package.sh
 config/sections/link.sh
 config/sections/clone.sh
 config/sections/fonts.sh
+config/sections/repos.sh
 config/sections/settings.sh
 config/sections/tool-lists.sh
 config/load-settings.sh
@@ -68,6 +69,7 @@ link/allow-secrets.sh
 link/secret-files.sh
 link/private-folders.sh
 link/clone-repos.sh
+link/clone-own-repos.sh
 link/replace-folder-links.sh
 link/create-symlink.sh
 link/link-tool-configs.sh
