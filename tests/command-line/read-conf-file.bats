@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 #
-# The reader of .conf files, src/config/read-conf-file.sh. Unlike the other
-# tests, these call its functions directly: scripts/check-manifests uses them too.
+# The reader of .conf files, src/config/read-conf-file.sh, and the checks of each
+# section in src/config/sections/. Unlike the other tests, these call the functions
+# directly: scripts/check-manifests uses them too.
 
 load ../fake-machine
 
@@ -15,8 +16,14 @@ setup() {
 # settings as dotyard. Arguments: the function, and its arguments.
 run_reader() {
   # shellcheck disable=SC2016  # the other Bash fills these in
-  "$TEST_BASH" -c 'set -euo pipefail; source "$1"; shift; "$@"' \
-    reader "$PROJECT_FOLDER/src/config/read-conf-file.sh" "$@"
+  "$TEST_BASH" -c '
+    set -euo pipefail
+    for code_file in "$1"/read-conf-file.sh "$1"/sections/*.sh; do
+      source "$code_file"
+    done
+    shift
+    "$@"
+  ' reader "$PROJECT_FOLDER/src/config" "$@"
 }
 
 # Reads CONF_FILE with "run", and puts a | between the parts of each line.
@@ -38,7 +45,7 @@ assert_mistakes() {
 print_expanded_path() {
   # shellcheck disable=SC2016  # the other Bash fills these in
   HOME=/home/someone "$TEST_BASH" -c 'set -euo pipefail; source "$1"; expand_home_folder "$2"; echo "$FULL_PATH"' \
-    reader "$PROJECT_FOLDER/src/config/read-conf-file.sh" "$1"
+    reader "$PROJECT_FOLDER/src/config/sections/shared-checks.sh" "$1"
 }
 
 # ─── Reading ────────────────────────────────────────────────────────────
@@ -248,6 +255,24 @@ EOF
   assert_mistakes settings "2: - isn't the name of a package
 4: mise can't be in [[packages]]: it writes its list in its own config, which other machines can share"
   assert_contains "$output" "3||packages||brew|python@3.12"
+}
+
+@test "conf file: every section and every setting has its own check" {
+  # shellcheck disable=SC2016  # the other Bash fills these in
+  run "$TEST_BASH" -c '
+    set -euo pipefail
+    for code_file in "$1"/read-conf-file.sh "$1"/sections/*.sh; do
+      source "$code_file"
+    done
+    for section in $CONF_MANIFEST_SECTIONS $CONF_SETTINGS_SECTIONS; do
+      declare -F "check_line_of_section_$section" >/dev/null || echo "no check for [[$section]]"
+    done
+    for setting in $CONF_SETTINGS; do
+      declare -F "check_setting_$setting" >/dev/null || echo "no check for the setting $setting"
+    done
+  ' reader "$PROJECT_FOLDER/src/config"
+  assert_exit_code 0
+  assert_same_text "" "$output"
 }
 
 # ─── Changing a file ────────────────────────────────────────────────────

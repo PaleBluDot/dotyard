@@ -1,11 +1,26 @@
 # Reads dotyard's .conf files: the manifests (manifests/<tool>.conf) and the
 # user's settings (dotyard.conf). docs/manifest.md explains the format.
 #
-# Every rule for a value is here too, so that a wrong one is a mistake in the
-# file for everything that reads it.
+# What each section may contain is in src/config/sections/, one file for each section
+# or for a few that belong together. The checks that they share are in
+# shared-checks.sh there. A wrong value is a mistake in the file for everything that
+# reads it.
 #
-# scripts/check-manifests loads this file too, on its own. So it must not use
-# anything from another file in src/.
+# To add a section, such as [[fonts]]:
+#
+#   1. Add its name to one of the two lists of sections below. A section with only a
+#      name on each line, or one that can be for one platform, also goes in the list
+#      for that.
+#   2. Make sections/fonts.sh with the function check_line_of_section_fonts, and add
+#      the file to src/modules.list. The function gets the section in brackets, for
+#      messages, and reads LINE_KEY and LINE_VALUE. When the line is wrong, it sets
+#      LINE_MISTAKE, which is empty before.
+#   3. Describe the section in docs/manifest.md.
+#
+# To add a setting, see sections/settings.sh.
+#
+# scripts/check-manifests loads this file and the ones in sections/ too, on their
+# own. So they must not use anything from another file in src/.
 #
 # A file is only ever read as text. Nothing in it is run.
 #
@@ -23,21 +38,35 @@
 # of lines with parts. Not a tab: "read" would merge the tabs around an empty part.
 CONF_SEPARATOR=$'\x1f'
 
-# Every package manager and platform that a file can name.
-CONF_PACKAGE_MANAGERS="pacman yay paru apt dnf brew winget choco scoop mise npm cargo"
-CONF_PLATFORMS="arch debian fedora linux mac windows"
+# Every section of a manifest. In dotyard.conf they have the name of a tool in front,
+# such as [[fd.package]]. The messages name the sections in this order.
+CONF_MANIFEST_SECTIONS="tool"
+CONF_MANIFEST_SECTIONS+=" package"
+CONF_MANIFEST_SECTIONS+=" command"
+CONF_MANIFEST_SECTIONS+=" link"
+CONF_MANIFEST_SECTIONS+=" clone"
 
-# Every key that [[settings]] in dotyard.conf can have.
-CONF_SETTINGS="repo shell log_file backup_suffix check_for_updates"
+# Every section that dotyard.conf has of its own.
+CONF_SETTINGS_SECTIONS="settings"
+CONF_SETTINGS_SECTIONS+=" packages"
+CONF_SETTINGS_SECTIONS+=" required"
+CONF_SETTINGS_SECTIONS+=" tools"
+
+# The sections with only a name on each line. All others have "key = value".
+# load-manifest.sh and doctor read each of those names as the name of a tool.
+CONF_NAME_LIST_SECTIONS="required tools"
+
+# The sections that can be for one platform, such as [[link.mac]].
+CONF_PLATFORM_SECTIONS="link"
+
+# Every platform that a file can name.
+CONF_PLATFORMS="arch debian fedora linux mac windows"
 
 # True (exit 0) when the space-separated list $1 has the word $2 in it.
 list_has_word() {
   local list="$1" word="$2"
   [[ " $list " == *" $word "* && -n $word && $word != *" "* ]]
 }
-
-# Every login shell that dotyard can set.
-CONF_SHELLS="zsh bash fish"
 
 # Removes the spaces and tabs around text $1, and the Windows line ending.
 # Sets: TRIMMED_TEXT.
@@ -98,7 +127,7 @@ split_section_name() {
   local file_kind="$1" remaining_name="$2" last_word
   SECTION_TOOL="" SECTION_NAME="" SECTION_PLATFORM=""
 
-  if [[ $file_kind == settings ]] && list_has_word "settings packages required tools" "$remaining_name"; then
+  if [[ $file_kind == settings ]] && list_has_word "$CONF_SETTINGS_SECTIONS" "$remaining_name"; then
     SECTION_NAME="$remaining_name"
     return 0
   fi
@@ -110,8 +139,8 @@ split_section_name() {
   fi
 
   SECTION_NAME="${remaining_name##*.}"
-  list_has_word "tool package command link clone" "$SECTION_NAME" || return 1
-  if [[ -n $SECTION_PLATFORM && $SECTION_NAME != link ]]; then
+  list_has_word "$CONF_MANIFEST_SECTIONS" "$SECTION_NAME" || return 1
+  if [[ -n $SECTION_PLATFORM ]] && ! list_has_word "$CONF_PLATFORM_SECTIONS" "$SECTION_NAME"; then
     return 1
   fi
 
@@ -126,282 +155,47 @@ split_section_name() {
   fi
 }
 
-# True (exit 0) when section $1 is a list of tool names, one on each line,
-# instead of "key = value" lines.
+# True (exit 0) when section $1 is a list of names, one on each line, instead of
+# "key = value" lines.
 is_name_list() {
-  [[ $1 == required || $1 == tools ]]
-}
-
-# Finds the keys that section $1 can have.
-# Sets: KNOWN_CONF_KEYS, empty when any key is fine.
-find_known_conf_keys() {
-  case "$1" in
-    tool) KNOWN_CONF_KEYS="platforms priority gui command" ;;
-    package | command | packages) KNOWN_CONF_KEYS="$CONF_PACKAGE_MANAGERS" ;;
-    settings) KNOWN_CONF_KEYS="$CONF_SETTINGS" ;;
-    *) KNOWN_CONF_KEYS="" ;; # the keys of link and clone are paths and repos
-  esac
+  list_has_word "$CONF_NAME_LIST_SECTIONS" "$1"
 }
 
 # Prints which sections a kind of file can have, for messages.
 # Argument 1: the kind of file, manifest or settings.
 print_known_sections() {
+  local section sections="$CONF_SETTINGS_SECTIONS"
+  local other_sections="a section of a tool's manifest, such as [[fd.package]]"
   if [[ $1 == manifest ]]; then
-    echo "[[tool]], [[package]], [[command]], [[link]], [[clone]], or a link for one platform, such as [[link.mac]]"
-  else
-    echo "[[settings]], [[packages]], [[required]], [[tools]], or a section of a tool's manifest, such as [[fd.package]]"
+    sections="$CONF_MANIFEST_SECTIONS"
+    other_sections="a link for one platform, such as [[link.mac]]"
   fi
+  for section in $sections; do
+    printf '[[%s]], ' "$section"
+  done
+  echo "or $other_sections"
 }
 
 # Looks for a mistake in the line that split_conf_line split last, which has a
-# value or a name on it. Uses the section that split_section_name split last.
+# value or a name on it. Uses the section that split_section_name split last: the
+# function check_line_of_section_<name> checks the key and the value.
 # Argument 1: that section in brackets, for the message. Empty when the file has
 # had no section yet.
 # Sets: LINE_MISTAKE, empty when the line is fine.
 find_line_mistake() {
   local section_label="$1"
+  # expand_home_folder sets this. Nothing outside this function should see that.
+  local FULL_PATH
   LINE_MISTAKE=""
   if [[ -z $section_label ]]; then
     LINE_MISTAKE="$LINE_KEY comes before the first [[section]]"
-  elif is_name_list "$SECTION_NAME"; then
-    if [[ $LINE_KEY == *[[:space:]]"#"* ]]; then
-      LINE_MISTAKE="a comment needs its own line, not one after a tool name"
-    elif [[ $LINE_KIND != name || $LINE_KEY == *[[:space:]]* ]]; then
-      LINE_MISTAKE="$section_label takes one tool name on each line, and nothing else"
-    fi
-  elif [[ $LINE_KIND != value && $LINE_KEY == *=* ]]; then
+  elif [[ $LINE_KIND == value ]] || is_name_list "$SECTION_NAME"; then
+    "check_line_of_section_$SECTION_NAME" "$section_label"
+  elif [[ $LINE_KEY == *=* ]]; then
     LINE_MISTAKE="the = in \"$LINE_KEY\" needs a space on both sides, and a value after it"
-  elif [[ $LINE_KIND != value ]]; then
-    LINE_MISTAKE="\"$LINE_KEY\" must be a [[section]], a \"key = value\" or a # comment"
-  elif [[ $SECTION_NAME == settings && $LINE_KEY == theme ]]; then
-    # From an older dotyard, which did themes. It is no mistake, so that the file still
-    # works, but nothing uses it. doctor says that the line can go.
-    return 0
   else
-    find_known_conf_keys "$SECTION_NAME"
-    if [[ -n $KNOWN_CONF_KEYS ]] && ! list_has_word "$KNOWN_CONF_KEYS" "$LINE_KEY"; then
-      LINE_MISTAKE="unknown key $LINE_KEY in $section_label (use one of: $KNOWN_CONF_KEYS)"
-    else
-      find_value_mistake
-    fi
+    LINE_MISTAKE="\"$LINE_KEY\" must be a [[section]], a \"key = value\" or a # comment"
   fi
-}
-
-# Looks for a wrong value, or a wrong path or repo in front of it. Uses the same
-# variables as find_line_mistake, and also sets LINE_MISTAKE.
-find_value_mistake() {
-  # expand_home_folder sets this. Nothing outside this function should see that.
-  local FULL_PATH
-  case "$SECTION_NAME:$LINE_KEY" in
-    tool:gui)
-      if [[ $LINE_VALUE != true ]]; then
-        LINE_MISTAKE="gui must be true, or left out"
-      fi
-      ;;
-    tool:platforms) find_platform_mistake ;;
-    tool:priority)
-      if [[ $LINE_VALUE != high ]]; then
-        LINE_MISTAKE="priority: only high exists"
-      fi
-      ;;
-    tool:command | command:*)
-      if [[ $LINE_VALUE == *[[:space:]]* ]]; then
-        LINE_MISTAKE="\"$LINE_VALUE\" isn't one command name"
-      fi
-      ;;
-    package:* | packages:*) find_package_mistake ;;
-    link:*)
-      find_link_path_mistake
-      if [[ -z $LINE_MISTAKE ]]; then
-        find_destination_mistake
-      fi
-      ;;
-    clone:*)
-      find_clone_repo_mistake
-      if [[ -z $LINE_MISTAKE ]]; then
-        find_destination_mistake
-      fi
-      ;;
-    settings:check_for_updates)
-      if [[ $LINE_VALUE != true && $LINE_VALUE != false ]]; then
-        LINE_MISTAKE="check_for_updates must be true or false"
-      fi
-      ;;
-    settings:shell)
-      if ! list_has_word "$CONF_SHELLS" "$LINE_VALUE"; then
-        LINE_MISTAKE="shell must be one of: $CONF_SHELLS"
-      fi
-      ;;
-    settings:backup_suffix)
-      # It is added to file names, so a / would name another folder.
-      if [[ $LINE_VALUE == *[!A-Za-z0-9._-]* ]]; then
-        LINE_MISTAKE="backup_suffix can have only letters, numbers, ., _ and -, such as .bak"
-      fi
-      ;;
-    settings:log_file)
-      expand_home_folder "$LINE_VALUE"
-      if [[ $FULL_PATH != /* || $FULL_PATH == */ || -d $FULL_PATH ]]; then
-        LINE_MISTAKE="log_file must be the full path of a file, such as ~/dotyard.log"
-      fi
-      ;;
-  esac
-}
-
-# Looks for platforms that don't exist in LINE_VALUE. Sets LINE_MISTAKE when there
-# are any.
-find_platform_mistake() {
-  local platform_name unknown_platforms=""
-  local -a platform_names
-  # One array item per word. "read" leaves a * as it is; without it, Bash would
-  # turn that into file names.
-  read -r -a platform_names <<<"$LINE_VALUE"
-  for platform_name in "${platform_names[@]}"; do
-    if ! list_has_word "$CONF_PLATFORMS" "$platform_name"; then
-      unknown_platforms+=" $platform_name"
-    fi
-  done
-  if [[ -n $unknown_platforms ]]; then
-    LINE_MISTAKE="unknown platform:$unknown_platforms"
-  fi
-}
-
-# Looks for a wrong package in LINE_VALUE: one or more names. In a manifest it can
-# also be only a -, for a part of the system. LINE_KEY is the package manager. Sets
-# LINE_MISTAKE when there is one.
-find_package_mistake() {
-  local package_name
-  local -a package_names
-  if [[ $SECTION_NAME == packages && $LINE_KEY == mise ]]; then
-    # "mise use --global" writes in mise's own config, which can be a link into the
-    # dotfiles repo. Then every machine with that repo would get the package.
-    LINE_MISTAKE="mise can't be in [[packages]]: it writes its list in its own config, which other machines can share"
-    return 0
-  fi
-  if [[ $LINE_VALUE == - ]]; then
-    if [[ $SECTION_NAME == packages ]]; then
-      LINE_MISTAKE="- isn't the name of a package"
-    fi
-    return 0
-  fi
-  # One array item per word, as in find_platform_mistake.
-  read -r -a package_names <<<"$LINE_VALUE"
-  for package_name in "${package_names[@]}"; do
-    find_package_name_mistake "$LINE_KEY" "$package_name"
-    if [[ -n $LINE_MISTAKE ]]; then
-      return 0
-    fi
-  done
-}
-
-# Looks for a mistake in the name of one package. It ends up on the command line of
-# a package manager, often with sudo. So it may not look like an option, a file or a
-# pattern, or mean anything else than "this package".
-# Argument 1: the package manager. Argument 2: the name, one word.
-# Sets: LINE_MISTAKE, empty when the name is fine.
-find_package_name_mistake() {
-  local manager="$1" package_name="$2" name_without_options="$2"
-  # In a variable, because Bash versions disagree on quotes after =~.
-  local options_pattern='^([^][]+)\[[A-Za-z0-9._*=,/-]+\]$'
-  # name or @scope/name, both with or without @version. A version starts with a
-  # digit: npm reads one with a . in front as a folder, and it can't tell later
-  # whether a tag such as @latest is installed.
-  local npm_name_pattern='^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9][A-Za-z0-9._-]*(@[0-9][A-Za-z0-9._+-]*)?$'
-  # npm reads a name that ends in .tgz, .tar or .tar.gz as a file.
-  local npm_file_pattern='\.([Tt][Gg][Zz]|[Tt][Aa][Rr](\.[Gg][Zz])?)$'
-  LINE_MISTAKE=""
-  # Only mise has options after a name: github:owner/repo[bin=name].
-  if [[ $manager == mise && $package_name =~ $options_pattern ]]; then
-    name_without_options="${BASH_REMATCH[1]}"
-  fi
-
-  case "$name_without_options" in
-    -) LINE_MISTAKE="- can't be used together with package names" ;;
-    # apt reads name- as: remove this package.
-    -* | *-) LINE_MISTAKE="a package name can't start or end with a dash: $package_name" ;;
-    *[*?[]*) LINE_MISTAKE="a package name can't have *, ? or [ in it: $package_name" ;;
-    aur/*) LINE_MISTAKE="put AUR packages under yay or paru, without aur/" ;;
-    # Other characters can have a meaning too: for apt, standard^ is a whole group.
-    *[!A-Za-z0-9@/._+:-]*)
-      LINE_MISTAKE="a package name can only have letters, digits and @ / . _ + : - in it: $package_name"
-      ;;
-  esac
-  if [[ -n $LINE_MISTAKE ]]; then
-    return 0
-  fi
-
-  case "$manager" in
-    # These have plain names. With an @ or a slash it is a group, a path, a version
-    # or a web address, and some of them would install that.
-    pacman | yay | paru | apt | dnf | winget | choco | cargo)
-      case "$package_name" in
-        *@* | */* | *.deb | *.rpm)
-          LINE_MISTAKE="$manager needs the name of a package, not a group, a path, a version or a web address: $package_name"
-          ;;
-      esac
-      ;;
-    # Here names such as my-tap/tools/fd and python@3.12 are normal.
-    brew | scoop)
-      case "$package_name" in
-        *://* | .* | /*)
-          LINE_MISTAKE="$manager needs the name of a package, not a path or a web address: $package_name"
-          ;;
-      esac
-      ;;
-    # npm also takes a folder, a file and a git address such as owner/repo, and runs
-    # the scripts in it.
-    npm)
-      if [[ ! $package_name =~ $npm_name_pattern || $package_name =~ $npm_file_pattern ]]; then
-        LINE_MISTAKE="npm needs name or @scope/name, with or without @version (such as @1.2), not a path, a file, a tag or a git address: $package_name"
-      fi
-      ;;
-  esac
-}
-
-# Looks for a wrong path in LINE_KEY, on a line of a link section. It can have one
-# ../ at the start, for another folder in config/, and no other "." or "..". So it
-# never leads out of config/. Sets LINE_MISTAKE when it is wrong.
-find_link_path_mistake() {
-  case "/${LINE_KEY#../}/" in
-    *//* | */./* | */../*)
-      LINE_MISTAKE="\"$LINE_KEY\" must be folder, a path in the tool's folder, or ../<folder>/<path>"
-      ;;
-  esac
-}
-
-# Looks for a wrong repo in LINE_KEY, on a line of a clone section. Sets
-# LINE_MISTAKE when it is wrong.
-find_clone_repo_mistake() {
-  # In a variable, because Bash versions disagree on quotes after =~.
-  local owner_and_repo_pattern='^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'
-  if [[ ! $LINE_KEY =~ $owner_and_repo_pattern && $LINE_KEY != *://?* && $LINE_KEY != git@?* ]]; then
-    LINE_MISTAKE="\"$LINE_KEY\" must be owner/repo or a full URL"
-  fi
-}
-
-# Looks for a wrong destination of a link or a clone in LINE_VALUE. dotyard can
-# replace or remove what is there, so it has to be clear which path that is, and it
-# can never be a folder that holds everything of the user. Sets LINE_MISTAKE when
-# it is wrong.
-find_destination_mistake() {
-  # shellcheck disable=SC2016  # the plain text $HOME, not its value
-  case "$LINE_VALUE" in
-    "~/"* | '$HOME/'* | /*) ;;
-    *)
-      LINE_MISTAKE="\"$LINE_VALUE\" must start with ~/, \$HOME/ or /"
-      return 0
-      ;;
-  esac
-  expand_home_folder "$LINE_VALUE"
-  # Without a / at the end, because ~/.config/ is the same folder.
-  case "${FULL_PATH%/}" in
-    "$HOME" | "$HOME/.config")
-      LINE_MISTAKE="\"$LINE_VALUE\" is your home folder or ~/.config itself"
-      return 0
-      ;;
-  esac
-  case "$FULL_PATH/" in
-    *//* | */./* | */../*) LINE_MISTAKE="\"$LINE_VALUE\" can't have //, . or .. in it, or a / at the end" ;;
-  esac
 }
 
 # Checks that a line "key = value" can be in a section of dotyard.conf, so that
@@ -503,18 +297,6 @@ read_conf_file() {
 add_conf_line() {
   local separator="$CONF_SEPARATOR"
   CONF_FILE_LINES+="$1$separator$SECTION_TOOL$separator$SECTION_NAME$separator$SECTION_PLATFORM$separator$2$separator$3"$'\n'
-}
-
-# Fills in the home folder in path $1. Only a ~ or $HOME at the start, as text,
-# is replaced. Any other $ stays as it is.
-# Sets: FULL_PATH.
-expand_home_folder() {
-  FULL_PATH="$1"
-  # shellcheck disable=SC2016  # the plain text $HOME, not its value
-  case "$FULL_PATH" in
-    "~" | "~/"*) FULL_PATH="$HOME${FULL_PATH#"~"}" ;;
-    '$HOME' | '$HOME/'*) FULL_PATH="$HOME${FULL_PATH#'$HOME'}" ;;
-  esac
 }
 
 # Follows a link, and a link to a link, to the real file.
