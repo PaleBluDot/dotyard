@@ -1,0 +1,8 @@
+# top, a process viewer, from the procps package.
+version: 1
+package:
+  pacman: procps-ng
+  apt: procps
+  dnf: procps-ng
+links:
+  toprc: $HOME/.config/procps/toprc

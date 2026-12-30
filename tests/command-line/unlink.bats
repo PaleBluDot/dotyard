@@ -1,0 +1,63 @@
+#!/usr/bin/env bats
+#
+# dotyard unlink: removes the package and the links, puts backups back, and
+# keeps required tools.
+
+load ../fake-machine
+
+setup() {
+  create_fake_machine
+}
+
+@test "unlink puts the backup back" {
+  echo "my own" >"$FAKE_HOME/.gitconfig.bak"
+  dotyard link git
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.gitconfig" "my own"
+  assert_nothing_at "$FAKE_HOME/.gitconfig.bak"
+  # This one had no backup.
+  assert_nothing_at "$FAKE_HOME/.config/git/ignore"
+  assert_repo_unchanged
+}
+
+@test "unlink removes the package and takes the tool off config.yml" {
+  dotyard link fd starship
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+  assert_nothing_at "$FAKE_MACHINE/installed-programs/fdfind"
+  # git is on the list because it is installed on this machine.
+  assert_same_text "git starship" "$(tools_in_config tools)"
+}
+
+@test "unlink leaves a link to somewhere else alone" {
+  ln -s /somewhere/else "$FAKE_HOME/.config/starship.toml"
+  run --separate-stderr dotyard unlink starship
+  assert_exit_code 0
+  assert_contains "$stderr" "left it alone"
+  assert_same_text "/somewhere/else" "$(readlink "$FAKE_HOME/.config/starship.toml")"
+}
+
+@test "link --required puts the tool under required" {
+  run --separate-stderr dotyard link --required fd
+  assert_exit_code 0
+  assert_same_text "fd" "$(tools_in_config required)"
+}
+
+@test "unlink refuses a required tool" {
+  dotyard link --required fd
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 1
+  assert_contains "$stderr" "required"
+  assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
+  assert_same_text "fd" "$(tools_in_config required)"
+}
+
+@test "unlink --force removes a required tool" {
+  dotyard link --required fd
+  run --separate-stderr dotyard unlink --force fd
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+  assert_same_text "" "$(tools_in_config required)"
+}

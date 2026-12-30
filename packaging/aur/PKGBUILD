@@ -1,0 +1,38 @@
+# Maintainer: PaleBluDot <PaleBluDot@users.noreply.github.com>
+#
+# Arch Linux package for dotyard, for the AUR.
+#
+# This is a template: scripts/build-packages fills in the version and the
+# checksum. How to use the result, and why it can't be published yet, is in
+# docs/packaging.md.
+
+pkgname=dotyard
+pkgver=@VERSION@
+# Goes up when only this recipe changes, and back to 1 for a new version.
+pkgrel=1
+pkgdesc='Install, link and manage the tools in your dotfiles repo'
+# A Bash script runs on every kind of processor.
+arch=('any')
+url='https://github.com/PaleBluDot/dotyard'
+# There is no "license" line because dotyard has no license yet.
+
+# go-yq is mikefarah's yq, the one dotyard needs. The package that is called
+# yq is a different program, and pacman can't have both installed.
+depends=('bash' 'git' 'go-yq')
+optdepends=('gum: checkbox lists in the interactive setup')
+
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('@SHA256@')
+
+# Puts the files where they go on the system. makepkg has already checked and
+# unpacked the archive in $srcdir, and packs what this puts in $pkgdir.
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  # install -D also makes the folders on the way.
+  install -Dm755 dotyard "$pkgdir/usr/bin/dotyard"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/dotyard/README.md"
+
+  install -d "$pkgdir/usr/share/dotyard"
+  cp -r manifests hooks "$pkgdir/usr/share/dotyard/"
+}

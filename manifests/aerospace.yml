@@ -1,0 +1,4 @@
+# AeroSpace, a tiling window manager for macOS.
+version: 1
+package:
+  brew: nikitabobko/tap/aerospace

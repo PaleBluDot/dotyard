@@ -81,7 +81,8 @@ scripts/release-notes
 | `dotyard` | The script on its own |
 | `dotyard-X.Y.Z.tar.gz` | The script with the README, `manifests/`, `hooks/`, `completions/` and `man/`, whichever exist |
 | `dotyard.tar.gz` | The same archive under a name that never changes, for `releases/latest/download/dotyard.tar.gz` |
-| `SHA256SUMS` | Checksums of the three files above |
+| `bootstrap.ps1` | The installer for Windows |
+| `SHA256SUMS` | Checksums of the four files above |
 | `CHANGELOG.md` | The notes of every version so far |
 
 The changelog isn't kept in the repo: `main` only takes pull requests, so the

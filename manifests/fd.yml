@@ -1,0 +1,13 @@
+# fd, a simpler find.
+# Debian names the command fdfind.
+version: 1
+package:
+  pacman: fd
+  apt: fd-find
+  dnf: fd-find
+  brew: fd
+  winget: sharkdp.fd
+command:
+  apt: fdfind
+links:
+  ignore: $HOME/.config/fd/ignore

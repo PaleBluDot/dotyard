@@ -1,0 +1,6 @@
+# cspell, a spell checker for code.
+# Only brew packages cspell: hooks/cspell.sh installs it with npm
+# everywhere else, and its dictionaries everywhere.
+version: 1
+package:
+  brew: cspell

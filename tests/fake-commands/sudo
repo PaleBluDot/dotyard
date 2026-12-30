@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#
+# A pretend sudo for the command-line tests. It writes every call to
+# command-log and runs the command as the same user, because the pretend
+# package manager needs no root. When the file sudo-is-forbidden exists it
+# refuses instead: a dry run must never get this far.
+
+set -euo pipefail
+
+# This file runs through a link in <fake machine>/commands/.
+FAKE_MACHINE="$(cd "$(dirname "$0")/.." && pwd)"
+readonly FAKE_MACHINE
+
+echo "sudo $*" >>"$FAKE_MACHINE/command-log"
+
+if [[ -f $FAKE_MACHINE/sudo-is-forbidden ]]; then
+  echo "pretend sudo: this test doesn't allow sudo" >&2
+  exit 1
+fi
+
+# "sudo -v" only asks for the password. There is nothing to run.
+if [[ ${1:-} == -v ]]; then
+  exit 0
+fi
+
+exec "$@"

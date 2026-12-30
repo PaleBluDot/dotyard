@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+#
+# Runs dotyard's checks and tests in containers. Nothing runs on this machine
+# itself, so its home folder and packages are safe. Needs Docker and git.
+#
+#   tests/run                 everything
+#   tests/run NAME...         only these:
+#
+#     lint            syntax, shellcheck and actionlint, plus
+#                     scripts/check-manifests when it exists
+#     current-bash    the command-line tests with a current Bash
+#     bash-3.2        the same tests with the oldest supported Bash
+#     launcher        the same tests with the dotyard file in this repo, which
+#                     loads src/, instead of the file scripts/build makes
+#     debian, fedora, arch
+#                     install and remove real packages on that distro
+#
+# Set DOTYARD_BIN to the path of a dotyard file to test that one, for example
+# a released one. Without it, scripts/build makes one, or the dotyard file in
+# this repo is used.
+#
+# Exit code: 0 when everything passed, 1 when something failed, 2 for a wrong
+# name. A failure doesn't stop the rest: they are listed at the end.
+
+set -euo pipefail
+
+PROJECT_FOLDER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+readonly PROJECT_FOLDER
+readonly ALL_CHECKS="lint current-bash bash-3.2 launcher debian fedora arch"
+
+# The programs lint uses, in fixed versions, so a new version can't make a
+# pull request fail that has nothing to do with it.
+readonly CURRENT_BASH_IMAGE="bash:5.3"
+readonly OLDEST_BASH_IMAGE="bash:3.2"
+readonly SHELLCHECK_IMAGE="koalaman/shellcheck:v0.12.0"
+readonly ACTIONLINT_IMAGE="rhysd/actionlint:1.7.12"
+
+# Every container of this run gets a name that starts with this. $$ is the
+# number of this process, so two runs at the same time don't mix.
+readonly CONTAINER_NAME_START="dyt-tests-$$"
+
+# A folder outside the repo for the built dotyard file that lint checks.
+TEMPORARY_FOLDER="$(mktemp -d)"
+readonly TEMPORARY_FOLDER
+
+# Stops containers that are still there, for example after Ctrl-C, and removes
+# the temporary folder. Only looks at containers with this run's own name.
+# Runs when the script ends.
+clean_up() {
+  local container_id
+  for container_id in $(docker ps --all --quiet --filter "name=^${CONTAINER_NAME_START}-"); do
+    docker rm --force "$container_id" >/dev/null
+  done
+  rm -rf "$TEMPORARY_FOLDER"
+}
+trap clean_up EXIT
+
+# Runs a command in a new container that is removed afterwards. The repo is at
+# /project, read-only, so no test can change it.
+# Argument 1: a short name for the container. The rest: more options for
+# docker run, the image, and the command.
+# Exit code: the command's.
+run_in_container() {
+  local short_name="$1"
+  shift
+  docker run --rm --name "$CONTAINER_NAME_START-$short_name" \
+    --volume "$PROJECT_FOLDER:/project:ro" --workdir /project "$@"
+}
+
+# Builds one of the images in tests/Dockerfile and prints its name.
+# Argument 1: the target in that file.
+build_test_image() {
+  local target="$1" image_name="dyt-tests-image-$1"
+  # --quiet still prints the image's number, which nobody needs.
+  docker build --quiet --target "$target" --tag "$image_name" \
+    --build-arg "PACKAGE_LIST_DATE=$(date +%F)" "$PROJECT_FOLDER/tests" >/dev/null || return 1
+  echo "$image_name"
+}
+
+# Runs a folder of bats tests in one of the test images.
+# Argument 1: the target in tests/Dockerfile. Argument 2: the folder in tests/.
+run_bats_tests() {
+  local target="$1" test_folder="$2" image_name program_path
+  local -a program_options=()
+  if [[ -n ${DOTYARD_BIN:-} ]]; then
+    # Docker needs a full path.
+    program_path="$(cd "$(dirname "$DOTYARD_BIN")" && pwd)/$(basename "$DOTYARD_BIN")"
+    program_options=(--volume "$program_path:/dotyard-to-test:ro" --env DOTYARD_BIN=/dotyard-to-test)
+  fi
+  image_name="$(build_test_image "$target")" || return 1
+  # ${...[@]+...}: an empty array is an error in Bash 3.2 with set -u.
+  run_in_container "$target" ${program_options[@]+"${program_options[@]}"} "$image_name" \
+    /opt/test-tools/bats/bin/bats --print-output-on-failure "tests/$test_folder"
+}
+
+# Runs the command-line tests with the dotyard file in this repo.
+run_launcher_tests() {
+  local image_name
+  image_name="$(build_test_image debian)" || return 1
+  run_in_container launcher --env DOTYARD_BIN=/project/dotyard "$image_name" \
+    /opt/test-tools/bats/bin/bats --print-output-on-failure tests/command-line
+}
+
+# Checks that the tests refuse to run in a place that isn't made for them.
+# Exit code: 1 when they would have run.
+check_tests_refuse_other_places() {
+  echo "The tests refuse to run outside their own containers"
+  # This image has Bash, but not the file that marks a test container.
+  if run_in_container refuse "$CURRENT_BASH_IMAGE" \
+    bash tests/require-container.bash 2>/dev/null; then
+    echo "tests/require-container.bash let the tests run in another container" >&2
+    return 1
+  fi
+}
+
+# Prints every shell script in the repo, one path per line: files git knows or
+# would add, that end in .sh, .bash or .bats, or whose first line names a shell.
+list_shell_scripts() {
+  local path first_line
+  git -C "$PROJECT_FOLDER" ls-files --cached --others --exclude-standard |
+    while IFS= read -r path; do
+      # A file that was deleted but not committed yet is still in git's list.
+      [[ -f $PROJECT_FOLDER/$path ]] || continue
+      case "$path" in
+        *.sh | *.bash | *.bats)
+          echo "$path"
+          continue
+          ;;
+      esac
+      first_line=""
+      IFS= read -r first_line <"$PROJECT_FOLDER/$path" || true
+      case "$first_line" in
+        '#!'*bash | '#!/bin/sh') echo "$path" ;;
+      esac
+    done
+}
+
+# Checks the syntax of every script with the newest and the oldest Bash.
+# Arguments: the scripts. bats files are left out: they aren't plain Bash.
+check_syntax() {
+  local image script_path
+  local -a plain_scripts=()
+  for script_path in "$@"; do
+    if [[ $script_path != *.bats ]]; then
+      plain_scripts+=("$script_path")
+    fi
+  done
+  for image in "$CURRENT_BASH_IMAGE" "$OLDEST_BASH_IMAGE"; do
+    echo "Syntax check with $image"
+    # One bash -n per file: it only reads the first file it is given.
+    # shellcheck disable=SC2016  # the container's bash fills these in
+    run_in_container syntax "$image" bash -c '
+      exit_code=0
+      for script_path in "$@"; do
+        bash -n "$script_path" || exit_code=1
+      done
+      exit "$exit_code"
+    ' check-syntax "${plain_scripts[@]}" || return 1
+  done
+}
+
+# Looks for mistakes with shellcheck. Its settings are in .shellcheckrc.
+# The files in src/ are checked as the one file that scripts/build makes of
+# them: apart, shellcheck can't see what they use from each other.
+# Arguments: the scripts.
+check_with_shellcheck() {
+  local script_path
+  local -a scripts_to_check=()
+  echo "shellcheck"
+  for script_path in "$@"; do
+    if [[ $script_path != src/* ]]; then
+      scripts_to_check+=("$script_path")
+    fi
+  done
+  run_in_container shellcheck "$SHELLCHECK_IMAGE" --severity=warning "${scripts_to_check[@]}" || return 1
+
+  if [[ -f $PROJECT_FOLDER/scripts/build ]]; then
+    "$PROJECT_FOLDER/scripts/build" --output "$TEMPORARY_FOLDER/dotyard" >/dev/null || return 1
+    run_in_container shellcheck --volume "$TEMPORARY_FOLDER:/built:ro" "$SHELLCHECK_IMAGE" \
+      --rcfile=/project/.shellcheckrc --severity=warning /built/dotyard
+  fi
+}
+
+# Checks dotyard's manifests with the repo's own checker, once it has one.
+check_manifests() {
+  local image_name
+  if [[ ! -f $PROJECT_FOLDER/scripts/check-manifests ]]; then
+    echo "scripts/check-manifests doesn't exist yet: skipped"
+    return 0
+  fi
+  echo "scripts/check-manifests"
+  # The debian test image has the yq that the checker needs.
+  image_name="$(build_test_image debian)" || return 1
+  # shellcheck disable=SC2016  # the container's bash fills in PATH
+  run_in_container manifests "$image_name" \
+    bash -c 'PATH="/opt/test-tools/yq:$PATH" scripts/check-manifests'
+}
+
+# Runs every check that only reads files.
+# Exit code: 1 when one of them failed. All of them always run.
+run_lint() {
+  local script_path exit_code=0
+  local -a scripts=()
+  while IFS= read -r script_path; do
+    scripts+=("$script_path")
+  done < <(list_shell_scripts)
+
+  check_syntax "${scripts[@]}" || exit_code=1
+  check_with_shellcheck "${scripts[@]}" || exit_code=1
+  echo "actionlint"
+  run_in_container actionlint "$ACTIONLINT_IMAGE" -color || exit_code=1
+  check_manifests || exit_code=1
+  check_tests_refuse_other_places || exit_code=1
+  return "$exit_code"
+}
+
+# Runs one check by name.
+# Argument 1: a name from ALL_CHECKS.
+run_check() {
+  case "$1" in
+    lint) run_lint ;;
+    current-bash) run_bats_tests debian command-line ;;
+    bash-3.2) run_bats_tests bash-3.2 command-line ;;
+    launcher) run_launcher_tests ;;
+    debian | fedora | arch) run_bats_tests "$1" real-packages ;;
+  esac
+}
+
+# Runs the checks named on the command line, or all of them.
+# Arguments: the names.
+main() {
+  local check_name failed_checks=""
+  if [[ $# -eq 0 ]]; then
+    # shellcheck disable=SC2086  # one argument for each name
+    set -- $ALL_CHECKS
+  fi
+  # All names are checked first, so a typing mistake shows at once.
+  for check_name in "$@"; do
+    if [[ " $ALL_CHECKS " != *" $check_name "* ]]; then
+      echo "tests/run: unknown name: $check_name (use: $ALL_CHECKS)" >&2
+      exit 2
+    fi
+  done
+  for check_name in "$@"; do
+    printf '\n=== %s ===\n' "$check_name"
+    if ! run_check "$check_name"; then
+      failed_checks="$failed_checks $check_name"
+    fi
+  done
+  if [[ -n $failed_checks ]]; then
+    printf '\nFailed:%s\n' "$failed_checks" >&2
+    exit 1
+  fi
+  printf '\nEverything passed.\n'
+}
+
+main "$@"

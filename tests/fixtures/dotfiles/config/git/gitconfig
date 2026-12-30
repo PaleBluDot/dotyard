@@ -1,0 +1,3 @@
+# Test file: a git config with one harmless setting.
+[init]
+	defaultBranch = main

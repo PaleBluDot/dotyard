@@ -1,0 +1,3 @@
+# Composer, the PHP package manager.
+version: 1
+platforms: [linux, mac]

@@ -5,7 +5,8 @@
 #   dotyard-X.Y.Z.tar.gz    the script with its manifests, hooks and docs
 #   dotyard.tar.gz          the same archive under a name that never changes,
 #                           so one download link always gives the latest
-#   SHA256SUMS              the checksums of those three files
+#   bootstrap.ps1           the installer for Windows, as it is in the repo
+#   SHA256SUMS              the checksums of those four files
 #
 # Usage: scripts/package --version X.Y.Z
 #
@@ -68,8 +69,9 @@ mkdir "$OUTPUT_FOLDER"
 copy_files_to_staging_folder
 create_archive "$OUTPUT_FOLDER/$ARCHIVE_FOLDER_NAME.tar.gz"
 cp "$OUTPUT_FOLDER/$ARCHIVE_FOLDER_NAME.tar.gz" "$OUTPUT_FOLDER/dotyard.tar.gz"
+cp "$REPO_ROOT/bootstrap.ps1" "$OUTPUT_FOLDER/"
 
 # From inside the folder, so SHA256SUMS has plain file names and
 # "sha256sum --check SHA256SUMS" works wherever the files are downloaded.
 cd "$OUTPUT_FOLDER"
-sha256sum dotyard "$ARCHIVE_FOLDER_NAME.tar.gz" dotyard.tar.gz >SHA256SUMS
+sha256sum dotyard "$ARCHIVE_FOLDER_NAME.tar.gz" dotyard.tar.gz bootstrap.ps1 >SHA256SUMS

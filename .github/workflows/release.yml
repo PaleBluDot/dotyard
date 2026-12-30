@@ -125,5 +125,6 @@ jobs:
           # files are uploaded means nobody ever sees half a release.
           gh release create "$TAG" --draft --target "$GITHUB_SHA" \
             --title "$TAG" --notes-file release-notes.md \
-            dotyard "dotyard-$VERSION.tar.gz" dotyard.tar.gz SHA256SUMS CHANGELOG.md
+            dotyard "dotyard-$VERSION.tar.gz" dotyard.tar.gz bootstrap.ps1 \
+            SHA256SUMS CHANGELOG.md
           gh release edit "$TAG" --draft=false

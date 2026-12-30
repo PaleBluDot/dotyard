@@ -28,6 +28,29 @@ git -C ~/.local/share/dotyard pull --ff-only
 **While this repo is private**, log in with the
 [GitHub CLI](https://cli.github.com) and run `gh auth setup-git` first.
 
+### Windows
+
+In PowerShell, once there is a release:
+
+```powershell
+irm https://github.com/PaleBluDot/dotyard/releases/latest/download/bootstrap.ps1 | iex
+```
+
+This installs Git for Windows if it's missing, then downloads dotyard, checks it
+and starts its installer. Use dotyard in Git Bash afterwards. It doesn't use WSL.
+
+- Turn on **Developer Mode** in Windows Settings first. Windows needs it to let
+  dotyard make symlinks.
+- You don't need admin rights. If your account has them, Windows may ask for
+  permission while Git installs.
+- While this repo is private, the command gives a 404.
+
+To see what it would do first:
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/PaleBluDot/dotyard/releases/latest/download/bootstrap.ps1))) -DryRun
+```
+
 ## First run
 
 dotyard needs a clone of your dotfiles repo. It looks in
@@ -69,7 +92,8 @@ questions and the backups. `dotyard help <command>` has the details.
 ## Development
 
 The code is in `src/`, as small files that are combined into one for releases. See
-[docs/development.md](docs/development.md).
+[docs/development.md](docs/development.md), and
+[docs/testing.md](docs/testing.md) for the tests.
 
 ## License
 
