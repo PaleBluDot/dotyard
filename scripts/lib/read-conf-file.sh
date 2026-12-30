@@ -165,7 +165,8 @@ find_line_mistake() {
 # the tool's name and the value is empty. Key and value are both empty on the
 # line of the section itself, so an empty section can be seen too.
 # Prints every mistake on standard error, as "path:line number: what is wrong".
-# Exit code: 1 when there was a mistake. The lines without one are printed.
+# Exit code: 1 when there was a mistake. The lines without one are printed,
+# except those under a section line with a mistake: they are skipped.
 read_conf_file() {
   local path="$1" file_kind="$2"
   local line line_number=0 section_label="" section_is_known=true
@@ -193,7 +194,7 @@ read_conf_file() {
         ;;
       value | name)
         if [[ $section_is_known == false ]]; then
-          continue # the section itself was reported already
+          continue # the section's own line was reported already
         fi
         find_line_mistake "$section_label"
         if [[ -z $LINE_MISTAKE && $seen_keys == *$'\n'"$section_label $LINE_KEY"$'\n'* ]]; then
@@ -205,7 +206,12 @@ read_conf_file() {
           print_conf_line "$line_number" "$LINE_KEY" "$LINE_VALUE"
         fi
         ;;
-      wrong) mistake="a [[section]] needs two brackets on both sides" ;;
+      wrong)
+        # The lines after it belong to a section nobody can name, not to the
+        # one before it, so they are skipped.
+        section_is_known=false
+        mistake="a [[section]] needs two brackets on both sides"
+        ;;
     esac
     if [[ -n $mistake ]]; then
       echo "$path:$line_number: $mistake" >&2
@@ -234,32 +240,64 @@ expand_home_folder() {
   esac
 }
 
-# Replaces a file by what a command prints. The new file is written next to the
-# old one first, so a failure halfway leaves the old one as it was.
-# Argument 1: the file. The rest: the command.
-# Exit code: 1 when the command fails or the file can't be written.
+# Follows a link, and a link to a link, to the real file.
+# Argument 1: the path of a file that exists, or of a link to one.
+# Sets: REAL_FILE_PATH, which is the same path when it isn't a link.
+# Exit code: 1 when a link can't be read.
+find_real_file() {
+  local link_target
+  REAL_FILE_PATH="$1"
+  # One link at a time: older versions of macOS have no "readlink -f".
+  while [[ -L $REAL_FILE_PATH ]]; do
+    link_target="$(readlink "$REAL_FILE_PATH")" || return 1
+    case "$link_target" in
+      /*) REAL_FILE_PATH="$link_target" ;;
+      # Any other target starts in the folder that the link is in.
+      *) REAL_FILE_PATH="$(dirname "$REAL_FILE_PATH")/$link_target" ;;
+    esac
+  done
+}
+
+# Replaces a file by what a command prints. The new text goes into a temporary
+# file next to the old one first, so a failure halfway leaves the old one as
+# it was. The file keeps its permissions, and a link stays a link: the file it
+# leads to is replaced.
+# Argument 1: the file, which must exist. The rest: the command.
+# Exit code: 1, with the file unchanged, when the command fails or the file
+# can't be written. A read-only file can't be written either.
 replace_conf_file() {
-  local path="$1"
+  local path="$1" temporary_file
   shift
-  if ! "$@" >"$path.new"; then
-    rm -f "$path.new"
+  find_real_file "$path" || return 1
+  # mktemp picks a name that no other file has.
+  temporary_file="$(mktemp "$REAL_FILE_PATH.XXXXXX")" || return 1
+  # cp -p is here for the permissions. The command's text then replaces the
+  # copied text, and mv puts the finished file in place in one step.
+  if ! cp -p "$REAL_FILE_PATH" "$temporary_file" ||
+    ! "$@" >"$temporary_file" ||
+    ! mv -f "$temporary_file" "$REAL_FILE_PATH"; then
+    rm -f "$temporary_file"
     echo "$path: can't be written" >&2
     return 1
   fi
-  mv -f "$path.new" "$path"
 }
 
-# Changes one value in a file and keeps every other line as it is, comments
-# too. A key that isn't there yet is added under its section, and a section
+# Changes one value in dotyard.conf and keeps every other line as it is,
+# comments too. A key that isn't there yet is added under its section, and a section
 # that isn't there at the end of the file. Changes the file even in a dry run:
 # the caller has to check for that.
 # Argument 1: the file, which must exist. Argument 2: the section, as in the
 # file but without brackets. Argument 3: the key. Argument 4: the new value.
-# Exit code: 1, with the file unchanged, when the value doesn't fit on a line
-# or the file can't be written.
+# Exit code: 1, with the file unchanged, when the file has a mistake in it
+# (every mistake is printed on standard error), the value doesn't fit on a
+# line or the file can't be written.
 set_conf_value() {
   local path="$1" section="$2" key="$3" value="$4"
   local line line_number=0 current_section="" section_line=0 key_line=0
+
+  # With a mistake in the file, such as a missing bracket, it isn't sure which
+  # section a line belongs to. The user has to correct it first.
+  read_conf_file "$path" settings >/dev/null || return 1
 
   # Read the new line back first: it must give the same key and value.
   split_conf_line "$key = $value"
@@ -316,10 +354,16 @@ print_file_with_value() {
 # check for that.
 # Argument 1: the file, which must exist. Argument 2: required or tools.
 # Argument 3: the names, one on each line, in any order. Empty for no names.
-# Exit code: 1, with the file unchanged, when a name can't be in the file or
+# Exit code: 1, with the file unchanged, when the file has a mistake in it
+# (every mistake is printed on standard error), a name can't be in the file or
 # the file can't be written.
 set_conf_names() {
   local path="$1" section="$2" names="$3" name sorted_names=""
+
+  # With a mistake in the file, such as a missing bracket, lines of another
+  # section would look like old names and be deleted.
+  read_conf_file "$path" settings >/dev/null || return 1
+
   while IFS= read -r name; do
     split_conf_line "$name"
     if [[ $LINE_KIND == empty ]]; then
@@ -331,8 +375,9 @@ set_conf_names() {
     fi
     sorted_names+="$name"$'\n'
   done <<<"$names"
-  # LC_ALL=C: the same order on every machine.
-  sorted_names="$(printf '%s' "$sorted_names" | LC_ALL=C sort -u)"
+  # LC_ALL=C: the same order on every machine. When sort fails, its answer is
+  # empty, and writing that would delete every name.
+  sorted_names="$(printf '%s' "$sorted_names" | LC_ALL=C sort -u)" || return 1
   replace_conf_file "$path" print_file_with_names "$path" "$section" "$sorted_names"
 }
 

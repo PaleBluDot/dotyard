@@ -225,6 +225,22 @@ EOF
   assert_same_text '~other/a' "$(print_expanded_path '~other/a')"
 }
 
+@test "conf file: lines after a broken section line are skipped" {
+  cat >"$CONF_FILE" <<'EOF'
+[[package]]
+apt = fd-find
+[[link]
+brew = fd
+[[tool]]
+gui = true
+EOF
+  assert_mistakes manifest '3: a [[section]] needs two brackets on both sides'
+  assert_same_text '1||package|||
+2||package||apt|fd-find
+5||tool|||
+6||tool||gui|true' "$output"
+}
+
 # ─── Changing a file ────────────────────────────────────────────────────
 
 @test "conf file: changing one value keeps every other line" {
@@ -321,4 +337,51 @@ bat'
   assert_exit_code 1
   assert_file_text "$CONF_FILE" '[[tools]]
 bat'
+}
+
+@test "conf file: a file with a mistake in it isn't changed" {
+  # The [[required]] line misses a bracket, so git and zsh look like tools.
+  local text_with_mistake='[[tools]]
+bat
+[[required]
+git
+zsh
+[[settings]]
+theme = starburst'
+  printf '%s\n' "$text_with_mistake" >"$CONF_FILE"
+  run --separate-stderr run_reader set_conf_names "$CONF_FILE" tools $'bat\nfd'
+  assert_exit_code 1
+  assert_contains "$stderr" "$CONF_FILE:3: a [[section]] needs two brackets"
+  assert_file_text "$CONF_FILE" "$text_with_mistake"
+  run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme other
+  assert_exit_code 1
+  assert_contains "$stderr" "$CONF_FILE:3: a [[section]] needs two brackets"
+  assert_file_text "$CONF_FILE" "$text_with_mistake"
+}
+
+@test "conf file: changing a file through a link keeps the link" {
+  mkdir "$FAKE_MACHINE/real-files"
+  printf '[[tools]]\nbat\n' >"$FAKE_MACHINE/real-files/real.conf"
+  # A link to a link, the second one with a target in its own folder.
+  ln -s real.conf "$FAKE_MACHINE/real-files/second-link.conf"
+  ln -s "$FAKE_MACHINE/real-files/second-link.conf" "$CONF_FILE"
+  run_reader set_conf_names "$CONF_FILE" tools fd
+  assert_same_text "$FAKE_MACHINE/real-files/second-link.conf" "$(readlink "$CONF_FILE")"
+  assert_same_text "real.conf" "$(readlink "$FAKE_MACHINE/real-files/second-link.conf")"
+  assert_file_text "$FAKE_MACHINE/real-files/real.conf" '[[tools]]
+fd'
+}
+
+@test "conf file: changing a file keeps its permissions and other files" {
+  printf '[[tools]]\nbat\n' >"$CONF_FILE"
+  chmod 600 "$CONF_FILE"
+  echo "my own" >"$CONF_FILE.new"
+  run_reader set_conf_names "$CONF_FILE" tools fd
+  assert_file_text "$CONF_FILE" '[[tools]]
+fd'
+  assert_same_text "-rw-------" "$(ls -l "$CONF_FILE" | cut -c1-10)"
+  assert_file_text "$CONF_FILE.new" "my own"
+  # The temporary file is gone.
+  assert_same_text 'test.conf
+test.conf.new' "$(ls "$FAKE_MACHINE")"
 }

@@ -285,9 +285,10 @@ sections end up below them.
 
 ## Read the files in a script
 
-`scripts/lib/read-conf-file.sh` reads both kinds of file, and can change one value
-or one list of names without touching the other lines. The comments in it explain
-how to use it.
+`scripts/lib/read-conf-file.sh` reads both kinds of file. In `dotyard.conf` it can
+also change one value or one list of names without touching the other lines. It
+changes nothing in a file with a mistake in it. The comments in it explain how to
+use it.
 
 ## Check the files
 
