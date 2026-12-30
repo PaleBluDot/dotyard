@@ -4,7 +4,7 @@
 SELECTED_TOOLS=()
 
 # Fills SELECTED_TOOLS with the tools named on the command line, or with every
-# tool in config.yml when none are named. An unknown name stops the run with
+# tool in dotyard.conf when none are named. An unknown name stops the run with
 # exit code 2, before anything has changed.
 #   $1: the command, for messages
 #   $2 and on: the tools
@@ -29,9 +29,9 @@ choose_tools() {
   done < <(sort_tools_in_run_order "$@")
 
   if [[ ${#SELECTED_TOOLS[@]} -eq 0 && $command_name == update ]]; then
-    log info "update: no tools in config.yml yet; no hooks to run"
+    log info "update: no tools in dotyard.conf yet; no hooks to run"
   elif [[ ${#SELECTED_TOOLS[@]} -eq 0 ]]; then
-    log info "$command_name: no tools in config.yml yet; name one: dotyard $command_name <tool> (or run dotyard to pick)"
+    log info "$command_name: no tools in dotyard.conf yet; name one: dotyard $command_name <tool> (or run dotyard to pick)"
   fi
   log debug "$command_name: tools: ${SELECTED_TOOLS[*]:-<none>}"
 }

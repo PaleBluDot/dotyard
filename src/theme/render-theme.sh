@@ -7,7 +7,7 @@
 THEME_CHECKSUM_FILE="$CURRENT_THEME_FOLDER/.dotyard-stamp"
 
 # Prints the theme this machine should have. That is the one that was chosen
-# here before. The setting in config.yml is only for the first time. Nothing
+# here before. The setting in dotyard.conf is only for the first time. Nothing
 # when there is neither.
 print_wanted_theme() {
   local current_theme

@@ -1,8 +1,8 @@
-# shellcheck shell=bash
-#
 # Reads dotyard's .conf files: the manifests (manifests/<tool>.conf) and the
-# user's settings (dotyard.conf). docs/manifest.md explains the format. Loaded
-# with "source", and written for Bash 3.2.
+# user's settings (dotyard.conf). docs/manifest.md explains the format.
+#
+# scripts/check-manifests loads this file too, on its own. So it must not use
+# anything from another file in src/.
 #
 # A file is only ever read as text. Nothing in it is run.
 #
@@ -89,7 +89,7 @@ split_section_name() {
   local file_kind="$1" remaining_name="$2" last_word
   SECTION_TOOL="" SECTION_NAME="" SECTION_PLATFORM=""
 
-  if [[ $file_kind == settings ]] && list_has_word "settings required tools hooks" "$remaining_name"; then
+  if [[ $file_kind == settings ]] && list_has_word "settings required tools" "$remaining_name"; then
     SECTION_NAME="$remaining_name"
     return 0
   fi
@@ -129,8 +129,8 @@ is_known_conf_key() {
   case "$section" in
     tool) list_has_word "platforms priority gui command" "$key" ;;
     package | command) list_has_word "$CONF_PACKAGE_MANAGERS" "$key" ;;
-    settings) list_has_word "theme shell log_file backup_suffix" "$key" ;;
-    link | clone | hooks) ;; # the keys are paths, repos and tools: anything
+    settings) list_has_word "theme shell log_file backup_suffix check_for_updates" "$key" ;;
+    link | clone) ;; # the keys are paths and repos: anything
   esac
 }
 
@@ -145,14 +145,61 @@ find_line_mistake() {
   if [[ -z $section_label ]]; then
     LINE_MISTAKE="$LINE_KEY comes before the first [[section]]"
   elif is_name_list "$SECTION_NAME"; then
-    if [[ $LINE_KIND != name || $LINE_KEY == *[[:space:]]* ]]; then
+    if [[ $LINE_KEY == *[[:space:]]"#"* ]]; then
+      LINE_MISTAKE="a comment needs its own line, not one after a tool name"
+    elif [[ $LINE_KIND != name || $LINE_KEY == *[[:space:]]* ]]; then
       LINE_MISTAKE="$section_label takes one tool name on each line, and nothing else"
     fi
+  elif [[ $LINE_KIND != value && $LINE_KEY == *=* ]]; then
+    LINE_MISTAKE="the = in \"$LINE_KEY\" needs a space on both sides, and a value after it"
   elif [[ $LINE_KIND != value ]]; then
     LINE_MISTAKE="\"$LINE_KEY\" must be a [[section]], a \"key = value\" or a # comment"
   elif ! is_known_conf_key "$SECTION_NAME" "$LINE_KEY"; then
     LINE_MISTAKE="unknown key $LINE_KEY in $section_label"
+  else
+    find_value_mistake
   fi
+}
+
+# Looks for a wrong value, for the keys that take only a few. Uses the same
+# variables as find_line_mistake, and also sets LINE_MISTAKE.
+find_value_mistake() {
+  case "$SECTION_NAME $LINE_KEY" in
+    "tool gui")
+      if [[ $LINE_VALUE != true ]]; then
+        LINE_MISTAKE="gui must be true, or left out"
+      fi
+      ;;
+    "settings check_for_updates")
+      if [[ $LINE_VALUE != true && $LINE_VALUE != false ]]; then
+        LINE_MISTAKE="check_for_updates must be true or false"
+      fi
+      ;;
+  esac
+}
+
+# Checks that a line "key = value" can be in a section of dotyard.conf, so that
+# the file can still be read after writing it.
+# Argument 1: the section, without brackets. Argument 2: the key. Argument 3:
+# the value.
+# Sets: LINE_MISTAKE, empty when the line is fine.
+# Exit code: 1 when there is a mistake.
+check_conf_value() {
+  local section="$1" key="$2" value="$3"
+  LINE_MISTAKE=""
+  # Read the section's line and the new line back: they must give the same text.
+  split_conf_line "[[$section]]"
+  if [[ $LINE_SECTION != "$section" || $section == *$'\n'* ]] || ! split_section_name settings "$section"; then
+    LINE_MISTAKE="unknown section [[$section]]"
+    return 1
+  fi
+  split_conf_line "$key = $value"
+  if [[ $LINE_KEY != "$key" || $LINE_VALUE != "$value" || $key$value == *$'\n'* ]]; then
+    LINE_MISTAKE="it can't be read back as one \"key = value\" line"
+    return 1
+  fi
+  find_line_mistake "[[$section]]"
+  [[ -z $LINE_MISTAKE ]]
 }
 
 # Reads a whole file.
@@ -160,7 +207,7 @@ find_line_mistake() {
 # Prints one line for each section and each value, with CONF_SEPARATOR between
 # these six parts:
 #   line number, tool, section, platform, key, value
-# The tool is empty in a manifest and in settings, required, tools and hooks.
+# The tool is empty in a manifest and in settings, required and tools.
 # The platform is empty for every platform. In required and tools, the key is
 # the tool's name and the value is empty. Key and value are both empty on the
 # line of the section itself, so an empty section can be seen too.
@@ -289,8 +336,8 @@ replace_conf_file() {
 # Argument 1: the file, which must exist. Argument 2: the section, as in the
 # file but without brackets. Argument 3: the key. Argument 4: the new value.
 # Exit code: 1, with the file unchanged, when the file has a mistake in it
-# (every mistake is printed on standard error), the value doesn't fit on a
-# line or the file can't be written.
+# (every mistake is printed on standard error), the new line would be a mistake
+# itself or the file can't be written.
 set_conf_value() {
   local path="$1" section="$2" key="$3" value="$4"
   local line line_number=0 current_section="" section_line=0 key_line=0
@@ -299,10 +346,8 @@ set_conf_value() {
   # section a line belongs to. The user has to correct it first.
   read_conf_file "$path" settings >/dev/null || return 1
 
-  # Read the new line back first: it must give the same key and value.
-  split_conf_line "$key = $value"
-  if [[ $LINE_KEY != "$key" || $LINE_VALUE != "$value" || $key$value == *$'\n'* ]]; then
-    echo "$path: can't write $key = $value" >&2
+  if ! check_conf_value "$section" "$key" "$value"; then
+    echo "$path: can't write $key = $value: $LINE_MISTAKE" >&2
     return 1
   fi
 
@@ -328,7 +373,8 @@ set_conf_value() {
 # Argument 1: the file. Argument 2: the number of the line to replace, or 0.
 # Argument 3: the number of the section's line, or 0. Argument 4: the section.
 # Argument 5: the new line.
-# Exit code: 1 when printing fails, for example on a full disk.
+# Exit code: 1 when the file can't be read or printing fails, for example on a
+# full disk.
 print_file_with_value() {
   local path="$1" key_line="$2" section_line="$3" section="$4" new_line="$5"
   local line line_number=0
@@ -340,7 +386,7 @@ print_file_with_value() {
       line+=$'\n'"$new_line"
     fi
     printf '%s\n' "$line" || return 1
-  done <"$path"
+  done <"$path" || return 1
   if [[ $key_line -eq 0 && $section_line -eq 0 ]]; then
     printf '\n[[%s]]\n%s\n' "$section" "$new_line" || return 1
   fi
@@ -355,10 +401,15 @@ print_file_with_value() {
 # Argument 1: the file, which must exist. Argument 2: required or tools.
 # Argument 3: the names, one on each line, in any order. Empty for no names.
 # Exit code: 1, with the file unchanged, when the file has a mistake in it
-# (every mistake is printed on standard error), a name can't be in the file or
-# the file can't be written.
+# (every mistake is printed on standard error), the section isn't a list, a name
+# can't be in the file or the file can't be written.
 set_conf_names() {
   local path="$1" section="$2" names="$3" name sorted_names=""
+
+  if ! is_name_list "$section"; then
+    echo "$path: [[$section]] isn't a list of names" >&2
+    return 1
+  fi
 
   # With a mistake in the file, such as a missing bracket, lines of another
   # section would look like old names and be deleted.

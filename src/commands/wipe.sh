@@ -1,7 +1,7 @@
 # The wipe command: undoes everything dotyard set up on this machine.
 #
 # It first shows what will go, and asks to type the name of the machine. The
-# dotfiles repo, config.yml and the log stay.
+# dotfiles repo, dotyard.conf and the log stay.
 
 # What went wrong during the wipe, with commas between. Set by wipe_one_tool.
 WIPE_PROBLEMS=""
@@ -21,7 +21,7 @@ show_wipe_preview() {
   print_always ""
   print_always "Wipe: undo everything dotyard set up on this machine"
   print_always "  unlink:  all $# tools used on ${PLATFORM:-this platform} (links and system copies; backups go back)"
-  print_always "  remove:  packages of the tools in config.yml: ${packages_to_remove:-none}"
+  print_always "  remove:  packages of the tools in dotyard.conf: ${packages_to_remove:-none}"
   print_always "  keep:    required packages: ${required_tools:-none}"
   print_always "  remove:  dotyard's own link: ~/.local/bin/dotyard"
   print_always "  keep:    $(shorten_home_path "$DOTYARD_CONFIG"), everything in the repo, the log"
@@ -56,7 +56,7 @@ confirm_wipe() {
 wipe_one_tool() {
   local tool="$1"
   SOMETHING_CHANGED=false
-  # dotyard didn't install the packages of tools that aren't in config.yml.
+  # dotyard didn't install the packages of tools that aren't in dotyard.conf.
   if tool_is_in_config "$tool" && ! tool_is_required "$tool" && ! remove_tool_package "$tool"; then
     WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$tool (package)"
   fi
@@ -102,7 +102,7 @@ cmd_wipe() {
   fi
   ask_sudo_password unlink ${tools_used_here[@]+"${tools_used_here[@]}"}
 
-  # config.yml stays as it is, so that dotyard link sets up the same tools.
+  # dotyard.conf stays as it is, so that dotyard link sets up the same tools.
   KEEP_CONFIG=true
   for tool in ${tools_used_here[@]+"${tools_used_here[@]}"}; do
     wipe_one_tool "$tool"

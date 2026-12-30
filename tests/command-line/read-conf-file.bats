@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
-# The reader of .conf files, scripts/lib/read-conf-file.sh. Unlike the other
-# tests, these call its functions directly: no dotyard command uses it yet.
+# The reader of .conf files, src/config/read-conf-file.sh. Unlike the other
+# tests, these call its functions directly: scripts/check-manifests uses them too.
 
 load ../fake-machine
 
@@ -16,7 +16,7 @@ setup() {
 run_reader() {
   # shellcheck disable=SC2016  # the other Bash fills these in
   "$TEST_BASH" -c 'set -euo pipefail; source "$1"; shift; "$@"' \
-    reader "$PROJECT_FOLDER/scripts/lib/read-conf-file.sh" "$@"
+    reader "$PROJECT_FOLDER/src/config/read-conf-file.sh" "$@"
 }
 
 # Reads CONF_FILE with "run", and puts a | between the parts of each line.
@@ -38,7 +38,7 @@ assert_mistakes() {
 print_expanded_path() {
   # shellcheck disable=SC2016  # the other Bash fills these in
   HOME=/home/someone "$TEST_BASH" -c 'set -euo pipefail; source "$1"; expand_home_folder "$2"; echo "$FULL_PATH"' \
-    reader "$PROJECT_FOLDER/scripts/lib/read-conf-file.sh" "$1"
+    reader "$PROJECT_FOLDER/src/config/read-conf-file.sh" "$1"
 }
 
 # ─── Reading ────────────────────────────────────────────────────────────
@@ -88,8 +88,8 @@ git
 [[tools]]
 # a comment in a list
 chromium-flags.conf
-[[hooks]]
-bash = off
+[[fd.package]]
+brew = fd
 [[espanso.link]]
 folder = ~/one
 [[chromium-flags.conf.link]]
@@ -108,8 +108,8 @@ EOF
 4||required||git|
 5||tools|||
 7||tools||chromium-flags.conf|
-8||hooks|||
-9||hooks||bash|off
+8|fd|package|||
+9|fd|package||brew|fd
 10|espanso|link|||
 11|espanso|link||folder|~/one
 12|chromium-flags.conf|link|||
@@ -180,8 +180,8 @@ EOF
   assert_mistakes manifest '1: early comes before the first [[section]]
 3: unknown key version in [[tool]]
 4: "just words" must be a [[section]], a "key = value" or a # comment
-5: "gui =" must be a [[section]], a "key = value" or a # comment
-6: "gui=true" must be a [[section]], a "key = value" or a # comment
+5: the = in "gui =" needs a space on both sides, and a value after it
+6: the = in "gui=true" needs a space on both sides, and a value after it
 8: gui is in [[tool]] twice
 9: a [[section]] needs two brackets on both sides
 11: unknown key zypper in [[package]]
@@ -204,6 +204,7 @@ bat
 bat = yes
 git zsh
 bat
+git # mine
 [[link]]
 [[.link]]
 EOF
@@ -212,8 +213,9 @@ EOF
 6: [[tools]] takes one tool name on each line, and nothing else
 7: [[tools]] takes one tool name on each line, and nothing else
 8: bat is in [[tools]] twice
-9: unknown section [[link]]
-10: unknown section [[.link]]'
+9: a comment needs its own line, not one after a tool name
+10: unknown section [[link]]
+11: unknown section [[.link]]'
 }
 
 @test "conf file: only ~ and \$HOME at the start become the home folder" {
@@ -244,7 +246,7 @@ EOF
 # ─── Changing a file ────────────────────────────────────────────────────
 
 @test "conf file: changing one value keeps every other line" {
-  printf '# mine\n[[settings]]\n  # theme = old\ntheme = starburst\n\n[[hooks]]\ntheme = off' >"$CONF_FILE"
+  printf '# mine\n[[settings]]\n  # theme = old\ntheme = starburst\n\n[[fd.link]]\ntheme = ~/fd' >"$CONF_FILE"
   run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings theme 'a & b \ c'
   assert_exit_code 0
   assert_file_text "$CONF_FILE" '# mine
@@ -252,20 +254,20 @@ EOF
   # theme = old
 theme = a & b \ c
 
-[[hooks]]
-theme = off'
+[[fd.link]]
+theme = ~/fd'
 }
 
 @test "conf file: a new value goes under its section, or in a new one" {
   printf '[[settings]]\ntheme = starburst\n' >"$CONF_FILE"
   run_reader set_conf_value "$CONF_FILE" settings shell zsh
-  run_reader set_conf_value "$CONF_FILE" hooks bash off
+  run_reader set_conf_value "$CONF_FILE" fd.package brew fd
   assert_file_text "$CONF_FILE" '[[settings]]
 shell = zsh
 theme = starburst
 
-[[hooks]]
-bash = off'
+[[fd.package]]
+brew = fd'
 }
 
 @test "conf file: a value that doesn't fit on a line changes nothing" {
@@ -290,8 +292,8 @@ zsh
 # in the middle
 bat
 
-[[hooks]]
-bash = off
+[[fd.package]]
+brew = fd
 EOF
   run_reader set_conf_names "$CONF_FILE" tools $'nvim\nbat\nespanso\nbat\n'
   # The second time changes nothing more.
@@ -307,8 +309,8 @@ espanso
 nvim
 # in the middle
 
-[[hooks]]
-bash = off'
+[[fd.package]]
+brew = fd'
 }
 
 @test "conf file: names in an empty, last or missing section" {
@@ -384,4 +386,43 @@ fd'
   # The temporary file is gone.
   assert_same_text 'test.conf
 test.conf.new' "$(ls "$FAKE_MACHINE")"
+}
+
+@test "conf file: wrong values in dotyard.conf are mistakes" {
+  cat >"$CONF_FILE" <<'EOF'
+[[settings]]
+check_for_updates = no
+[[hooks]]
+bash = off
+[[fd.tool]]
+gui = false
+EOF
+  assert_mistakes settings '2: check_for_updates must be true or false
+3: unknown section [[hooks]]
+6: gui must be true, or left out'
+}
+
+@test "conf file: writing what the reader would refuse changes nothing" {
+  local file_text='[[settings]]
+theme = starburst'
+  printf '%s\n' "$file_text" >"$CONF_FILE"
+  # Checks one refused value. Arguments: the section, the key and the value.
+  assert_value_refused() {
+    run --separate-stderr run_reader set_conf_value "$CONF_FILE" "$@"
+    assert_exit_code 1
+    assert_contains "$stderr" "can't write"
+    assert_file_text "$CONF_FILE" "$file_text"
+  }
+  assert_value_refused settings colour red
+  assert_value_refused settings check_for_updates maybe
+  assert_value_refused setting theme red
+  assert_value_refused fd.links folder "~/fd"
+  assert_value_refused hooks bash off
+  assert_value_refused fd.tool gui false
+  assert_value_refused tools bat yes
+  run --separate-stderr run_reader set_conf_names "$CONF_FILE" settings bat
+  assert_exit_code 1
+  assert_file_text "$CONF_FILE" "$file_text"
+  run_reader set_conf_value "$CONF_FILE" settings check_for_updates false
+  assert_contains "$(cat "$CONF_FILE")" "check_for_updates = false"
 }

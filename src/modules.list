@@ -18,7 +18,8 @@ core/show-version.sh
 core/file-paths.sh
 core/sudo-password.sh
 
-# manifest.yml and config.yml.
+# manifest.yml and dotyard.conf.
+config/read-conf-file.sh
 config/load-settings.sh
 config/load-manifest.sh
 config/manifest-questions.sh
@@ -26,6 +27,7 @@ config/tool-manifest-fields.sh
 config/machine-config.sh
 config/write-machine-config.sh
 config/login-shell.sh
+config/read-old-config.sh
 config/create-first-config.sh
 config/follow-installed-tools.sh
 config/choose-tools.sh

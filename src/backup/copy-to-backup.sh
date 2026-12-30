@@ -127,19 +127,18 @@ copy_one_path() {
   fi
 }
 
-# Runs one command from backup.yml and saves its output in commands/. What the
+# Runs one command from backup.conf and saves its output in commands/. What the
 # command prints as errors goes to the terminal, and its output not to the log:
 # it can hold passwords.
-#   $1: the command, as <tool>/<name>
+#   $1: the name of the output, as <tool>/<name>
+#   $2: the command
 # Exit code: 1 when the command failed. Its half output is removed.
 save_command_output() {
-  local tool="${1%%/*}" command_name="${1#*/}"
-  local output_file="$BACKUP_FOLDER/commands/$1"
+  local output_file="$BACKUP_FOLDER/commands/$1" command_line="$2"
   log info "saving the output of $1"
-  set_backup_list_answer '.tools[strenv(BACKUP_TOOL)].commands[strenv(BACKUP_COMMAND)]' "$tool" "$command_name"
   mkdir -p "$(dirname "$output_file")"
   # pipefail: "pg_dump | gzip" also fails when only pg_dump does.
-  if ! bash -o pipefail -c "$BACKUP_LIST_ANSWER" >"$output_file" </dev/null; then
+  if ! bash -o pipefail -c "$command_line" >"$output_file" </dev/null; then
     rm -f "$output_file"
     report_missing_from_backup "the output of $1: the command failed"
     return 1
