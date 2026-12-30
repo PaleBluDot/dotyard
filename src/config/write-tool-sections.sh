@@ -21,7 +21,8 @@ package_is_listed() {
 # Finds out whether a new tool needs a package section of its own, and sets
 # PACKAGE_MANAGER_TO_WRITE and PACKAGE_TO_WRITE.
 #   $1: the tool
-#   $2: the package manager that has the installed package
+#   $2: the package manager that has the installed package, or nothing when none
+#       has it. There is no line to write then.
 #   $3: the installed package, or nothing when none was found
 set_package_to_write() {
   local tool="$1" manager="$2" package="$3"

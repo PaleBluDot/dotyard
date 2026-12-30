@@ -45,14 +45,18 @@ find_pacman_package() {
   echo "$package"
 }
 
-# Prints the package manager for an installed package: the system's own, or the
-# one for the AUR when the package isn't in pacman's repos.
+# Prints the package manager that can install an installed package again: the
+# system's own, or yay or paru for a package from the AUR. Nothing when none can,
+# such as for a package that the user built.
 #   $1: the package, or nothing
 print_manager_of_package() {
-  # -Qm only finds packages that aren't in pacman's repos.
+  # -Qm only finds packages that aren't in pacman's repos. That doesn't mean that
+  # they are in the AUR, so yay or paru has to know the package.
   if [[ $PKG_MANAGER == pacman && -n $1 ]] && pacman -Qm "$1" >/dev/null 2>&1; then
     set_aur_helper
-    echo "${AUR_HELPER:-yay}"
+    if [[ -n $AUR_HELPER ]] && "$AUR_HELPER" -Si "$1" >/dev/null 2>&1; then
+      echo "$AUR_HELPER"
+    fi
   else
     echo "$PKG_MANAGER"
   fi
