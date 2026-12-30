@@ -55,6 +55,7 @@ CONF_MANIFEST_SECTIONS+=" clone"
 # Every section that dotyard.conf has of its own.
 CONF_SETTINGS_SECTIONS="settings"
 CONF_SETTINGS_SECTIONS+=" packages"
+CONF_SETTINGS_SECTIONS+=" fonts"
 CONF_SETTINGS_SECTIONS+=" required"
 CONF_SETTINGS_SECTIONS+=" tools"
 
@@ -246,7 +247,7 @@ check_conf_value() {
 # Prints one line for each section and each value, with CONF_SEPARATOR between
 # these six parts:
 #   line number, tool, section, platform, key, value
-# The tool is empty in a manifest and in settings, packages, required and tools.
+# The tool is empty in a manifest and in the sections that dotyard.conf has of its own.
 # The platform is empty for every platform. In required and tools, the key is
 # the tool's name and the value is empty. Key and value are both empty on the
 # line of the section itself, so an empty section can be seen too.

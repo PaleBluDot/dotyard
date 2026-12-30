@@ -26,6 +26,7 @@ config/sections/tool.sh
 config/sections/package.sh
 config/sections/link.sh
 config/sections/clone.sh
+config/sections/fonts.sh
 config/sections/settings.sh
 config/sections/tool-lists.sh
 config/load-settings.sh
@@ -50,13 +51,20 @@ packages/package-versions.sh
 packages/package-manager.sh
 packages/tool-package.sh
 packages/install-extra-packages.sh
+packages/install-fonts.sh
 packages/install-prerequisites.sh
+
+# The password manager. A new one is one more file here.
+passwords/password-manager.sh
+passwords/one-password-session.sh
+passwords/1password.sh
+passwords/fill-in-secrets.sh
 
 # Linking configs, and setting up one tool.
 link/link-state.sh
 link/tool-state.sh
 link/system-files.sh
-link/one-password-session.sh
+link/allow-secrets.sh
 link/secret-files.sh
 link/private-folders.sh
 link/clone-repos.sh
