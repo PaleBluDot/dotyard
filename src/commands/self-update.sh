@@ -29,11 +29,38 @@ require_updatable_installation() {
   exit 1
 }
 
+# The version that self-update has to install. Empty when it is already there.
+VERSION_TO_INSTALL=""
+
+# Sets VERSION_TO_INSTALL: the one from --version, or else the latest release.
+# Says so when there is nothing to install. Stops the run with exit code 1 when
+# the latest release can't be found.
+#   $1: the version that is installed
+set_version_to_install() {
+  local installed_version="$1"
+  VERSION_TO_INSTALL=""
+  if [[ -n $WANTED_VERSION ]]; then
+    if [[ $WANTED_VERSION == "$installed_version" ]]; then
+      log success "dotyard $installed_version is already installed"
+    else
+      VERSION_TO_INSTALL="$WANTED_VERSION"
+    fi
+    return 0
+  fi
+  set_latest_version || exit 1
+  # Never go back to an older version, unless --version asks for it.
+  if is_newer_version "$LATEST_VERSION" "$installed_version"; then
+    VERSION_TO_INSTALL="$LATEST_VERSION"
+  else
+    log success "dotyard $installed_version is the latest version"
+  fi
+}
+
 # Runs dotyard self-update. --check sets CHECK_ONLY, and --version sets
 # WANTED_VERSION; see command-line.sh.
 #   $@: has to be empty
 cmd_self_update() {
-  local installed_version new_version="$WANTED_VERSION"
+  local installed_version
   if [[ $# -gt 0 ]]; then
     log error "self-update takes no tools (got: $*); to pick a version: --version X.Y.Z"
     exit 2
@@ -49,24 +76,16 @@ cmd_self_update() {
   fi
 
   require_updatable_installation
-  if [[ -z $new_version ]]; then
-    set_latest_version || exit 1
-    new_version="$LATEST_VERSION"
-    # Never go back to an older version, unless --version asks for it.
-    if ! is_newer_version "$new_version" "$installed_version"; then
-      log success "dotyard $installed_version is the latest version"
-      return 0
-    fi
-  elif [[ $new_version == "$installed_version" ]]; then
-    log success "dotyard $installed_version is already installed"
+  set_version_to_install "$installed_version"
+  if [[ -z $VERSION_TO_INSTALL ]]; then
     return 0
   fi
-
-  if [[ $DRY_RUN == true ]]; then
-    log info "dry run, would replace dotyard $installed_version with $new_version"
-    return 0
-  fi
+  # Before the dry run, so that it doesn't promise what the real run refuses.
   check_install_folder || exit 1
-  install_release "$new_version" || exit 1
-  log success "dotyard: $installed_version → $new_version"
+  if [[ $DRY_RUN == true ]]; then
+    log info "dry run, would replace dotyard $installed_version with $VERSION_TO_INSTALL"
+    return 0
+  fi
+  install_release "$VERSION_TO_INSTALL" || exit 1
+  log success "dotyard: $installed_version → $VERSION_TO_INSTALL"
 }

@@ -25,6 +25,10 @@ readonly DOTYARD_GITHUB_REPO="PaleBluDot/dotyard"
 readonly RELEASES_URL="https://github.com/$DOTYARD_GITHUB_REPO/releases"
 readonly INSTALL_FOLDER="${XDG_DATA_HOME:-$HOME/.local/share}/dotyard"
 
+# true while this run has a folder with a download of a new dotyard. When the run
+# stops, log_run_end then cleans up. Set by create_download_folder.
+DOWNLOAD_FOLDER_IN_USE=false
+
 # PATH as the user has it. main adds ~/.local/bin to PATH for this run, so the
 # check that ~/.local/bin is on PATH has to look at this one.
 ORIGINAL_PATH="$PATH"

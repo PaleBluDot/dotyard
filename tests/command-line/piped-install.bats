@@ -16,13 +16,6 @@ setup() {
   publish_release 1.0.0
 }
 
-# Runs dotyard the way "curl ... | bash" does. Arguments: the ones for dotyard.
-# shellcheck disable=SC2120  # "run" passes arguments, which shellcheck can't see
-pipe_dotyard_into_bash() {
-  env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" TERM=dumb LANG=C \
-    "$TEST_BASH" -s -- "$@" <"$DOTYARD_PROGRAM"
-}
-
 # Makes what the old installer left: a clone of dotyard's repo in the install
 # folder, with the command linked to it.
 install_with_old_installer() {
@@ -108,32 +101,30 @@ install_with_old_installer() {
   assert_installed_version 1.0.0
 }
 
-@test "a piped install replaces a clone from the old installer" {
+@test "a piped install moves a clone from the old installer aside" {
   install_with_old_installer
-  run --separate-stderr pipe_dotyard_into_bash
-  assert_exit_code 0
-  assert_installed_version 1.0.0
-  assert_nothing_at "$INSTALL_FOLDER/.git"
-}
-
-@test "a piped install leaves a clone with changed files alone" {
-  install_with_old_installer
-  echo "# my change" >>"$INSTALL_FOLDER/dotyard"
-  run --separate-stderr pipe_dotyard_into_bash
-  assert_exit_code 1
-  assert_contains "$stderr" "git clone with changes"
-  assert_contains "$(cat "$INSTALL_FOLDER/dotyard")" "# my change"
-}
-
-@test "a piped install leaves a clone with an unpushed commit alone" {
-  install_with_old_installer
-  echo "# my change" >>"$INSTALL_FOLDER/dotyard"
+  # Work that git status doesn't show: an ignored file and a commit.
+  echo "my-notes" >"$INSTALL_FOLDER/.gitignore"
   git -C "$INSTALL_FOLDER" add .
   commit_in_repo "$INSTALL_FOLDER" "feat: my change"
+  echo "my own" >"$INSTALL_FOLDER/my-notes"
   run --separate-stderr pipe_dotyard_into_bash
-  assert_exit_code 1
-  assert_contains "$stderr" "git clone with changes"
-  assert_contains "$(cat "$INSTALL_FOLDER/dotyard")" "# my change"
+  assert_exit_code 0
+  assert_contains "$stderr" "kept the old dotyard in $INSTALL_FOLDER.old: it is a git clone"
+  assert_installed_version 1.0.0 dotyard.old
+  assert_nothing_at "$INSTALL_FOLDER/.git"
+  assert_file_text "$INSTALL_FOLDER.old/my-notes" "my own"
+  assert_same_text "feat: my change" "$(git -C "$INSTALL_FOLDER.old" log -1 --format=%s)"
+}
+
+@test "a second piped install keeps a release with an added file" {
+  pipe_dotyard_into_bash
+  echo "my own" >"$INSTALL_FOLDER/manifests/my-tool.conf"
+  run --separate-stderr pipe_dotyard_into_bash
+  assert_exit_code 0
+  assert_contains "$stderr" "kept the old dotyard in $INSTALL_FOLDER.old"
+  assert_installed_version 1.0.0 dotyard.old
+  assert_file_text "$INSTALL_FOLDER.old/manifests/my-tool.conf" "my own"
 }
 
 @test "a piped install leaves a folder that isn't dotyard's alone" {

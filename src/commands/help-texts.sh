@@ -228,7 +228,8 @@ dotyard self-update [--check] [--version X.Y.Z] [-d] [-v]
 
 Update dotyard itself to its latest release on GitHub. The download is
 checked against its SHA-256 checksum, and the old version stays when
-anything goes wrong.
+anything goes wrong. If you changed something in dotyard's own folder, the
+old folder is kept next to it, and self-update says where.
 
 Only for a dotyard installed with the curl line from the README. From a
 package or a clone it changes nothing, and says which command to use.

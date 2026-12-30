@@ -73,7 +73,9 @@ set_latest_version() {
 # Exit code: 1, after an error message, when that failed.
 download_release_file() {
   local version="$1" file_name="$2" download_folder="$3" http_status
-  if ! http_status="$(curl -sSL -o "$download_folder/$file_name" -w '%{http_code}' "$RELEASES_URL/download/v$version/$file_name")"; then
+  # No limit on the whole download, because a connection can be slow. It only
+  # stops when there is no connection in 20 seconds, or no data for 30.
+  if ! http_status="$(curl -sSL --connect-timeout 20 --speed-limit 1 --speed-time 30 -o "$download_folder/$file_name" -w '%{http_code}' "$RELEASES_URL/download/v$version/$file_name")"; then
     log error "downloading $file_name of dotyard $version failed"
     return 1
   fi

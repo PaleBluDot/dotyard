@@ -19,8 +19,11 @@ curl -fsSL https://github.com/PaleBluDot/dotyard/releases/latest/download/dotyar
 This downloads the latest release, checks its checksum, puts it in
 `~/.local/share/dotyard` and links the command `~/.local/bin/dotyard`. It needs
 `curl` and `tar`. `~/.local/bin` has to be on your `PATH`; the installer tells you
-how if it isn't. It also replaces an older install that is a git clone, unless
-you changed something in there.
+how if it isn't.
+
+An older install is only deleted when it is a release you didn't change. A git
+clone, or a release with your own changes, is kept next to the new one as
+`dotyard.old`, and the installer says so.
 
 **While this repo is private**, that link gives a 404. Log in with the
 [GitHub CLI](https://cli.github.com) (`gh auth login`), then run:
@@ -55,6 +58,8 @@ and starts its installer. Use dotyard in Git Bash afterwards. It doesn't use WSL
 - You don't need admin rights. If your account has them, Windows may ask for
   permission while Git installs.
 - While this repo is private, the command gives a 404.
+- `dotyard self-update` is untested on Windows. If it fails, run the installer
+  again: that updates dotyard too.
 
 To see what it would do first:
 

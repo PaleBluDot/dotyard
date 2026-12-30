@@ -60,7 +60,7 @@ create_dotfiles_repo() {
   git init --quiet --template= "$repo_folder"
   git -C "$repo_folder" add .
   commit_in_repo "$repo_folder" "feat: first test commit"
-  # dotyard shows the repo's newest tag. Without one it asks GitHub.
+  # dotyard update uses the repo's tags to say which release a pull brought.
   git -C "$repo_folder" tag v1.2.3
 }
 

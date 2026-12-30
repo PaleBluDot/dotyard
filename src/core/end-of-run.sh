@@ -1,8 +1,8 @@
 # What happens when dotyard stops, for any reason.
 #
 # One trap remembers the last command that failed. Another one runs at the end:
-# it says where the run failed when nobody else did, and saves which tools are
-# installed now.
+# it says where the run failed when nobody else did, cleans up after an install
+# of dotyard that was stopped, and saves which tools are installed now.
 
 # The last command that failed, and where. Empty when nothing failed.
 FAILED_COMMAND=""
@@ -41,6 +41,9 @@ log_run_end() {
   if [[ $exit_code -ne 0 && -n $FAILED_LINE && $last_command == "$FAILED_COMMAND" &&
     $last_command != exit && $last_command != "exit "* ]]; then
     log error "command failed (exit $exit_code) at $(print_failed_place): $FAILED_COMMAND"
+  fi
+  if [[ $DOWNLOAD_FOLDER_IN_USE == true ]]; then
+    remove_download_folder
   fi
   # The next run compares config.yml with what is installed now. After wipe,
   # the tools it removed are still in config.yml, for link to set up again.

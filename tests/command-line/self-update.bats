@@ -153,6 +153,109 @@ wait_for_version_check() {
   assert_installed_version 1.0.0
 }
 
+# ─── The user's own files in the install folder ─────────────────────────
+
+@test "self-update keeps a release with a changed file" {
+  start_with_installed_release 1.0.0
+  echo "# my change" >>"$INSTALL_FOLDER/hooks/bash.sh"
+  run --separate-stderr dotyard self-update
+  assert_exit_code 0
+  assert_contains "$stderr" "kept the old dotyard in $INSTALL_FOLDER.old"
+  assert_installed_version 1.2.0 dotyard.old
+  assert_contains "$(cat "$INSTALL_FOLDER.old/hooks/bash.sh")" "# my change"
+}
+
+@test "self-update never overwrites a folder that it kept earlier" {
+  start_with_installed_release 1.0.0
+  echo "first" >"$INSTALL_FOLDER/notes"
+  dotyard self-update
+  echo "second" >"$INSTALL_FOLDER/notes"
+  dotyard self-update --version 1.0.0
+  assert_installed_version 1.0.0 dotyard.old dotyard.old-2
+  assert_file_text "$INSTALL_FOLDER.old/notes" "first"
+  assert_file_text "$INSTALL_FOLDER.old-2/notes" "second"
+}
+
+@test "self-update keeps a release without a list of its files" {
+  start_with_installed_release 1.0.0
+  rm "$INSTALL_FOLDER/installed-files.sha256"
+  run --separate-stderr dotyard self-update
+  assert_exit_code 0
+  assert_contains "$stderr" "no list of its installed files"
+  assert_installed_version 1.2.0 dotyard.old
+}
+
+# ─── Stopped halfway, or two at once ────────────────────────────────────
+
+@test "self-update cleans up when it is stopped during the download" {
+  start_with_installed_release 1.0.0
+  # A tar that stops the dotyard that runs it.
+  printf '#!/bin/sh\nkill -s TERM "$PPID"\n' >"$FAKE_MACHINE/commands/tar"
+  chmod 755 "$FAKE_MACHINE/commands/tar"
+  run --separate-stderr dotyard self-update
+  if [[ $status -eq 0 ]]; then
+    fail_test "expected self-update to stop"
+  fi
+  assert_installed_version 1.0.0
+}
+
+@test "self-update finishes when it is stopped between the two moves" {
+  start_with_installed_release 1.0.0
+  # shellcheck disable=SC2016  # the pretend mv fills in PPID
+  run_between_the_moves 'kill -s INT "$PPID"; kill -s TERM "$PPID"; kill -s HUP "$PPID"'
+  run --separate-stderr dotyard self-update
+  assert_exit_code 0
+  assert_installed_version 1.2.0
+}
+
+@test "the next install puts the old version back after a kill between the two moves" {
+  start_with_installed_release 1.0.0
+  # shellcheck disable=SC2016  # the pretend mv fills in PPID
+  run_between_the_moves 'kill -s KILL "$PPID"'
+  run --separate-stderr dotyard self-update
+  assert_nothing_at "$INSTALL_FOLDER"
+  rm "$FAKE_MACHINE/commands/mv"
+
+  # There is no installed dotyard now, so this is the installer.
+  DOTYARD_PROGRAM="$FAKE_MACHINE/unpacked/dotyard-1.2.0/dotyard"
+  run --separate-stderr pipe_dotyard_into_bash
+  assert_exit_code 1
+  assert_contains "$stderr" "the old dotyard is back"
+  assert_contains "$stderr" "rm -rf \"$INSTALL_FOLDER.download\""
+  assert_installed_version 1.0.0 dotyard.download
+
+  # What the message says to do works.
+  rm -rf "$INSTALL_FOLDER.download"
+  run --separate-stderr pipe_dotyard_into_bash
+  assert_exit_code 0
+  assert_installed_version 1.2.0
+}
+
+@test "self-update stops when another install is running, also in a dry run" {
+  start_with_installed_release 1.0.0
+  mkdir "$INSTALL_FOLDER.download"
+  run --separate-stderr dotyard self-update --dry-run
+  assert_exit_code 1
+  assert_contains "$stderr" "another install of dotyard is running"
+  run --separate-stderr dotyard self-update
+  assert_exit_code 1
+  assert_contains "$stderr" "another install of dotyard is running"
+  assert_installed_version 1.0.0 dotyard.download
+}
+
+@test "self-update doesn't touch a folder that appears between the two moves" {
+  start_with_installed_release 1.0.0
+  run_between_the_moves "mkdir '$INSTALL_FOLDER'; echo 'not mine' >'$INSTALL_FOLDER/notes'"
+  run --separate-stderr dotyard self-update
+  assert_exit_code 1
+  assert_contains "$stderr" "the old dotyard is in $INSTALL_FOLDER.old"
+  assert_same_text "notes" "$(ls "$INSTALL_FOLDER")"
+  DOTYARD_PROGRAM="$INSTALL_FOLDER.old/dotyard"
+  assert_same_text "dotyard 1.0.0" "$(dotyard --version)"
+}
+
+# ─── A clone ────────────────────────────────────────────────────────────
+
 @test "self-update in a clone says to use git pull" {
   start_with_clone
   run --separate-stderr dotyard self-update
