@@ -39,13 +39,10 @@ load_settings() {
   if ! settings_can_be_read; then
     return 0
   fi
-  # help also works without the manifests, for a dotyard file on its own.
-  if [[ $COMMAND_NAME != help ]]; then
-    load_manifest
-    # Without the tools, a first config.yml would be written without them too.
-    if [[ $MANIFEST_LOADED != true ]]; then
-      return 0
-    fi
+  load_manifest
+  # Without the tools, a first config.yml would be written without them too.
+  if [[ $MANIFEST_LOADED != true ]]; then
+    return 0
   fi
   # Asked once here, so that every $(...) after this has the answer already.
   has_graphical_interface || true

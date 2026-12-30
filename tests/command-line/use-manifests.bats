@@ -153,7 +153,7 @@ starship" "$output"
   assert_exit_code 1
   assert_contains "$stderr" "manifests/"
   assert_nothing_at "$FAKE_HOME/.config/git"
-  run --separate-stderr dotyard help
+  run --separate-stderr dotyard --help
   assert_exit_code 0
 }
 
