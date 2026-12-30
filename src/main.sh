@@ -71,8 +71,8 @@ command_only_prints() {
 #   $1: the command
 prepare_command() {
   local command_name="$1"
-  # Of the commands that only print, only list uses the list of tools.
-  if command_only_prints "$command_name" && [[ $command_name != list ]]; then
+  # These don't use the settings. dotyard list tools finds the names itself.
+  if command_only_prints "$command_name"; then
     warn_unused_flags "$command_name"
     return 0
   fi
@@ -94,18 +94,18 @@ prepare_command() {
     warn_unused_flags "$command_name"
     return 0
   fi
-  # doctor first has to check that manifest.yml can be read. It does the next
+  # doctor first has to check that the tools can be read. It does the next
   # steps itself.
   if [[ $command_name != doctor ]]; then
     load_settings
   fi
   case "$command_name" in
-    list | update) ;;
+    update) ;;
     *) load_pacman_packages ;;
   esac
   case "$command_name" in
     # status only reads: it shows dotyard.conf as it is.
-    list | status | update | doctor | add | remove) ;;
+    status | update | doctor | add | remove) ;;
     *) match_config_to_installed_tools ;;
   esac
   warn_unused_flags "$command_name"

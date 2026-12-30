@@ -7,7 +7,8 @@
 PLAN_TO_INSTALL=""
 PLAN_TO_LINK=""
 PLAN_TO_RUN_HOOK=""
-PLAN_TO_REMOVE=""
+PLAN_TO_REMOVE=""   # unlink, and remove the package that dotyard installed
+PLAN_TO_UNLINK=""   # only unlink: dotyard didn't install a package for it
 PLAN_TO_REQUIRE=""   # not required yet
 PLAN_TO_ADD=""       # only their name goes in dotyard.conf
 
@@ -56,13 +57,18 @@ sort_tools_into_setup_plan() {
   PLAN_TO_LINK=""
   PLAN_TO_RUN_HOOK=""
   PLAN_TO_REMOVE=""
+  PLAN_TO_UNLINK=""
   PLAN_TO_REQUIRE=""
   PLAN_TO_ADD=""
   for ((index = 0; index < ${#SETUP_TOOLS[@]}; index++)); do
     if [[ ${SETUP_IS_SELECTED[index]} == true ]]; then
       add_picked_tool_to_plan "$index"
-    elif [[ ${SETUP_WAS_IN_CONFIG[index]} == true ]]; then
+    elif [[ ${SETUP_WAS_IN_CONFIG[index]} != true ]]; then
+      continue
+    elif [[ -n $(join_packages_to_remove "${SETUP_TOOLS[index]}") ]]; then
       PLAN_TO_REMOVE+="${PLAN_TO_REMOVE:+, }${SETUP_TOOLS[index]}"
+    else
+      PLAN_TO_UNLINK+="${PLAN_TO_UNLINK:+, }${SETUP_TOOLS[index]}"
     fi
   done
 }
@@ -81,7 +87,7 @@ print_setup_plan_line() {
 show_setup_plan() {
   sort_tools_into_setup_plan
   print_always ""
-  if [[ -z $PLAN_TO_INSTALL$PLAN_TO_LINK$PLAN_TO_RUN_HOOK$PLAN_TO_REMOVE$PLAN_TO_REQUIRE$PLAN_TO_ADD$PICKED_THEME$PICKED_SHELL ]]; then
+  if [[ -z $PLAN_TO_INSTALL$PLAN_TO_LINK$PLAN_TO_RUN_HOOK$PLAN_TO_REMOVE$PLAN_TO_UNLINK$PLAN_TO_REQUIRE$PLAN_TO_ADD$PICKED_THEME$PICKED_SHELL ]]; then
     print_always "Everything is already the way you want it; nothing changed."
     return 1
   fi
@@ -90,6 +96,7 @@ show_setup_plan() {
   print_setup_plan_line "link" "$PLAN_TO_LINK"
   print_setup_plan_line "run your hook" "$PLAN_TO_RUN_HOOK"
   print_setup_plan_line "unlink and remove" "$PLAN_TO_REMOVE"
+  print_setup_plan_line "only unlink" "$PLAN_TO_UNLINK"
   print_setup_plan_line "make required" "$PLAN_TO_REQUIRE"
   print_setup_plan_line "add to dotyard.conf" "$PLAN_TO_ADD"
   print_setup_plan_line "theme" "$PICKED_THEME"

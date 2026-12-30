@@ -28,8 +28,9 @@ write_settings_after_yes() {
   if [[ $DRY_RUN == true ]]; then
     return 0
   fi
-  # What was remembered isn't in the file, so read the file again.
+  # What was remembered isn't in the files, so read them again.
   MACHINE_CONFIG_LOADED=false
+  load_remembered_packages
   load_settings
   match_config_to_installed_tools
 }

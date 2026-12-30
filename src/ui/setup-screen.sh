@@ -60,7 +60,7 @@ show_setup_screen() {
   load_setup_tools
   print_always ""
   if [[ ${#SETUP_TOOLS[@]} -eq 0 ]]; then
-    print_always "Tools: none for ${PLATFORM:-this platform} (add them to manifest.yml)"
+    print_always "Tools: none for ${PLATFORM:-this platform} (add one with: dotyard add <tool>)"
     return 0
   fi
   # A step fails when the user cancels it.

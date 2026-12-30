@@ -60,3 +60,15 @@ set_up_tools() {
   # git is required, so its package stays.
   assert_not_contains "$(cat "$COMMAND_LOG")" "remove -y git"
 }
+
+@test "wipe leaves a package that dotyard didn't install, and doesn't name it" {
+  skip_without_terminal_support
+  "$FAKE_MACHINE/commands/apt" -o none install -y fd-find
+  dotyard link fd starship
+  run dotyard_with_answer "$(short_hostname)" wipe
+  assert_exit_code 0
+  assert_contains "$output" "packages that dotyard installed: starship (starship)"
+  assert_file_text "$FAKE_MACHINE/installed-packages/fd-find" ""
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/starship"
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+}

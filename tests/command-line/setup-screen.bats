@@ -3,7 +3,7 @@
 # The setup screen, which dotyard alone opens: choosing tools with a pretend gum and
 # with numbered lists, the summary and its question, the progress, and leaving.
 #
-# The test dotfiles repo has the tools git, starship and fd, in that order. git is
+# The test dotfiles repo has the tools fd, git and starship, in that order. git is
 # always installed, so it is on from the start. The screens are: the tools, the
 # required tools and the login shell, where Enter keeps bash. The repo has no themes.
 
@@ -36,8 +36,8 @@ assert_nothing_changed() {
   assert_exit_code 0
   assert_contains "$output" "This will happen:"
   assert_contains "$output" "install:             fd"
-  assert_contains "$output" "[2/2] fd: installed and linked"
-  assert_contains "$output" "set up: git, fd"
+  assert_contains "$output" "[1/2] fd: installed and linked"
+  assert_contains "$output" "set up: fd, git"
   assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
   assert_same_text "fd git" "$(tools_in_config tools)"
   # Enter on the list of required tools, with nothing checked, picks none.
@@ -52,7 +52,7 @@ assert_nothing_changed() {
   gum_calls="$(cat "$FAKE_MACHINE/gum-log")"
   assert_contains "$gum_calls" "gum filter --no-limit"
   assert_contains "$gum_calls" "--selected git       installed -- "
-  assert_contains "$gum_calls" "starship  not installed"
+  assert_contains "$gum_calls" "fd        not installed"
 }
 
 @test "with an old gum: a list without a filter, with the used tools ticked" {
@@ -70,25 +70,25 @@ assert_nothing_changed() {
   run dotyard_with_answer y
   assert_exit_code 0
   assert_contains "$output" "unlink and remove:   fd"
-  assert_contains "$output" "removed: fd"
+  assert_contains "$output" "unlinked: fd"
   assert_nothing_at "$FAKE_HOME/.config/fd"
   assert_same_text "git" "$(tools_in_config tools)"
 }
 
 @test "without gum: numbers switch tools on" {
-  # 3 = fd, Enter = done, Enter = none required, Enter = bash, y = go on.
-  run dotyard_with_answer $'3\n\n\n\ny'
+  # 1 = fd, Enter = done, Enter = none required, Enter = bash, y = go on.
+  run dotyard_with_answer $'1\n\n\n\ny'
   assert_exit_code 0
   assert_contains "$output" "[x] git"
   assert_contains "$output" "not installed"
-  assert_contains "$output" "set up: git, fd"
+  assert_contains "$output" "set up: fd, git"
   assert_linked_to_repo "$FAKE_HOME/.config/fd" fd
 }
 
 @test "answering no changes nothing, also on a new machine without dotyard.conf" {
   local files_before
   files_before="$(describe_home_and_repo)"
-  run dotyard_with_answer $'3\n\n\n\nn'
+  run dotyard_with_answer $'1\n\n\n\nn'
   assert_exit_code 0
   assert_contains "$output" "This will happen:"
   assert_contains "$output" "Nothing changed."
@@ -106,7 +106,9 @@ assert_nothing_changed() {
   use_pretend_gum "git" "keep" "keep"
   run dotyard_with_answer n
   assert_exit_code 0
-  assert_contains "$output" "unlink and remove:   starship, fd"
+  assert_contains "$output" "unlink and remove:   fd"
+  # dotyard didn't install it, so its package would stay.
+  assert_contains "$output" "only unlink:         starship"
   assert_nothing_changed "$files_before"
 }
 
@@ -137,7 +139,7 @@ assert_nothing_changed() {
 @test "without gum: q or Escape leaves, and changes nothing" {
   local files_before leaving_answer
   files_before="$(describe_home_and_repo)"
-  for leaving_answer in $'3\nq' $'3\n\nq' $'3\n\n\nq' $'3\n\e'; do
+  for leaving_answer in $'1\nq' $'1\n\nq' $'1\n\n\nq' $'1\n\e'; do
     run dotyard_with_answer "$leaving_answer"
     assert_exit_code 0
     assert_contains "$output" "Cancelled; nothing changed."
@@ -161,11 +163,11 @@ assert_nothing_changed() {
   EXTRA_ENVIRONMENT=(TERM=xterm)
   run dotyard_with_answer "" --dry-run
   assert_exit_code 0
-  assert_contains "$output" "[##########----------] 2/2 fd ..."
+  assert_contains "$output" "[##########----------] 2/2 git ..."
 
   printf '%s\n' "git fd" "keep" "keep" >"$FAKE_MACHINE/gum-answers"
   run dotyard_with_answer "" --dry-run --no-color
   assert_exit_code 0
-  assert_contains "$output" "[2/2] fd ..."
+  assert_contains "$output" "[2/2] git ..."
   assert_not_contains "$output" "[####"
 }

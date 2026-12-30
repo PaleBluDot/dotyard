@@ -388,6 +388,17 @@ fd'
 test.conf.new' "$(ls "$FAKE_MACHINE")"
 }
 
+@test "remove_conf_section removes one section and keeps everything else" {
+  printf '%s\n' '# top' '' '[[bat.link]]' 'folder = ~/bat' '# my note' '' '[[tools]]' 'bat' >"$CONF_FILE"
+  run --separate-stderr run_reader remove_conf_section "$CONF_FILE" bat.link
+  assert_exit_code 0
+  assert_file_text "$CONF_FILE" '# top
+# my note
+
+[[tools]]
+bat'
+}
+
 @test "conf file: wrong values in dotyard.conf are mistakes" {
   cat >"$CONF_FILE" <<'EOF'
 [[settings]]
@@ -400,6 +411,72 @@ EOF
   assert_mistakes settings '2: check_for_updates must be true or false
 3: unknown section [[hooks]]
 6: gui must be true, or left out'
+}
+
+@test "conf file: wrong values in a manifest are mistakes" {
+  cat >"$CONF_FILE" <<'EOF'
+[[tool]]
+platforms = linux beos *
+priority = low
+command = two words
+[[package]]
+apt = -y
+brew = - fd
+dnf = fd*
+yay = aur/fd
+winget = -
+[[link]]
+folder = ~/.config
+one = ~/a/../b
+two = ~/a/
+three = $HOME/good
+../../four = ~/four
+../five/six = /etc/good
+[[clone]]
+no-owner = ~/a
+owner/repo = $HOME
+git@example.com:a/b.git = ~/good
+EOF
+  assert_mistakes manifest '2: unknown platform: beos *
+3: priority: only high exists
+4: "two words" isn'"'"'t one command name
+6: a package name can'"'"'t start or end with a dash: -y
+7: - can'"'"'t be used together with package names
+8: a package name can'"'"'t have *, ? or [ in it: fd*
+9: put AUR packages under yay or paru, without aur/
+12: "~/.config" is your home folder or ~/.config itself
+13: "~/a/../b" can'"'"'t have //, . or .. in it, or a / at the end
+14: "~/a/" can'"'"'t have //, . or .. in it, or a / at the end
+16: "../../four" must be folder, a path in the tool'"'"'s folder, or ../<folder>/<path>
+19: "no-owner" must be owner/repo or a full URL
+20: "$HOME" must start with ~/, $HOME/ or /'
+}
+
+@test "conf file: which package names a package manager can have" {
+  # Checks one name. Arguments: the package manager, the name, and refused or fine.
+  assert_package_is() {
+    printf '%s\n' '[[package]]' "$1 = $2" >"$CONF_FILE"
+    read_test_file manifest
+    if [[ $3 == refused ]]; then
+      assert_exit_code 1
+    else
+      assert_exit_code 0
+      assert_contains "$output" "2||package||$1|$2"
+    fi
+  }
+  # apt would remove htop.
+  assert_package_is apt 'htop-' refused
+  assert_package_is apt 'fd htop-' refused
+  assert_package_is apt 'g++' fine
+  assert_package_is apt './fd.deb' refused
+  assert_package_is dnf 'https://example.com/fd.rpm' refused
+  assert_package_is dnf '@development' refused
+  assert_package_is brew 'my-tap/tools/fd' fine
+  assert_package_is npm '@owner/fd' fine
+  assert_package_is mise 'github:owner/repo[asset_pattern=*.AppImage,bin=masscode]' fine
+  assert_package_is mise 'github:owner/*' refused
+  assert_package_is mise 'github:owner/repo[bin=$x]' refused
+  assert_package_is brew 'fd[bin=fd]' refused
 }
 
 @test "conf file: writing what the reader would refuse changes nothing" {

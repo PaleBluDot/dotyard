@@ -93,7 +93,11 @@ set_up_picked_tool() {
 #   $1: its place in SETUP_TOOLS
 #   $2: the text in front of the line, such as [3/12]
 take_down_unpicked_tool() {
-  local tool="${SETUP_TOOLS[$1]}" progress="$2"
+  local tool="${SETUP_TOOLS[$1]}" progress="$2" what_was_done="unlinked"
+  # A package that dotyard didn't install stays. Look before it is gone.
+  if [[ -n $(join_packages_to_remove "$tool") ]]; then
+    what_was_done="unlinked and removed"
+  fi
   if ! take_down_tool "$tool"; then
     print_tool_result "$progress" "$tool: unlinking failed (see the messages above)"
     remember_failed_tool "$tool"
@@ -103,7 +107,7 @@ take_down_unpicked_tool() {
   if [[ $DRY_RUN == true ]]; then
     print_tool_result "$progress" "Test: unlink $tool"
   else
-    print_tool_result "$progress" "$tool: unlinked and removed"
+    print_tool_result "$progress" "$tool: $what_was_done"
   fi
 }
 
@@ -126,7 +130,7 @@ print_setup_result() {
     print_always "  set up: $SET_UP_TOOLS"
   fi
   if [[ -n $REMOVED_TOOLS ]]; then
-    print_always "  removed: $REMOVED_TOOLS"
+    print_always "  unlinked: $REMOVED_TOOLS"
   fi
   if [[ $UNCHANGED_TOOL_COUNT -gt 0 ]]; then
     print_always "  already right: $UNCHANGED_TOOL_COUNT"

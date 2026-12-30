@@ -2,7 +2,7 @@
 #
 # find_dotfiles_repo sets DOTYARD_REPO (the dotfiles repo), DOTYARD_FOLDER
 # (dotyard's own folder), RUNNING_FROM_FILE (false when piped into bash), and
-# the paths of the manifest, the hooks and dotyard.conf.
+# the paths of its tools and hooks, and of dotyard.conf.
 
 # The folder dotyard is in, for the link of its own command. Empty when dotyard
 # is piped into bash.
@@ -24,13 +24,15 @@ folder_of_real_file() {
   (cd "$(dirname "$file_path")" 2>/dev/null && pwd -P)
 }
 
-# Says whether a folder is a dotfiles repo that dotyard can use.
+# Says whether a folder is a dotfiles repo that dotyard can use: a git repo with
+# a config/ folder.
 #   $1: the folder
-folder_has_manifest() {
-  [[ -f $1/config/dotfiles/manifest.yml ]]
+folder_is_dotfiles_repo() {
+  # In a git worktree, .git is a file.
+  [[ -d $1/config && -e $1/.git ]]
 }
 
-# Sets DOTYARD_REPO to the first of these that has a manifest.yml: dotyard's
+# Sets DOTYARD_REPO to the first of these that is a dotfiles repo: dotyard's
 # own folder, the repo that ~/.local/bin/dotfiles links to, and the suggested
 # folder. Sets it to nothing when none of them has.
 search_dotfiles_repo() {
@@ -44,13 +46,13 @@ search_dotfiles_repo() {
   if [[ -L $old_command_link && -e $old_command_link ]]; then
     linked_repo="$(folder_of_real_file "$old_command_link")" || linked_repo=""
   fi
-  if folder_has_manifest "$DOTYARD_FOLDER"; then
+  if folder_is_dotfiles_repo "$DOTYARD_FOLDER"; then
     DOTYARD_REPO="$DOTYARD_FOLDER"
     log debug "DOTYARD_REPO not set; using the script's folder: $DOTYARD_REPO"
-  elif [[ -n $linked_repo ]] && folder_has_manifest "$linked_repo"; then
+  elif [[ -n $linked_repo ]] && folder_is_dotfiles_repo "$linked_repo"; then
     DOTYARD_REPO="$linked_repo"
     log debug "DOTYARD_REPO not set; using the repo ~/.local/bin/dotfiles links to: $DOTYARD_REPO"
-  elif folder_has_manifest "$SUGGESTED_REPO_DIR"; then
+  elif folder_is_dotfiles_repo "$SUGGESTED_REPO_DIR"; then
     DOTYARD_REPO="$SUGGESTED_REPO_DIR"
     log debug "DOTYARD_REPO not set; using the suggested folder: $DOTYARD_REPO"
   else
@@ -77,13 +79,13 @@ find_dotfiles_repo() {
     search_dotfiles_repo
   fi
 
-  # In the repo: the list of all tools, manifest.yml.
+  # In the repo: the folder with a folder or file for each tool.
   DOTYARD_TOOLS=""
   if [[ -n $DOTYARD_REPO ]]; then
-    DOTYARD_TOOLS="$DOTYARD_REPO/config/dotfiles/manifest.yml"
+    DOTYARD_TOOLS="$DOTYARD_REPO/config"
   fi
-  # Outside the repo, never committed: what this machine uses, dotyard.conf, and
-  # the user's hooks.
+  # Outside the repo, never committed: what this machine uses, the user's changes
+  # to the manifests, and the user's hooks.
   CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotyard"
   DOTYARD_CONFIG="$CONFIG_DIR/dotyard.conf"
   HOOKS_DIR="$CONFIG_DIR/hooks"

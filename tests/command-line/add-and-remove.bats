@@ -27,14 +27,81 @@ create_bat_config() {
   assert_contains "$output" "bat"
 }
 
-@test "add keeps the comments and the other tools in the manifest" {
+@test "add and remove leave the old script's manifest.yml alone, and write no section" {
+  # bat's own manifest and the defaults fit, so there is nothing to write.
+  local config_before
+  dotyard link git
+  config_before="$(cat "$DOTYARD_CONFIG_FILE")"
   create_bat_config
   dotyard add bat
-  local manifest_text
-  manifest_text="$(cat "$DOTFILES_REPO/config/dotfiles/manifest.yml")"
-  assert_contains "$manifest_text" "# Two single files, one of them inside a folder."
-  assert_contains "$manifest_text" "# Not in Fedora's own repos"
-  assert_contains "$manifest_text" "debian: fd-find"
+  assert_same_text "" "$(git -C "$DOTFILES_REPO" status --porcelain config/dotfiles)"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bat."
+  dotyard remove bat
+  assert_repo_unchanged
+  assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before"
+}
+
+@test "add writes the link that the manifest doesn't have, and remove takes it away" {
+  # The manifest of mise links one file, so the whole folder has to be written.
+  mkdir "$FAKE_HOME/.config/mise"
+  echo "my own" >"$FAKE_HOME/.config/mise/other-file"
+  run --separate-stderr dotyard add mise
+  assert_exit_code 0
+  assert_linked_to_repo "$FAKE_HOME/.config/mise" mise
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[mise.link]]
+folder = ~/.config/mise"
+  run --separate-stderr dotyard remove mise
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.config/mise/other-file" "my own"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[mise.link]]"
+}
+
+@test "add doesn't leave a guess for a package that link would install" {
+  mkdir "$FAKE_HOME/.config/my-own-tool"
+  echo "my own" >"$FAKE_HOME/.config/my-own-tool/settings"
+  run --separate-stderr dotyard add my-own-tool
+  assert_exit_code 0
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[my-own-tool.package]]"
+  dotyard link my-own-tool || true
+  assert_not_contains "$(cat "$COMMAND_LOG")" "install -y my-own-tool"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "install my-own-tool"
+  run --separate-stderr dotyard remove my-own-tool
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.config/my-own-tool/settings" "my own"
+}
+
+@test "remove leaves a package section and names it" {
+  create_bat_config
+  mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
+  printf '[[bat.package]]\napt = my-bat\nbrew = my-bat\n' >"$DOTYARD_CONFIG_FILE"
+  dotyard add bat
+  run --separate-stderr dotyard remove bat
+  assert_exit_code 0
+  assert_contains "$stderr" "left [[bat.package]] in dotyard.conf"
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bat.package]]
+apt = my-bat
+brew = my-bat"
+}
+
+@test "add refuses a tool that wouldn't be linked here, and changes nothing" {
+  mkdir -p "$(dirname "$DOTYARD_CONFIG_FILE")"
+  printf '[[bat.link]]\nconfig = ~/.batrc\n' >"$DOTYARD_CONFIG_FILE"
+  create_bat_config
+  run --separate-stderr dotyard add bat
+  assert_exit_code 1
+  assert_contains "$stderr" "[[bat.link]]"
+  assert_file_text "$FAKE_HOME/.config/bat/config" "--style=plain"
+  assert_repo_unchanged
+}
+
+@test "add and remove refuse a folder that isn't a tool" {
+  mkdir "$DOTFILES_REPO/config/shell" "$FAKE_HOME/.config/shell"
+  echo "alias" >"$DOTFILES_REPO/config/shell/aliases"
+  run --separate-stderr dotyard add --force shell
+  assert_exit_code 1
+  run --separate-stderr dotyard remove --force shell
+  assert_exit_code 1
+  assert_file_text "$DOTFILES_REPO/config/shell/aliases" "alias"
 }
 
 @test "add refuses a config that doesn't exist" {
@@ -98,12 +165,6 @@ replace_command() {
   chmod 755 "$FAKE_MACHINE/commands/$1"
 }
 
-# Prints the package that add saved for bat on one platform, or null.
-# Argument 1: the platform.
-package_saved_for_bat() {
-  "$TEST_TOOLS/yq/yq" eval ".tools.bat.package.$1" "$DOTFILES_REPO/config/dotfiles/manifest.yml"
-}
-
 @test "add doesn't take dpkg's note about a diversion for a package" {
   skip_on_macos
   create_bat_config
@@ -114,8 +175,11 @@ package_saved_for_bat() {
   echo "diversion by other-package to: /usr/bin/bat.original"
   echo "bat, bat-extras: /usr/bin/bat"
 fi'
-  dotyard add bat
-  assert_same_text "bat" "$(package_saved_for_bat debian)"
+  run --separate-stderr dotyard add bat
+  assert_exit_code 0
+  assert_contains "$output$stderr" "detected package on debian: bat (apt)"
+  # bat's manifest has that package already.
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bat.package]]"
 }
 
 @test "add doesn't take winget's message for a package" {
@@ -123,16 +187,20 @@ fi'
   replace_command uname 'if [ "$1" = -s ]; then echo MINGW64_NT-10.0; else PATH=/usr/bin:/bin uname "$@"; fi'
   replace_command winget 'printf "%s\n" "" "" "No installed package found matching input criteria."
 exit 1'
-  dotyard add bat
-  assert_same_text "null" "$(package_saved_for_bat windows)"
+  run --separate-stderr dotyard add bat
+  assert_exit_code 0
+  assert_not_contains "$output$stderr" "detected package"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bat.package]]"
 }
 
 @test "add saves the Id that winget lists" {
   create_bat_config
   replace_command uname 'if [ "$1" = -s ]; then echo MINGW64_NT-10.0; else PATH=/usr/bin:/bin uname "$@"; fi'
-  replace_command winget 'printf "%s\n" "Name Id          Version" "------------------------" "bat  sharkdp.bat 1.0"'
+  replace_command winget 'printf "%s\n" "Name Id          Version" "------------------------" "bat  someone.bat 1.0"'
   dotyard add bat
-  assert_same_text "sharkdp.bat" "$(package_saved_for_bat windows)"
+  # Another package than the one in bat's manifest, so it has to be saved.
+  assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "[[bat.package]]
+winget = someone.bat"
 }
 
 @test "remove puts everything back as it was before add" {
