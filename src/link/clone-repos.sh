@@ -74,6 +74,10 @@ remove_clone() {
     return 1
   fi
   check_folder_is_without_dotfiles_repo "$tool" "$clone_path" || return 1
+  if folder_has_own_repo "$clone_path"; then
+    log warn "$tool: a repo from [[repos]] is in $shown_clone, so it stays"
+    return 1
+  fi
   run_cmd rm -rf "$clone_path"
   if [[ $DRY_RUN != true ]]; then
     log success "$tool: removed the clone $shown_clone"

@@ -260,6 +260,9 @@ brew = htop jq
 [[fonts]]
 nerd = FiraCode JetBrainsMono Monaspace
 
+[[repos]]
+owner/website = ~/code/website
+
 [[required]]
 # unlink and the setup screen never remove these.
 git
@@ -293,6 +296,7 @@ Every section can be left out.
 | | `repo`: the folder of your dotfiles repo. `dotyard init` fills it in |
 | `[[packages]]` | Package manager = the packages to install that [aren't a tool](#packages-with-no-config) |
 | `[[fonts]]` | `nerd`: the [fonts to install](#fonts), with icons |
+| `[[repos]]` | Git repo = destination: [your own repos](#your-own-repos) to clone |
 | `[[required]]` | One tool name on each line. `unlink`, `remove` and `archive` only take these with `--force` |
 | `[[tools]]` | One tool name on each line: the other tools used here |
 | `[[<tool>.<section>]]` | Any section of a manifest, for one tool |
@@ -367,6 +371,27 @@ In the settings of a program you need the font's own name, which can be another 
 
 Monaspace has two names because its makers put the icons in themselves. Arch and
 Homebrew have a package of that. Nerd Fonts has to give its own version another name.
+
+### Your own repos
+
+```ini
+[[repos]]
+owner/website = ~/code/website
+git@example.com:owner/notes.git = ~/notes
+```
+
+The lines are the same as in the [`[[clone]]`](#clone) of a manifest, and any git address
+works. dotyard clones each repo that isn't there yet, with all its commits.
+
+- `owner/repo` is on GitHub. For a private one, log in with `gh auth login` first. Other
+  addresses use the login that git or SSH has. dotyard doesn't ask for a password, and
+  an address with one in it is a mistake.
+- A folder that is there is never changed, moved, pulled or deleted. When it is
+  something else than the repo, dotyard names it and goes on.
+- It counts as the repo when one of its remotes has the same owner and name.
+- When one can't be cloned, the others still are.
+- `dotyard unlink` and `dotyard wipe` never delete these repos. A line you take out
+  leaves the folder where it is.
 
 ### Change a manifest
 

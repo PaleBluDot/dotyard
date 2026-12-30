@@ -1,0 +1,164 @@
+#!/usr/bin/env bats
+#
+# The user's own repos, from [[repos]] in dotyard.conf: cloning them, and never touching
+# a folder that is there. The repos are small ones on the fake machine.
+
+load ../fake-machine
+load ../call-from-link
+
+setup() {
+  create_fake_machine
+  call_from_link clone_own_repos FAILED_OWN_REPOS
+  ln -s "$TESTS_FOLDER/fake-commands/gh" "$FAKE_MACHINE/commands/gh"
+  # The pretend gh serves the repos in this folder.
+  create_repo me/website
+  create_repo me/notes
+  WEBSITE_ADDRESS="file://$FAKE_MACHINE/github/me/website"
+  NOTES_ADDRESS="file://$FAKE_MACHINE/github/me/notes"
+}
+
+# Makes a repo with two commits. Argument 1: owner/repo.
+create_repo() {
+  local repo_folder="$FAKE_MACHINE/github/$1"
+  mkdir -p "$repo_folder"
+  git init --quiet --template= "$repo_folder"
+  echo "$1" >"$repo_folder/README"
+  git -C "$repo_folder" add README
+  commit_in_repo "$repo_folder" "feat: first"
+  git -C "$repo_folder" -c user.name=Tester -c user.email=tester@example.com \
+    -c commit.gpgsign=false commit --quiet --allow-empty -m "feat: second"
+}
+
+# Writes a dotyard.conf with git as its only tool, and lines under [[repos]].
+# Arguments: the lines.
+write_config_with_repos() {
+  printf '%s\n' "[[tools]]" "git" "[[repos]]" "$@" >"$DOTYARD_CONFIG_FILE"
+}
+
+@test "repos: link clones what isn't there, with all commits, and only once" {
+  write_config_with_repos "$WEBSITE_ADDRESS = ~/code/website" "$NOTES_ADDRESS = ~/notes"
+  # An empty folder is no obstacle.
+  mkdir "$FAKE_HOME/notes"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/code/website/README" "me/website"
+  assert_file_text "$FAKE_HOME/notes/README" "me/notes"
+  assert_same_text "2" "$(git -C "$FAKE_HOME/notes" rev-list --count HEAD)"
+
+  # New work of the user, and a new commit on the server: neither is touched.
+  echo "my work" >"$FAKE_HOME/notes/README"
+  echo "newer" >"$FAKE_MACHINE/github/me/notes/README"
+  git -C "$FAKE_MACHINE/github/me/notes" add README
+  commit_in_repo "$FAKE_MACHINE/github/me/notes" "feat: third"
+  local files_before
+  files_before="$(describe_home_and_repo)"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_not_contains "$output" "cloning it"
+  assert_same_text "$files_before" "$(describe_home_and_repo)"
+}
+
+@test "repos: owner/repo uses the login of gh" {
+  touch "$FAKE_MACHINE/gh-is-logged-in"
+  write_config_with_repos "me/website = ~/code/website"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_contains "$(cat "$COMMAND_LOG")" "gh repo clone me/website $FAKE_HOME/code/website"
+  assert_file_text "$FAKE_HOME/code/website/README" "me/website"
+}
+
+@test "repos: owner/repo without gh is an https address of GitHub" {
+  write_config_with_repos "me/website = ~/code/website"
+  run --separate-stderr dotyard link --dry-run
+  assert_exit_code 0
+  assert_contains "$output" "git clone -- https://github.com/me/website.git $FAKE_HOME/code/website"
+  assert_nothing_at "$FAKE_HOME/code"
+}
+
+@test "repos: a folder in the way is named and left alone, and the others are cloned" {
+  mkdir -p "$FAKE_HOME/code/website"
+  echo "my own" >"$FAKE_HOME/code/website/file"
+  ln -s /nowhere "$FAKE_HOME/link"
+  git clone --quiet "$FAKE_MACHINE/github/me/notes" "$FAKE_HOME/other"
+  write_config_with_repos "$WEBSITE_ADDRESS = ~/code/website" \
+    "$WEBSITE_ADDRESS/ = ~/link" "file://$FAKE_MACHINE/github/me/website.git = ~/other" \
+    "$NOTES_ADDRESS = ~/notes"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_contains "$stderr" "not cloned, because ~/code/website is something else; left it alone"
+  assert_contains "$stderr" "not cloned, because ~/link is something else; left it alone"
+  assert_contains "$stderr" "not cloned, because ~/other is something else; left it alone"
+  assert_same_text "file" "$(ls -A "$FAKE_HOME/code/website")"
+  assert_file_text "$FAKE_HOME/other/README" "me/notes"
+  assert_file_text "$FAKE_HOME/notes/README" "me/notes"
+}
+
+@test "repos: a clone from another address of the same repo counts" {
+  git clone --quiet "$FAKE_MACHINE/github/me/website" "$FAKE_HOME/website"
+  git -C "$FAKE_HOME/website" remote set-url origin https://github.com/someone/fork.git
+  git -C "$FAKE_HOME/website" remote add upstream git@github.com:me/website.git
+  write_config_with_repos "me/website = ~/website"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_not_contains "$stderr" "something else"
+}
+
+@test "repos: one that fails doesn't stop the others, and is in the exit code" {
+  write_config_with_repos "file://$FAKE_MACHINE/github/me/gone = ~/gone" "$NOTES_ADDRESS = ~/notes"
+  run --separate-stderr dotyard link
+  assert_exit_code 1
+  assert_contains "$stderr" "me/gone: cloning it failed. Is it private?"
+  assert_nothing_at "$FAKE_HOME/gone"
+  assert_file_text "$FAKE_HOME/notes/README" "me/notes"
+}
+
+@test "repos: nothing is cloned into the dotfiles repo" {
+  write_config_with_repos "$NOTES_ADDRESS = $DOTFILES_REPO/notes"
+  run --separate-stderr dotyard link
+  assert_exit_code 1
+  assert_contains "$stderr" "is in your dotfiles repo; choose another folder"
+  assert_repo_unchanged
+}
+
+@test "repos: unlink and wipe leave them, also inside the clone of a tool" {
+  skip_without_terminal_support
+  write_config_with_repos "$WEBSITE_ADDRESS = ~/website" "$NOTES_ADDRESS = ~/plugins/mine" \
+    "[[git.clone]]" "file://$FAKE_MACHINE/github/me/website = ~/plugins"
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/plugins/mine/README" "me/notes"
+  echo "my work" >"$FAKE_HOME/plugins/mine/README"
+
+  run --separate-stderr dotyard unlink git
+  assert_contains "$stderr" "a repo from [[repos]] is in ~/plugins, so it stays"
+  assert_file_text "$FAKE_HOME/plugins/mine/README" "my work"
+
+  run dotyard_with_answer "$(uname -n | cut -d. -f1)" wipe
+  assert_contains "$output" "keep:    your own repo in ~/website"
+  assert_file_text "$FAKE_HOME/website/README" "me/website"
+  assert_file_text "$FAKE_HOME/plugins/mine/README" "my work"
+}
+
+@test "repos: wrong addresses and destinations are mistakes" {
+  local wrong_line
+  for wrong_line in "website = ~/website" "ext::sh -c id = ~/website" "ext::id/x = ~/website" \
+    "--upload-pack=id/x = ~/website" "/tmp/repo = ~/website" "me/website = website" \
+    "me/website = ~" "me/website = ~/a/../b"; do
+    write_config_with_repos "$wrong_line"
+    run --separate-stderr dotyard link
+    assert_exit_code 1
+    assert_contains "$stderr" "dotyard.conf has an error"
+  done
+}
+
+@test "repos: an address with a password is a mistake, and the password isn't shown" {
+  local address
+  for address in "https://me:secret-word@example.com/me/website" "https://secret-word@example.com/me/website" \
+    "ssh://me:secret-word@example.com/me/website"; do
+    write_config_with_repos "$address = ~/website"
+    run --separate-stderr dotyard doctor
+    assert_exit_code 1
+    assert_contains "$stderr" "leave the name and password out of the address"
+    assert_not_contains "$output$stderr$(cat "$JOURNAL")" "secret-word"
+  done
+}
