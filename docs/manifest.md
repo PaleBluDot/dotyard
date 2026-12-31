@@ -339,8 +339,8 @@ yay = some-aur-package
 - The names follow the same rules as [in a manifest](#package). A `-` instead of a
   name is a mistake here.
 
-`dotyard doctor` lists the packages you installed by hand that belong to no tool and
-aren't here yet, with the line to add. It never adds them itself. On Debian and
+`dotyard doctor` lists the packages you installed by hand that belong to no tool or
+font and aren't here yet, with the line to add. It never adds them itself. On Debian and
 Ubuntu, it leaves out the basic system, kernels, metapackages, the boot loader and
 packages that another installed package depends on or recommends.
 
@@ -352,8 +352,9 @@ nerd = FiraCode JetBrainsMono Monaspace
 ```
 
 These are fonts with the icons of [Nerd Fonts](https://www.nerdfonts.com/) in them, for
-your terminal and prompt. Use the names of the files in
-[its releases](https://github.com/ryanoasis/nerd-fonts/releases/latest), without
+your terminal and prompt. `dotyard setup`, `dotyard update` and `dotyard link` without
+a tool install the missing ones, and so does `dotyard doctor fix`. Use the names of the
+files in [its releases](https://github.com/ryanoasis/nerd-fonts/releases/latest), without
 `.tar.xz`. For a name that doesn't exist, `dotyard doctor` shows the closest ones.
 
 - On Arch and macOS, the fonts are packages: `ttf-firacode-nerd` with pacman and
@@ -366,8 +367,12 @@ your terminal and prompt. Use the names of the files in
 - When your fonts folder is in your dotfiles repo, dotyard writes and removes nothing
   there, unless git ignores `dotyard/` in it.
 - A machine without a desktop gets no fonts. Neither does Windows.
-- Take a name off the list to remove the font. dotyard only removes fonts that it
-  installed, and `dotyard wipe` does the same.
+- Take a name off the list to remove the font. The next `dotyard update`, or `dotyard link`
+  without a tool, removes it when dotyard installed it. For the last font, take out the
+  `nerd` line and keep `[[fonts]]`: without that section, no font is removed. A font that
+  you switch off in `dotyard setup` is always removed when dotyard installed it.
+- When `dotyard.conf` is gone, dotyard writes a new one with the fonts that it installed.
+- `dotyard wipe` removes every font that dotyard installed.
 
 In the settings of a program you need the font's own name, which can be another one:
 `fc-list : family` lists them.
@@ -391,7 +396,8 @@ git@example.com:owner/notes.git = ~/notes
 ```
 
 The lines are the same as in the [`[[clone]]`](#clone) of a manifest, and any git address
-works. dotyard clones each repo that isn't there yet, with all its commits.
+works. `dotyard setup`, `dotyard update`, `dotyard doctor fix` and `dotyard link` without
+a tool clone each repo that isn't there yet, with all its commits.
 
 - `owner/repo` is on GitHub. For a private one, log in with `gh auth login` first. Other
   addresses use the login that git or SSH has. git doesn't ask for a password, and an

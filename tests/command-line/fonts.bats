@@ -4,12 +4,10 @@
 # release of Nerd Fonts, and removing them. The fonts are small made-up files.
 
 load ../fake-machine
-load ../call-from-link
 
 setup() {
   skip_on_macos
   create_fake_machine
-  call_from_link install_fonts FAILED_FONTS
   FONTS_FOLDER="$FAKE_HOME/.local/share/fonts/dotyard"
   RELEASE_FOLDER="$FAKE_MACHINE/nerd-fonts"
   mkdir -p "$RELEASE_FOLDER"
@@ -72,11 +70,11 @@ release_font() {
 }
 
 # Writes a dotyard.conf with git as its only tool, and these fonts.
-# Argument 1: the fonts. Empty for no [[fonts]] section.
+# Argument 1: the fonts. Empty for a [[fonts]] section without fonts.
 write_config_with_fonts() {
-  printf '%s\n' "[[tools]]" "git" >"$DOTYARD_CONFIG_FILE"
+  printf '%s\n' "[[tools]]" "git" "[[fonts]]" >"$DOTYARD_CONFIG_FILE"
   if [[ -n $1 ]]; then
-    printf '%s\n' "[[fonts]]" "nerd = $1" >>"$DOTYARD_CONFIG_FILE"
+    echo "nerd = $1" >>"$DOTYARD_CONFIG_FILE"
   fi
 }
 
@@ -382,6 +380,57 @@ link_fonts_folder_to_repo() {
   assert_file_text "$FAKE_MACHINE/installed-packages/ttf-firacode-nerd" ""
 }
 
+@test "fonts: a font package that the user installs during the run stays" {
+  pretend_to_be_arch
+  # dotyard asks this after it saw that the font is missing. Then the user installs it.
+  sed 's#^  -Si) #&touch "$fake_machine/installed-packages/ttf-firacode-nerd"; #' \
+    "$FAKE_MACHINE/commands/pacman" >"$FAKE_MACHINE/new-pacman"
+  cat "$FAKE_MACHINE/new-pacman" >"$FAKE_MACHINE/commands/pacman"
+  write_config_with_fonts FiraCode
+  dotyard link
+  write_config_with_fonts ""
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_file_text "$FAKE_MACHINE/installed-packages/ttf-firacode-nerd" ""
+}
+
+@test "fonts: a font package that the user removed and installed again stays" {
+  pretend_to_be_arch
+  release_font Hack HackNerdFont
+  write_config_with_fonts FiraCode
+  dotyard link
+  printf '%s\n' "[[tools]]" git >"$DOTYARD_CONFIG_FILE"
+  rm "$FAKE_MACHINE/installed-packages/ttf-firacode-nerd"
+  dotyard link
+  touch "$FAKE_MACHINE/installed-packages/ttf-firacode-nerd"
+  write_config_with_fonts Hack
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_file_text "$FAKE_MACHINE/installed-packages/ttf-firacode-nerd" ""
+  # The downloaded font is still dotyard's.
+  write_config_with_fonts ""
+  run --separate-stderr dotyard link
+  assert_exit_code 0
+  assert_contains "$output" "font Hack: removed"
+}
+
+@test "fonts: wipe leaves a font package that the user removed and installed again" {
+  skip_without_terminal_support
+  pretend_to_be_arch
+  write_config_with_fonts FiraCode
+  dotyard link
+  printf '%s\n' "[[tools]]" git >"$DOTYARD_CONFIG_FILE"
+  rm "$FAKE_MACHINE/installed-packages/ttf-firacode-nerd"
+  # Without a yes, wipe removes nothing. It doesn't name a font that is gone.
+  run dotyard_with_answer "not-this-machine" wipe
+  assert_exit_code 1
+  assert_not_contains "$output" "fonts that dotyard installed"
+  touch "$FAKE_MACHINE/installed-packages/ttf-firacode-nerd"
+  run dotyard_with_answer "$(uname -n | cut -d. -f1)" wipe
+  assert_exit_code 0
+  assert_file_text "$FAKE_MACHINE/installed-packages/ttf-firacode-nerd" ""
+}
+
 @test "fonts: a font package that something else needs stays, and later runs work" {
   pretend_to_be_arch
   write_config_with_fonts FiraCode
@@ -413,6 +462,54 @@ link_fonts_folder_to_repo() {
   assert_same_text "Hack JetBrainsMono" "$(ls -A "$FONTS_FOLDER" | paste -sd ' ' -)"
 }
 
+# Gives the dotfiles repo a place to pull from, which dotyard update needs.
+create_origin() {
+  cp -R "$DOTFILES_REPO" "$FAKE_MACHINE/origin"
+  git -C "$DOTFILES_REPO" remote add origin "$FAKE_MACHINE/origin"
+  git -C "$DOTFILES_REPO" fetch --quiet origin
+  git -C "$DOTFILES_REPO" branch --quiet --set-upstream-to \
+    "origin/$(git -C "$DOTFILES_REPO" symbolic-ref --short HEAD)"
+}
+
+# Installs a font, and then checks what a command does to it with other settings.
+# Argument 1: link or update.
+check_when_fonts_are_removed() {
+  local command_name="$1" config_kind font_file="$FONTS_FOLDER/FiraCode/FiraCodeNerdFont-Regular.ttf"
+  release_font FiraCode FiraCodeNerdFont
+  create_origin
+  write_config_with_fonts FiraCode
+  dotyard link
+  for config_kind in missing empty without-fonts; do
+    case "$config_kind" in
+      missing) rm "$DOTYARD_CONFIG_FILE" ;;
+      empty) : >"$DOTYARD_CONFIG_FILE" ;;
+      without-fonts) printf '%s\n' "[[tools]]" git >"$DOTYARD_CONFIG_FILE" ;;
+    esac
+    # The second run reads the file that the first one wrote.
+    for _ in first second; do
+      run --separate-stderr dotyard "$command_name"
+      assert_exit_code 0
+      assert_file_text "$font_file" "a font"
+    done
+    if [[ $config_kind == missing ]]; then
+      assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" "nerd = FiraCode"
+    fi
+  done
+  write_config_with_fonts ""
+  run --separate-stderr dotyard "$command_name"
+  assert_exit_code 0
+  assert_contains "$output" "font FiraCode: removed"
+  assert_nothing_at "$FONTS_FOLDER"
+}
+
+@test "fonts: link only removes a font that was taken off [[fonts]]" {
+  check_when_fonts_are_removed link
+}
+
+@test "fonts: update only removes a font that was taken off [[fonts]]" {
+  check_when_fonts_are_removed update
+}
+
 @test "fonts: wipe names and removes the fonts that dotyard installed" {
   skip_without_terminal_support
   release_font FiraCode FiraCodeNerdFont
@@ -438,6 +535,99 @@ link_fonts_folder_to_repo() {
   if [[ ! -d $FAKE_HOME/.local/share/keep || ! -d $FONTS_FOLDER ]]; then
     fail_test "wipe removed a folder that isn't a font"
   fi
+}
+
+# ─── update, doctor and link with a tool ────────────────────────────────
+
+@test "fonts: link with a tool leaves the fonts alone" {
+  release_font FiraCode FiraCodeNerdFont
+  write_config_with_fonts FiraCode
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_nothing_at "$FONTS_FOLDER"
+}
+
+@test "fonts: doctor changes nothing, and doctor fix installs what is missing" {
+  release_font FiraCode FiraCodeNerdFont
+  release_font JetBrainsMono JetBrainsMonoNerdFont
+  write_config_with_fonts "FiraCode JetBrainsMono"
+  dotyard link git
+  : >"$COMMAND_LOG"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  assert_contains "$stderr" "font FiraCode: not installed (dotyard doctor fix repairs this)"
+  assert_nothing_at "$FONTS_FOLDER"
+  run --separate-stderr dotyard doctor fix --dry-run
+  assert_contains "$output" "  - font FiraCode: download it from Nerd Fonts"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "curl"
+  assert_nothing_at "$FONTS_FOLDER"
+
+  touch "$FAKE_MACHINE/sudo-needs-no-password"
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 0
+  assert_contains "$output" "Repaired:"
+  assert_contains "$output" "  - font JetBrainsMono: download it from Nerd Fonts"
+  assert_same_text "FiraCode JetBrainsMono" "$(ls -A "$FONTS_FOLDER" | paste -sd ' ' -)"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 0
+  assert_contains "$output" "fonts: all installed"
+}
+
+@test "fonts: doctor fix says that it also installs xz" {
+  if [[ -x /usr/bin/xz ]]; then
+    skip "this machine has xz itself"
+  fi
+  rm "$FAKE_MACHINE/commands/xz"
+  write_config_with_fonts FiraCode
+  run --separate-stderr dotyard doctor fix --dry-run
+  assert_contains "$output" "  - font FiraCode: download it from Nerd Fonts, and first install xz-utils with apt to unpack it"
+}
+
+@test "fonts: doctor fix says which font failed, and installs the others" {
+  touch "$FAKE_MACHINE/sudo-needs-no-password"
+  release_font JetBrainsMono JetBrainsMonoNerdFont
+  write_config_with_fonts "FiraCode JetBrainsMono"
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 1
+  assert_contains "$stderr" "not repaired: font FiraCode: download it"
+  assert_same_text "JetBrainsMono" "$(ls -A "$FONTS_FOLDER")"
+}
+
+@test "fonts: doctor fix leaves something in the way of a font for the user" {
+  mkdir -p "$FONTS_FOLDER"
+  echo "my own" >"$FONTS_FOLDER/FiraCode"
+  write_config_with_fonts FiraCode
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 1
+  assert_contains "$stderr" "FiraCode is in the way; move it away, then run: dotyard doctor fix"
+  assert_file_text "$FONTS_FOLDER/FiraCode" "my own"
+}
+
+@test "fonts: doctor fix without a dotfiles repo still remembers the earlier packages" {
+  local package_list="$FAKE_HOME/.local/state/dotyard/package-managers" earlier_lines
+  touch "$FAKE_MACHINE/sudo-needs-no-password"
+  release_font FiraCode FiraCodeNerdFont
+  dotyard link fd
+  earlier_lines="$(cat "$package_list")"
+  assert_contains "$earlier_lines" "fd "
+  write_config_with_fonts FiraCode
+  mv "$DOTFILES_REPO" "$FAKE_MACHINE/somewhere"
+  dotyard doctor fix --force || true
+  assert_contains "$(cat "$package_list")" "$earlier_lines"
+  assert_contains "$(cat "$package_list")" "font:FiraCode release FiraCode"
+}
+
+@test "fonts: doctor doesn't say that a font package was installed by hand" {
+  pretend_to_be_arch
+  write_config_with_fonts FiraCode
+  dotyard link
+  # The pretend pacman lists its packages as installed by hand.
+  sed 's#^  -Qq) #  -Qqet) ls "$fake_machine/installed-packages"; echo my-own-package ;;\n&#' \
+    "$FAKE_MACHINE/commands/pacman" >"$FAKE_MACHINE/new-pacman"
+  cat "$FAKE_MACHINE/new-pacman" >"$FAKE_MACHINE/commands/pacman"
+  run --separate-stderr dotyard doctor
+  assert_contains "$output" "my-own-package"
+  assert_not_contains "$output" "ttf-firacode-nerd"
 }
 
 # ─── The list in dotyard.conf ───────────────────────────────────────────

@@ -105,7 +105,7 @@ environment variable `DOTYARD_REPO` first, then at the `repo` setting, then in
 
 ```text
 dotyard init [address]   get your dotfiles repo, then start setup
-dotyard setup            choose your tools and login shell (or just: dotyard)
+dotyard setup            choose your tools, login shell and fonts (or just: dotyard)
 dotyard config <action>  show or change your settings: get, set, print, path
 dotyard link [tool…]     install tools and link their configs
 dotyard unlink [tool…]   remove tools and their links

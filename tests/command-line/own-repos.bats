@@ -4,11 +4,9 @@
 # a folder that is there. The repos are small ones on the fake machine.
 
 load ../fake-machine
-load ../call-from-link
 
 setup() {
   create_fake_machine
-  call_from_link clone_own_repos FAILED_OWN_REPOS
   ln -s "$TESTS_FOLDER/fake-commands/gh" "$FAKE_MACHINE/commands/gh"
   # The pretend gh serves the repos in this folder.
   create_repo me/website
@@ -208,6 +206,53 @@ EOF
   assert_exit_code 1
   assert_contains "$stderr" "me/one: cloning it failed. Is it private?"
   assert_file_text "$FAKE_HOME/notes/README" "me/notes"
+}
+
+@test "repos: link with a tool leaves the repos alone" {
+  write_config_with_repos "$NOTES_ADDRESS = ~/notes"
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_HOME/notes"
+}
+
+@test "repos: doctor changes nothing, and doctor fix clones only what isn't there" {
+  touch "$FAKE_MACHINE/sudo-needs-no-password"
+  write_config_with_repos "$WEBSITE_ADDRESS = ~/website" "$NOTES_ADDRESS = ~/notes"
+  dotyard link git
+  mkdir "$FAKE_HOME/website"
+  echo "my own" >"$FAKE_HOME/website/file"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  assert_contains "$stderr" "not in ~/notes yet (dotyard doctor fix repairs this)"
+  assert_contains "$stderr" "~/website is something else; move it, or choose another folder in [[repos]]"
+  assert_nothing_at "$FAKE_HOME/notes"
+
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 1
+  assert_contains "$output" "Repaired:"
+  assert_file_text "$FAKE_HOME/notes/README" "me/notes"
+  assert_same_text "file" "$(ls -A "$FAKE_HOME/website")"
+  assert_contains "$stderr" "doctor fix: 1 problem left"
+}
+
+@test "repos: doctor fix leaves a clone that isn't complete for the user" {
+  local files_before
+  git clone --quiet --no-checkout "$NOTES_ADDRESS" "$FAKE_HOME/notes"
+  files_before="$(ls -AR "$FAKE_HOME/notes")"
+  write_config_with_repos "$NOTES_ADDRESS = ~/notes"
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 1
+  assert_contains "$stderr" "~/notes isn't complete"
+  assert_same_text "$files_before" "$(ls -AR "$FAKE_HOME/notes")"
+}
+
+@test "repos: doctor fix without a network tries one repo" {
+  make_git_clone_fail "Could not resolve host: example.com"
+  write_config_with_repos "https://example.com/me/one = ~/one" "https://example.com/me/two = ~/two"
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 1
+  assert_same_text "1" "$(grep -c . "$FAKE_MACHINE/failed-clones")"
+  assert_contains "$stderr" "not repaired: repo https://example.com/me/two"
 }
 
 @test "repos: two repos in one folder are a mistake" {

@@ -136,6 +136,7 @@ commands/doctor-prerequisites.sh
 commands/doctor-config-files.sh
 commands/doctor-own-files.sh
 commands/doctor-tools.sh
+commands/doctor-fonts-and-repos.sh
 commands/doctor-reinstall-notes.sh
 commands/wipe.sh
 commands/backup.sh

@@ -48,12 +48,20 @@ set_own_repo_state() {
   fi
 }
 
-# Says that a repo isn't complete, and what to do. dotyard never deletes it: there can be
+# Says whether the folder of a repo is in the dotfiles repo, and git doesn't ignore it
+# there. git in the dotfiles repo would see the clone as a change.
+#   $1: the full path of the folder
+own_repo_folder_is_in_dotfiles_repo() {
+  # doctor also gets here when no dotfiles repo is known.
+  [[ -n $DOTYARD_REPO ]] && is_inside_dotfiles_repo "$1" && ! git_ignores_path "$1"
+}
+
+# Prints that a repo isn't complete, and what to do. dotyard never deletes it: there can be
 # work of the user in it.
 #   $1: owner/repo or the git address
 #   $2: the folder, as shown to the user
-warn_about_incomplete_repo() {
-  log warn "repo $1: $2 isn't complete: cloning it was stopped halfway, or the repo is still empty. If it was stopped, check that nothing of yours is in that folder, delete it and run: dotyard link"
+print_incomplete_repo_message() {
+  echo "repo $1: $2 isn't complete: cloning it was stopped halfway, or the repo is still empty. If it was stopped, check that nothing of yours is in that folder, delete it and run: dotyard link"
 }
 
 # Clones every repo in [[repos]] that isn't there yet. link, setup and update call this
@@ -98,7 +106,7 @@ clone_own_repo() {
       return 0
       ;;
     incomplete)
-      warn_about_incomplete_repo "$address" "$shown_folder"
+      log warn "$(print_incomplete_repo_message "$address" "$shown_folder")"
       return 0
       ;;
     in-the-way)
@@ -107,11 +115,10 @@ clone_own_repo() {
       ;;
   esac
   if ! command -v git >/dev/null 2>&1; then
-    log error "repo $address: git is needed to clone it; run: dotyard doctor"
+    log error "repo $address: git is needed to clone it; run: dotyard doctor fix"
     return 1
   fi
-  # git in the dotfiles repo would see it as a change there.
-  if is_inside_dotfiles_repo "$folder" && ! git_ignores_path "$folder"; then
+  if own_repo_folder_is_in_dotfiles_repo "$folder"; then
     log error "repo $address: $shown_folder is in your dotfiles repo; choose another folder in [[repos]]"
     return 1
   fi
@@ -210,33 +217,4 @@ folder_has_own_repo() {
     fi
   done <<<"$(list_own_repo_folders)"
   return 1
-}
-
-# Checks the repos in [[repos]], for dotyard doctor. One that isn't there is only a
-# warning, because dotyard link clones it. Says nothing when dotyard.conf has none.
-check_own_repos() {
-  local address destination shown_folder all_are_cloned=true
-  load_machine_config
-  if [[ -z $OWN_REPOS ]]; then
-    return 0
-  fi
-  while IFS="$CONF_SEPARATOR" read -r address destination; do
-    if [[ -z $address ]]; then
-      continue
-    fi
-    expand_home_folder "$destination"
-    shown_folder="$(shorten_home_path "$FULL_PATH")"
-    set_own_repo_state "$address" "$FULL_PATH"
-    case "$OWN_REPO_STATE" in
-      absent) log warn "repo $address: not in $shown_folder yet (dotyard link clones it)" ;;
-      incomplete) warn_about_incomplete_repo "$address" "$shown_folder" ;;
-      in-the-way) log warn "repo $address: $shown_folder is something else; move it, or choose another folder in [[repos]]" ;;
-    esac
-    if [[ $OWN_REPO_STATE != cloned ]]; then
-      all_are_cloned=false
-    fi
-  done <<<"$OWN_REPOS"
-  if [[ $all_are_cloned == true ]]; then
-    report_passed_check "repos: all cloned"
-  fi
 }

@@ -28,6 +28,8 @@ readonly DOCTOR_CHECKS=(
   check_git_signing_config
   check_ssh_agent
   check_all_tools
+  check_fonts
+  check_own_repos
 )
 
 # Every check of "dotyard doctor <tool>".

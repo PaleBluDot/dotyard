@@ -5,7 +5,7 @@
 
 # Runs dotyard link.
 #   $@: the tools, or nothing for every tool in dotyard.conf
-# Exit code: 1 when a tool or an extra package failed, 2 for wrong arguments.
+# Exit code: 1 when a tool, an extra package, a font or a repo failed, 2 for wrong arguments.
 cmd_link() {
   local tool position=0 changed_tools="" failed_tools="" config_list=tools
   require_manifest
@@ -54,8 +54,18 @@ cmd_link() {
     fi
     # When this fails, it has added a next step for the user.
     change_login_shell "$(print_setting shell)" || true
+    install_fonts
+    clone_own_repos
   fi
+  # Only the tools and packages: a font or a repo can have the same name as a tool.
   run_last_hooks "$failed_tools"
+  # These two are empty when a tool was named.
+  if [[ -n $FAILED_FONTS ]]; then
+    failed_tools="${failed_tools:+$failed_tools, }$FAILED_FONTS"
+  fi
+  if [[ -n $FAILED_OWN_REPOS ]]; then
+    failed_tools="${failed_tools:+$failed_tools, }$FAILED_OWN_REPOS"
+  fi
   if [[ -n $CHANGED_LAST_HOOKS ]]; then
     changed_tools="${changed_tools:+$changed_tools, }$CHANGED_LAST_HOOKS"
   fi

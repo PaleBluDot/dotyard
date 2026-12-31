@@ -169,6 +169,59 @@ create_repo_to_clone() {
   assert_in_summary "install fonts" "Iosevka"
 }
 
+# Installs FiraCode and Hack with setup, and then takes them out of dotyard.conf.
+# Argument 1: missing for no file, or without-fonts for a file without [[fonts]].
+install_fonts_and_forget_them_in_config() {
+  run_setup_with_gum y "git" "keep" "keep" "FiraCode Hack"
+  assert_exit_code 0
+  if [[ $1 == missing ]]; then
+    rm "$DOTYARD_CONFIG_FILE"
+  else
+    printf '%s\n' "[[tools]]" "git" >"$DOTYARD_CONFIG_FILE"
+  fi
+}
+
+@test "setup fonts: without [[fonts]] or dotyard.conf, the fonts of dotyard start switched on and stay" {
+  local config_kind
+  for config_kind in missing without-fonts; do
+    install_fonts_and_forget_them_in_config "$config_kind"
+    : >"$FAKE_MACHINE/gum-log"
+    run_setup_with_gum y "git" "keep" "keep" "keep"
+    assert_exit_code 0
+    assert_contains "$(cat "$FAKE_MACHINE/gum-log")" "--selected FiraCode,Hack --"
+    assert_not_contains "$output" "remove fonts"
+    assert_file_text "$FONTS_FOLDER/FiraCode/FiraCodeNerdFont-Regular.ttf" "a font"
+    assert_file_text "$FONTS_FOLDER/Hack/HackNerdFont-Regular.ttf" "a font"
+    # Without dotyard.conf there was nothing to do, so setup wrote nothing.
+    if [[ $config_kind == without-fonts ]]; then
+      assert_in_summary "add to your fonts" "FiraCode, Hack (installed already)"
+      assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" $'\nnerd = FiraCode Hack'
+    fi
+  done
+}
+
+@test "setup fonts: without [[fonts]] or dotyard.conf, a font that is switched off is removed" {
+  local config_kind
+  for config_kind in missing without-fonts; do
+    install_fonts_and_forget_them_in_config "$config_kind"
+    run_setup_with_gum y "git" "keep" "keep" "Hack"
+    assert_exit_code 0
+    assert_in_summary "remove fonts" "FiraCode"
+    assert_contains "$output" "font FiraCode: removed"
+    assert_nothing_at "$FONTS_FOLDER/FiraCode"
+    assert_file_text "$FONTS_FOLDER/Hack/HackNerdFont-Regular.ttf" "a font"
+    assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" $'\nnerd = Hack'
+
+    # All of them. FiraCode was installed last.
+    install_fonts_and_forget_them_in_config "$config_kind"
+    run_setup_with_gum y "git" "keep" "keep" "(none"
+    assert_exit_code 0
+    assert_in_summary "remove fonts" "Hack, FiraCode"
+    assert_nothing_at "$FONTS_FOLDER"
+    assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" $'\nnerd = '
+  done
+}
+
 @test "setup fonts: a missing font from dotyard.conf counts when no tool changes" {
   dotyard link git
   printf '%s\n' "[[settings]]" "password_manager = none" "[[tools]]" "git" "[[fonts]]" "nerd = Hack Agave" >"$DOTYARD_CONFIG_FILE"

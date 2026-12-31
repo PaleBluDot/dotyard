@@ -5,6 +5,10 @@
 # functions here. set_conf_value and set_conf_names in read-conf-file.sh do the
 # writing. They don't know about --dry-run, so it is checked here before them.
 
+# true once this run has made dotyard.conf. What isn't in it then wasn't taken out by the
+# user, see config_lists_fonts in packages/install-fonts.sh.
+CONFIG_IS_NEW=false
+
 # Prints a new dotyard.conf. All three arguments are optional, and every line in
 # them ends in a newline.
 #   $1: lines for [[settings]], such as "shell = zsh"
@@ -82,11 +86,12 @@ check_config_folder_is_outside_repo() {
   fi
 }
 
-# Makes dotyard.conf when there is none yet.
+# Makes dotyard.conf when there is none yet. The fonts that dotyard installed before go in
+# it, as the installed tools do. Otherwise a next run would remove them.
 #   $1, $2, $3: what goes in it, see print_new_config (optional)
 # Exit code: 1 when the file can't be there, after saying why.
 create_config_file() {
-  local shown_config_file new_config_file="$DOTYARD_CONFIG.new.$$"
+  local shown_config_file remembered_fonts new_config_file="$DOTYARD_CONFIG.new.$$"
   shown_config_file="$(shorten_home_path "$DOTYARD_CONFIG")"
   check_config_folder_is_outside_repo || return 1
   if [[ -f $DOTYARD_CONFIG ]]; then
@@ -96,12 +101,16 @@ create_config_file() {
     log error "$shown_config_file isn't a file, or links to one that is gone; move it away first"
     return 1
   fi
+  # Nothing has read this yet when the dotfiles repo isn't there.
+  load_remembered_packages
+  remembered_fonts="$(join_remembered_fonts)"
   # Under another name first: a half-written dotyard.conf would count as the real
   # one, and what is imported would be lost.
   # The umask makes a new folder one that only the user can write to. Otherwise
   # check-hook-file.sh refuses the hooks in it. In a subshell, so that it counts
   # only for this mkdir.
-  if ! (umask go-w && mkdir -p "$CONFIG_DIR") || ! print_new_config "$@" >"$new_config_file"; then
+  if ! (umask go-w && mkdir -p "$CONFIG_DIR") || ! print_new_config "$@" >"$new_config_file" ||
+    { [[ -n $remembered_fonts ]] && ! set_conf_value "$new_config_file" fonts nerd "$remembered_fonts"; }; then
     rm -f "$new_config_file"
     log error "couldn't write $shown_config_file"
     return 1
@@ -115,6 +124,10 @@ create_config_file() {
     rm -f "$new_config_file"
     log error "couldn't write $shown_config_file"
     return 1
+  fi
+  CONFIG_IS_NEW=true
+  if [[ -n $remembered_fonts ]]; then
+    log info "dotyard.conf: added the fonts that dotyard installed: $remembered_fonts"
   fi
 }
 

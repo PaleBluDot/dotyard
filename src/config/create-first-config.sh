@@ -159,6 +159,8 @@ use_imported_config() {
   MACHINE_CONFIG_LOADED=true
   REQUIRED_TOOL_NAMES="$IMPORTED_REQUIRED_TOOLS"
   OTHER_TOOL_NAMES="$IMPORTED_OTHER_TOOLS"
+  # The fonts that dotyard installed before belong here too. create_config_file writes them.
+  WANTED_NERD_FONTS="$(join_remembered_fonts)"
   while IFS= read -r settings_line; do
     split_conf_line "$settings_line"
     if [[ $LINE_KIND == value ]]; then

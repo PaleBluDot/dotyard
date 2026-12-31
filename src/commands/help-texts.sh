@@ -141,6 +141,10 @@ With no tool named, the shell in dotyard.conf (zsh, bash or fish) is linked
 and required, and made the login shell with chsh when it isn't yet. After the
 tools, the missing packages in [[packages]] of dotyard.conf are installed: the ones
 without a config. unlink and wipe leave those alone.
+Also installs the missing fonts in [[fonts]], and clones the repos in [[repos]]
+that aren't there yet. When one fails, the rest goes on and the exit code is 1.
+A font is only removed when dotyard installed it and you took its name off
+[[fonts]]. Without a [[fonts]] section, no font is removed.
 
 Things to do by hand (apps to download) are listed under "Next steps" at
 the end.
@@ -176,7 +180,8 @@ remembered them, stays.
   dotyard unlink cowsay      that tool
 
 Removes the package only (pacman -R, apt remove, ...), never its
-dependencies. If removing fails, the tool stays linked and in dotyard.conf.
+dependencies. A package that another package needs stays, and unlink says which
+one. If removing fails, the tool stays linked and in dotyard.conf.
 A tool with nothing to install here is just unlinked. For an archived tool,
 only the links that are left go.
 
@@ -247,10 +252,14 @@ Settings:
   log_file           the full path of the log
   backup_suffix      the ending of backups, normally .bak
   check_for_updates  true or false: say when there is a new dotyard
-  password_manager   where secrets in config files come from: 1password or none
+  password_manager   where secrets in config files come from: 1password or none.
+                     dotyard setup only asks for it when a config of a picked
+                     tool has secrets to fill in, and this isn't set yet
   keep_password_session  true: stay signed in to it until shutdown. Normally false
 
-Tools aren't settings: change those with dotyard link and dotyard unlink.
+Tools aren't settings: change those with dotyard link and dotyard unlink. The
+lists of fonts and of your own repos, [[fonts]] and [[repos]], are in the same
+file. Change those there, or pick the fonts in dotyard setup.
 
   -d  show what would happen, change nothing
 
@@ -268,7 +277,7 @@ dotyard setup [-d] [-v] [--force] [--no-color]
 Choose what this machine gets. "dotyard" alone does the same. Without a
 dotfiles repo it says how to get one: see dotyard init --help.
 
-The setup screen has three steps:
+The setup screen has these steps:
   1. every tool used on this platform, the ones in dotyard.conf switched on.
      Switched on = link (install + link), switched off = unlink (unlink +
      remove the package, if dotyard installed it). Required tools can't be
@@ -278,6 +287,12 @@ The setup screen has three steps:
   3. the login shell: zsh, bash or fish, starting on the current one. Another
      one is linked, required here, set with chsh, and then saved as shell in
      dotyard.conf. Not on Windows.
+  4. the fonts with icons, on a computer with a desktop. A font that you switch
+     off is removed only when dotyard installed it.
+  5. your password manager, only when a config of a picked tool has secrets to
+     fill in and password_manager isn't set yet. Change it with:
+     dotyard config set password_manager <name>
+Setup also clones the repos in [[repos]] of dotyard.conf that aren't there yet.
 
 Then it shows what will be installed, linked and removed, and which of your own
 files are in the way, and asks once whether to go on, also with --force. Until you
@@ -315,14 +330,15 @@ scratch:
   - every tool used here: remove its clones, its links and system copies
     (backups are put back), and the package that dotyard installed for it
     (not for the required ones)
+  - the fonts that dotyard installed
   - then dotyard's own link (~/.local/bin/dotyard)
 
 Kept: required packages, dotyard.conf (so "dotyard link" sets up the
 same tools again), and everything the repo tracks: no tracked file is
 changed or removed (a gitignored clone inside it is removed with its
-tool). The log stays too. Hook steps aren't undone. A package others
-depend on (e.g. Omarchy's) can't be removed: wipe reports it and carries
-on.
+tool). The repos in [[repos]] are never deleted. The log stays too. Hook
+steps aren't undone. A package others depend on (e.g. Omarchy's) stays:
+wipe says so and carries on.
 
 Shows the list first, then asks you to type the hostname. Asks for sudo
 when a tool has system files.
@@ -343,6 +359,11 @@ dotyard update [-d] [-v] [--force] [--no-color]
 Brings this machine up to date with the latest changes in the dotfiles
 repo. When that brings a new release of the dotfiles repo, it ends with
 the version change and what's new in it.
+
+Then it runs your hooks. It also installs the missing fonts in [[fonts]] of
+dotyard.conf, and clones the repos in [[repos]] that aren't there yet. When one
+fails, the rest goes on and the exit code is 1. Repos that are there aren't
+updated. Fonts are removed as in dotyard link: see dotyard link --help.
 
 It also says when there is a newer dotyard, at most once a day; that one
 comes with "dotyard self-update". The line check_for_updates = false under
@@ -416,13 +437,13 @@ dotyard doctor fix [tool] [-d] [-v] [--force]
 doctor shows what is wrong, one line for each problem, and changes nothing. A
 problem that doctor fix can repair says so.
   dotyard doctor          dotyard.conf, the system, git, permissions, the
-                           dotyard command, git signing, the ssh-agent, and
-                           the package, hook and links of every tool in
-                           dotyard.conf
+                           dotyard command, git signing, the ssh-agent, the
+                           package, hook and links of every tool in
+                           dotyard.conf, and the fonts and repos in it
   dotyard doctor nvim     one tool, with every check
 
 It also notes what a reinstall would lose. These aren't problems:
-  - packages you installed by hand that belong to no tool and aren't in
+  - packages you installed by hand that belong to no tool or font and aren't in
     [[packages]] of dotyard.conf, with the line to add
   - files in the dotfiles repo that git ignores and backup.conf doesn't list
 
@@ -430,6 +451,8 @@ doctor fix shows a list of what it will repair, asks once, and repairs it:
   - git, when it isn't installed
   - the package of a tool in dotyard.conf that wasn't installed here before
   - a link that is missing, or that leads to where the repo was before
+  - a font in [[fonts]] that isn't installed, and a repo in [[repos]] that
+    isn't there
   - a file with secrets that is older than its source in the repo. It asks
     about secrets that are new, as link does
   - the dotyard command in ~/.local/bin, and git's local.gitconfig
@@ -437,8 +460,9 @@ doctor fix shows a list of what it will repair, asks once, and repairs it:
   - a theme line in dotyard.conf, which does nothing any more
 
 It never guesses. A mistake in dotyard.conf, a name that can be a typing
-mistake, a tool that you removed without dotyard, and a file of yours in the
-place of a link are left for you. So is a repair that can't work now, such as
+mistake, a tool that you removed without dotyard, a file of yours in the place
+of a link, something else in the folder of a repo, and a clone that isn't
+complete are left for you. So is a repair that can't work now, such as
 one that needs sudo or a network that isn't there. It says what you have to do.
 
 A tool that is called fix: dotyard doctor fix is always the repair of
