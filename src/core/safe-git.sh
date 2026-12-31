@@ -96,3 +96,14 @@ safe_gh() (
   export GIT_CONFIG_COUNT="$setting_count"
   gh "$@"
 )
+
+# Says whether git is there and works. A new Mac has a git that only offers to install the
+# real one, so finding the program isn't enough.
+#
+# Without the user's config: with a mistake in it, git doesn't even give its version, and
+# that doesn't mean that git is missing. git before 2.32 doesn't know GIT_CONFIG_GLOBAL, so
+# the home folder is hidden too.
+git_works() {
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent \
+    git --version >/dev/null 2>&1
+}

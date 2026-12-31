@@ -2,8 +2,8 @@
 #
 # On Linux without the 1Password app, the ssh-agent holds the user's keys for
 # ssh and for signing commits. It keeps them in memory, so they are gone after a
-# restart. The sshkeys function in the dotfiles repo loads them again. This only
-# looks: it changes nothing and asks nothing.
+# restart. ssh-add loads them again. This only looks: it changes nothing and asks
+# nothing.
 
 # Prints the fingerprint of a public key, such as SHA256:abc.
 #   $1: the file with the key, or - to read the key from stdin
@@ -39,11 +39,11 @@ describe_ssh_agent() {
   # Exit code 0: there are keys. 1: there are none. 2: there is no agent.
   loaded_keys="$(ssh-add -l 2>/dev/null)" || agent_status=$?
   if [[ $agent_status -eq 2 ]]; then
-    echo "off (no agent at ${SSH_AUTH_SOCK:-SSH_AUTH_SOCK not set}); run: sshkeys"
+    echo "not running here, so git can't sign with a key from it"
     return 1
   fi
   if [[ $agent_status -eq 1 ]]; then
-    echo "on, but no keys loaded, so no ssh logins or signed commits yet; run: sshkeys"
+    echo "on, but it has no keys, so git can't sign with a key from it; add one with: ssh-add"
     return 2
   fi
 
@@ -53,7 +53,7 @@ describe_ssh_agent() {
   fi
   signing_fingerprint="$(print_signing_key_fingerprint)"
   if [[ -n $signing_fingerprint && $loaded_keys != *"$signing_fingerprint"* ]]; then
-    echo "$key_count key(s) loaded, but not the git signing key; run: sshkeys"
+    echo "$key_count key(s) loaded, but not the one git signs with; add it with: ssh-add <file of the key>"
     return 3
   fi
 
@@ -73,19 +73,19 @@ describe_ssh_agent() {
   echo "$description"
 }
 
-# For doctor: checks the ssh-agent, on machines that need it. An agent that is
-# off is a failed check. Missing keys are a warning, because that is normal
-# after a restart.
+# For doctor: checks the ssh-agent, only for a repo that lets dotyard choose how git
+# signs. Some systems, such as Debian 13, have an ssh-agent for everybody, also for
+# people who never sign. A problem is only a warning: no agent is normal in a login over
+# SSH, and no keys after a restart.
 check_ssh_agent() {
-  local description exit_code=0
-  if ! git_signs_through_ssh_agent; then
-    log debug "ssh-agent: 1Password's (or nothing to check on $DOTYARD_OS)"
+  local description
+  if ! gitconfig_includes_signing_config || ! git_signs_through_ssh_agent; then
+    log debug "ssh-agent: nothing to check, git doesn't sign through it here"
     return 0
   fi
-  description="$(describe_ssh_agent 2>&1)" || exit_code=$?
-  case "$exit_code" in
-    0) report_passed_check "ssh-agent: $description" ;;
-    1) report_failed_check "ssh-agent: $description (or: dotyard link ssh)" ;;
-    *) log warn "ssh-agent: $description (or: dotyard link ssh)" ;;
-  esac
+  if description="$(describe_ssh_agent 2>&1)"; then
+    report_passed_check "ssh-agent: $description"
+  else
+    log warn "ssh-agent: $description"
+  fi
 }

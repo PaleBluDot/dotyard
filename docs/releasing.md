@@ -8,10 +8,22 @@ else publishes: a pull request only builds a trial copy.
 
 1. Work on a branch made from `dev`, and open a pull request into `dev`.
    Squash it.
-2. To release, open one pull request from `dev` into `main` and squash it.
+2. To release, open one pull request from `dev` into `main`. Wait until the check
+   **ci** is green: GitHub doesn't stop you when it isn't. Then squash it.
    GitHub puts the subject of every commit in the squash message. Leave those
    `* type: description` lines in: the version and the notes come from them.
 3. [Reset `dev`](#after-a-release-reset-dev) before new work goes in.
+
+**For v0.1.0**, change three lines of the squash message. Nobody had a release with
+themes, and dotyard ships no hooks:
+
+| Line | What to do |
+|---|---|
+| `* refactor!: take the themes out of dotyard (#30)` | Take out the `!` |
+| `BREAKING CHANGE: the theme setting does nothing any more, …` | Delete the line |
+| `* feat: add a manifest per tool and general hooks (#8)` | Take out `and general hooks` |
+
+The version stays 0.1.0.
 
 ## Commit messages
 
@@ -117,10 +129,21 @@ old_dev="$(git rev-parse origin/dev)"
 git diff --quiet origin/main "$old_dev" && echo same || echo different
 ```
 
+Both ways below start your own `dev` again too. Commits that are only there go away,
+so put those on a branch first.
+
 **If it says same**, everything in `dev` is released:
 
 ```bash
 git push --force-with-lease="dev:$old_dev" origin origin/main:refs/heads/dev
+```
+
+Then start your own `dev` again:
+
+```bash
+git fetch origin
+git switch dev
+git reset --keep origin/dev
 ```
 
 **If it says different**, `dev` already has newer work. Keep only that part.
@@ -141,6 +164,9 @@ git fetch origin
 git rebase --onto origin/dev "$old_dev" my-branch
 git push --force-with-lease origin my-branch
 ```
+
+On every other computer with a clone, start your own `dev` again too, with the three
+lines under **same**.
 
 ## If a release run fails
 

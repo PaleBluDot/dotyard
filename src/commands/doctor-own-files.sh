@@ -109,7 +109,7 @@ repair_command_link() {
 check_git_signing_config() {
   local program_path signing_config shown_file="config/git/local.gitconfig"
   local config_file="$DOTYARD_REPO/$shown_file"
-  if ! grep -qs "local\.gitconfig" "$DOTYARD_REPO/config/git/gitconfig" "$DOTYARD_REPO/config/git/config"; then
+  if ! gitconfig_includes_signing_config; then
     return 0
   fi
   program_path="$(print_op_ssh_sign_path)"
@@ -118,7 +118,7 @@ check_git_signing_config() {
   elif git_signs_through_ssh_agent; then
     signing_config="$(print_agent_signing_config)"
   else
-    log warn "git signing: 1Password's op-ssh-sign isn't installed here, so commits can't be signed until it is"
+    log warn "git signing: the 1Password app isn't installed here, so dotyard sets nothing up for signing. Signing in another way still works"
     return 0
   fi
   # Before the file is read. It reports what is wrong itself.

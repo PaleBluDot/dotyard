@@ -60,11 +60,20 @@ check_operating_system() {
   fi
 }
 
-# Checks that git is there.
+# Checks that git is there and works. On a Mac, Apple's own command installs it: Homebrew
+# needs those tools too.
 check_git() {
+  local git_version
   set_install_problem "$PKG_MANAGER"
-  if command -v git >/dev/null 2>&1; then
-    report_passed_check "git: $(safe_git --version) at $(command -v git)"
+  if git_works; then
+    # This reads the user's config. With a mistake in it, git itself shows the file and line.
+    if git_version="$(safe_git --version)"; then
+      report_passed_check "git: $git_version at $(command -v git)"
+    else
+      report_failed_check "git: it can't read its settings; to see where the mistake is, run: git --version"
+    fi
+  elif [[ $DOTYARD_OS == macos ]]; then
+    report_failed_check "git: not installed; run: xcode-select --install"
   elif [[ -n $PKG_MANAGER && -n $INSTALL_PROBLEM ]]; then
     report_failed_check "git: not installed, and $INSTALL_PROBLEM, then run: dotyard doctor fix"
   elif [[ -n $PKG_MANAGER ]]; then
