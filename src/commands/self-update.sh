@@ -1,7 +1,46 @@
-# The self-update command: updates dotyard itself, from its GitHub releases.
+# The self-update command: updates dotyard itself.
 #
-# It only replaces a dotyard that the curl line from the README installed.
-# Otherwise it says which command to use.
+# The install script from the README downloads dotyard's repo. That is updated with git.
+# A release is replaced by a newer one from GitHub. For any other dotyard, self-update
+# says which command to use.
+
+# Updates a dotyard that is its own repo, to the newest commit of the branch it is on. It
+# stops when that would lose a change that the user made in it. With --check and in a dry
+# run, it only says whether there is something new.
+# Stops the run with exit code 1 when that failed.
+update_dotyard_repo() {
+  local new_commits shown_folder installed_commit last_downloaded_commit
+  shown_folder="$(shorten_home_path "$DOTYARD_FOLDER")"
+  if [[ -n $WANTED_VERSION ]]; then
+    log error "self-update: this dotyard is updated from its repo, which only has the newest version; leave out --version"
+    exit 2
+  fi
+  if ! safe_git -C "$DOTYARD_FOLDER" fetch --quiet --tags origin; then
+    log error "couldn't get the newest dotyard from GitHub"
+    exit 1
+  fi
+  if ! new_commits="$(safe_git -C "$DOTYARD_FOLDER" rev-list --count 'HEAD..@{upstream}' 2>/dev/null)"; then
+    log error "$shown_folder isn't on a branch of dotyard's repo, so it can't be updated; run the install command from the README again"
+    exit 1
+  fi
+  # --fork-point finds the last commit that came from GitHub, also when the branch started
+  # again since. When that isn't the installed one, the user made commits of their own.
+  installed_commit="$(safe_git -C "$DOTYARD_FOLDER" rev-parse HEAD)" || exit 1
+  last_downloaded_commit="$(safe_git -C "$DOTYARD_FOLDER" merge-base --fork-point '@{upstream}' HEAD)" || last_downloaded_commit=""
+  if [[ $new_commits == 0 ]]; then
+    log success "dotyard is the latest version"
+  elif [[ $CHECK_ONLY == true || $DRY_RUN == true ]]; then
+    print_result "there is a newer dotyard (new changes: $new_commits). Update with: dotyard self-update"
+  # reset and not merge, because the branch dev starts again after a release. --keep stops
+  # when that would lose a changed file.
+  elif [[ $last_downloaded_commit == "$installed_commit" ]] &&
+    safe_git -C "$DOTYARD_FOLDER" reset --quiet --keep '@{upstream}'; then
+    log success "dotyard is updated (new changes: $new_commits)"
+  else
+    log error "$shown_folder has changes of its own, so dotyard wasn't updated"
+    exit 1
+  fi
+}
 
 # Prints whether there is a newer dotyard, and how to get it. Changes nothing.
 #   $1: the version that is installed
@@ -68,6 +107,10 @@ cmd_self_update() {
   if [[ $CHECK_ONLY == true && -n $WANTED_VERSION ]]; then
     log error "self-update: use --check or --version, not both"
     exit 2
+  fi
+  if [[ $(print_installation_kind) == repo ]]; then
+    update_dotyard_repo
+    return 0
   fi
   installed_version="$(print_dotyard_version)"
   if [[ $CHECK_ONLY == true ]]; then

@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+#
+# Installs dotyard: downloads its repo to ~/.local/share/dotyard, with the manifests in it,
+# and links the command ~/.local/bin/dotyard. Run it again to get the newest version. The
+# command for it is in the README.
+#
+# DOTYARD_BRANCH names another branch than main, such as dev.
+# Works with Bash 3.2 too. Exit code: 1 when something failed.
+
+set -euo pipefail
+
+readonly GITHUB_REPO="PaleBluDot/dotyard"
+readonly REPO_ADDRESS="https://github.com/$GITHUB_REPO.git"
+readonly BRANCH="${DOTYARD_BRANCH:-main}"
+
+# The same places as in src/core/global-settings.sh and src/setup/dotyard-command.sh.
+readonly INSTALL_FOLDER="${XDG_DATA_HOME:-$HOME/.local/share}/dotyard"
+readonly COMMAND_FOLDER="$HOME/.local/bin"
+readonly COMMAND_LINK="$COMMAND_FOLDER/dotyard"
+
+# Prints a message, and stops the script with exit code 1.
+stop() {
+  echo "$1" >&2
+  exit 1
+}
+
+# Stops when something else is in one of the two places, before anything changes. It is
+# never replaced.
+stop_at_something_else() {
+  if [[ -L $INSTALL_FOLDER ]] || [[ -e $INSTALL_FOLDER && ! -e $INSTALL_FOLDER/.git ]]; then
+    stop "$INSTALL_FOLDER is there already, and it isn't a download of dotyard's repo. Move it away first, then run this again."
+  fi
+  if [[ -e $COMMAND_LINK || -L $COMMAND_LINK ]] &&
+    [[ $(readlink "$COMMAND_LINK" || true) != "$INSTALL_FOLDER/dotyard" ]]; then
+    stop "$COMMAND_LINK is there already, and it isn't this dotyard. Remove it first, then run this again."
+  fi
+}
+
+# Runs a command as root: with sudo, or as it is when the user is root already. It gets no
+# input, because that is this script when it comes through a pipe. sudo still asks for the
+# password on the terminal.
+run_as_root() {
+  if [[ $(id -u) == 0 ]]; then
+    "$@" </dev/null
+  else
+    sudo "$@" </dev/null
+  fi
+}
+
+# Installs git with the system's package manager, when it is missing.
+install_git() {
+  # A new Mac has a git that only offers to install the real one, so run it.
+  if git --version >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "Installing git..."
+  if command -v pacman >/dev/null; then
+    run_as_root pacman -S --needed --noconfirm git
+  elif command -v apt-get >/dev/null; then
+    run_as_root apt-get update
+    run_as_root apt-get install -y git
+  elif command -v dnf >/dev/null; then
+    run_as_root dnf install -y git
+  elif command -v brew >/dev/null; then
+    brew install git </dev/null
+  else
+    stop "Install git yourself (on a Mac: xcode-select --install), then run this again."
+  fi
+}
+
+# Downloads the repo for the first time.
+download_repo() {
+  echo "Downloading dotyard..."
+  mkdir -p "$(dirname "$INSTALL_FOLDER")"
+  git clone --quiet --branch "$BRANCH" "$REPO_ADDRESS" "$INSTALL_FOLDER" </dev/null ||
+    stop "Couldn't download dotyard (see above)."
+}
+
+# Brings a download that is there already up to date. It stops when the user made changes in
+# it that would be lost.
+update_repo() {
+  local installed_commit last_downloaded_commit
+  case "$(git -C "$INSTALL_FOLDER" remote get-url origin 2>/dev/null || true)" in
+    *github.com[:/]"$GITHUB_REPO" | *github.com[:/]"$GITHUB_REPO".git) ;;
+    *) stop "$INSTALL_FOLDER is a clone of another repo. Move it away first, then run this again." ;;
+  esac
+  echo "Updating dotyard..."
+  # A clone of only one branch doesn't know the other ones.
+  git -C "$INSTALL_FOLDER" config --replace-all remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+  git -C "$INSTALL_FOLDER" fetch --quiet --tags origin </dev/null ||
+    stop "Couldn't download the newest dotyard (see above)."
+
+  if git -C "$INSTALL_FOLDER" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+    # --fork-point finds the last commit that came from GitHub, also when the branch started
+    # again since. When that isn't the installed one, the user made commits of their own.
+    installed_commit="$(git -C "$INSTALL_FOLDER" rev-parse "refs/heads/$BRANCH")"
+    last_downloaded_commit="$(git -C "$INSTALL_FOLDER" merge-base --fork-point "refs/remotes/origin/$BRANCH" "refs/heads/$BRANCH" || true)"
+    # reset and not merge, because dev starts again after a release. --keep stops when that
+    # would lose a changed file.
+    [[ $last_downloaded_commit == "$installed_commit" ]] &&
+      git -C "$INSTALL_FOLDER" checkout --quiet "$BRANCH" -- &&
+      git -C "$INSTALL_FOLDER" reset --quiet --keep "refs/remotes/origin/$BRANCH"
+  else
+    git -C "$INSTALL_FOLDER" checkout --quiet -b "$BRANCH" --track "origin/$BRANCH"
+  fi || stop "$INSTALL_FOLDER wasn't updated: it has changes of its own, or there is no branch $BRANCH. Move it away first, then run this again."
+}
+
+# Everything is in this function, so that Bash has read the whole file before it starts.
+main() {
+  if [[ $(id -u) == 0 && -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then
+    stop "Run this without sudo. It asks for sudo itself when it needs it."
+  fi
+  # The repo is public, so a question for a username only means that something is wrong.
+  export GIT_TERMINAL_PROMPT=0
+
+  stop_at_something_else
+  install_git || stop "Couldn't install git (see above). Install it yourself, then run this again."
+  if [[ -e $INSTALL_FOLDER ]]; then
+    update_repo
+  else
+    download_repo
+  fi
+  mkdir -p "$COMMAND_FOLDER"
+  ln -sfn "$INSTALL_FOLDER/dotyard" "$COMMAND_LINK"
+
+  echo "dotyard is installed."
+  case ":$PATH:" in
+    *":$COMMAND_FOLDER:"*) ;;
+    *)
+      echo "$COMMAND_FOLDER isn't on your PATH yet. Run this, and add it to your shell's startup file:"
+      echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
+      ;;
+  esac
+  echo "Start with: dotyard init"
+}
+
+main "$@"

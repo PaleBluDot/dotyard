@@ -100,7 +100,8 @@ scripts/release-notes
 The changelog isn't kept in the repo: `main` only takes pull requests, so the
 workflow can't commit to it.
 
-The curl install and `dotyard self-update` download `dotyard.tar.gz` and
+The install command in the README downloads the repo, not a release. The Windows installer,
+and `dotyard self-update` of a dotyard that came from a release, download `dotyard.tar.gz` and
 `SHA256SUMS`, and expect one folder `dotyard-X.Y.Z` in the archive. Renaming any
 of these breaks updates for everyone who already has dotyard.
 
@@ -190,8 +191,8 @@ Never delete a tag or use a version number twice: people may already have it.
    gh release edit vX.Y.Z --prerelease --repo PaleBluDot/dotyard
    ```
 
-   People who already have the bad version can go back with
-   `dotyard self-update --version X.Y.Z`.
+   People who installed a release can go back with `dotyard self-update --version X.Y.Z`.
+   Anyone with the install command from the README gets the fix with `dotyard self-update`.
 
 2. Fix it, or take the change back, in a `fix:` pull request into `dev`, then
    release as usual. That makes the next patch version.

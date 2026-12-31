@@ -1,18 +1,23 @@
 # Works out how dotyard was installed, and where the files that ship with it are.
 #
-# dotyard can be a clone of its repo, a release that the curl line from the
-# README installed, a package, or a dotyard file on its own. That decides how it
+# dotyard can be its repo, downloaded by the install script from the README, a clone
+# for working on it, a release, a package, or a dotyard file on its own. That decides how it
 # is updated, and where manifests/ is. Everything here needs
 # DOTYARD_FOLDER, which find_dotfiles_repo sets.
 
 # Prints how this dotyard was installed:
-#   clone         a clone of dotyard's repo, for working on dotyard
-#   release       a release in ~/.local/share/dotyard, from the curl install
+#   repo          dotyard's repo in ~/.local/share/dotyard, from the install script
+#   clone         a clone of dotyard's repo somewhere else, for working on dotyard
+#   release       a release in ~/.local/share/dotyard, from the released dotyard file
 #   package       from a package manager, such as apt or Homebrew
 #   single-file   a dotyard file on its own, somewhere else
 print_installation_kind() {
   if [[ -f $DOTYARD_FOLDER/src/modules.list ]]; then
-    echo clone
+    if [[ $DOTYARD_FOLDER == "$(resolve_symlinks "$INSTALL_FOLDER")" ]]; then
+      echo repo
+    else
+      echo clone
+    fi
   elif [[ $DOTYARD_FOLDER == "$(resolve_symlinks "$INSTALL_FOLDER")" ]]; then
     echo release
   elif [[ -d $DOTYARD_FOLDER/../share/dotyard/manifests || $DOTYARD_FOLDER == */scoop/apps/dotyard/* ]]; then
@@ -28,7 +33,7 @@ print_installation_kind() {
 print_update_command() {
   case "$(print_installation_kind)" in
     clone) echo "git -C $(shorten_home_path "$DOTYARD_FOLDER") pull" ;;
-    release) echo "dotyard self-update" ;;
+    repo | release) echo "dotyard self-update" ;;
     package) print_package_update_command ;;
     # A release also looks like a file on its own when XDG_DATA_HOME was only set
     # during the install, because dotyard then looks for it in another folder.
