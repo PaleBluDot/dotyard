@@ -146,12 +146,18 @@ match_config_to_installed_tools() {
   fi
   INSTALLED_TOOL_NAMES="$installed_now"
   REMOVED_TOOL_NAMES="$removed_tools"
+  new_tools="$(print_lines_not_in_list "$installed_now" "$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES")"
+  new_tools="$(print_lines_not_in_list "$new_tools" "$(list_switched_off_tools)")"
+  new_tools="$(leave_out_tools_with_hooks "$new_tools")"
+  # Looking at the tools takes seconds, and both lists are written as a whole. A line that
+  # the user added in the meantime would be lost without reading the file again.
+  if [[ $DRY_RUN != true && $SETUP_WAITS_FOR_YES != true && -n $new_tools$removed_tools ]]; then
+    read_machine_config_again || return 0
+    new_tools="$(print_lines_not_in_list "$new_tools" "$REQUIRED_TOOL_NAMES$OTHER_TOOL_NAMES")"
+  fi
   # $(...) takes off the last newline, and the lists need it.
   required_tools="$(print_lines_not_in_list "$REQUIRED_TOOL_NAMES" "$removed_tools")"$'\n'
   other_tools="$(print_lines_not_in_list "$OTHER_TOOL_NAMES" "$removed_tools")"$'\n'
-  new_tools="$(print_lines_not_in_list "$installed_now" "$required_tools$other_tools")"
-  new_tools="$(print_lines_not_in_list "$new_tools" "$(list_switched_off_tools)")"
-  new_tools="$(leave_out_tools_with_hooks "$new_tools")"
   other_tools+="$new_tools"$'\n'
   if [[ $SETUP_WAITS_FOR_YES == true ]]; then
     REQUIRED_TOOL_NAMES="$required_tools"

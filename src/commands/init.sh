@@ -264,7 +264,10 @@ remember_dotfiles_repo() {
   DOTYARD_REPO="$INIT_FOLDER"
   set_dotfiles_repo_paths
   if ! import_old_settings || ! save_setting repo "$(shorten_home_path "$INIT_FOLDER")"; then
-    log error "the repo is in $(shorten_home_path "$INIT_FOLDER"), but dotyard couldn't remember that"
+    # A dry run hasn't made or cloned it.
+    if [[ $DRY_RUN != true ]]; then
+      log error "the repo is in $(shorten_home_path "$INIT_FOLDER"), but dotyard couldn't remember that"
+    fi
     exit 1
   fi
   if [[ -n $REPO_FROM_ENVIRONMENT && $REPO_FROM_ENVIRONMENT != "$INIT_FOLDER" ]]; then
@@ -336,6 +339,10 @@ cmd_init() {
   else
     create_empty_dotfiles_repo
     remember_dotfiles_repo
+    if [[ $DRY_RUN == true ]]; then
+      log info "dry run, would make a new dotfiles repo in $shown_folder"
+      return 0
+    fi
     # There is nothing to choose from on the setup screen yet.
     log success "new dotfiles repo: $shown_folder. Put a config from ~/.config in it with: dotyard add <tool>"
     return 0

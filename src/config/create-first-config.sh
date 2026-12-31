@@ -222,26 +222,32 @@ write_first_config() {
 # before one setting is saved there. Without this, saving would make a nearly
 # empty dotyard.conf, and the old file would never be looked at again.
 # Exit code: 1, after an error message, when there is an old file that can't be
-# taken over yet.
+# taken over yet. The same in a dry run, which only leaves out the writing.
 import_old_settings() {
   local old_config_file
   if [[ -e $DOTYARD_CONFIG || -L $DOTYARD_CONFIG ]]; then
     return 0
   fi
-  # This writes the first dotyard.conf when it can read the tools.
+  # This writes the first dotyard.conf when it can read the tools. A dry run only says so.
   load_settings
-  if [[ -f $DOTYARD_CONFIG || $DRY_RUN == true ]]; then
+  if [[ -f $DOTYARD_CONFIG || ($DRY_RUN == true && $MANIFEST_LOADED == true) ]]; then
     return 0
   fi
   old_config_file="$(print_old_config_yml)"
   if [[ -z $old_config_file ]]; then
     return 0
   fi
-  # Another folder for the repo doesn't help then.
+  # Another folder for the repo doesn't help with the next two. The first shows its own
+  # error message.
+  print_shipped_files_folder >/dev/null || return 1
   if [[ -n $SHIPPED_MANIFEST_MISTAKES ]]; then
     show_shipped_manifest_mistakes
     log error "your older settings in $(shorten_home_path "$old_config_file") have to go into dotyard.conf first, but dotyard's own manifests have mistakes in them; install dotyard again (see the README)"
     return 1
+  fi
+  # init makes or clones the repo first, and a dry run doesn't. So it isn't there yet.
+  if [[ $DRY_RUN == true && $COMMAND_NAME == init && ! -e $DOTYARD_REPO/.git ]]; then
+    return 0
   fi
   log error "your older settings in $(shorten_home_path "$old_config_file") have to go into dotyard.conf first, and that needs the dotfiles repo with your tools; run: dotyard init --path <folder>"
   return 1

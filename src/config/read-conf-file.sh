@@ -86,7 +86,12 @@ trim_text() {
   TRIMMED_TEXT="${TRIMMED_TEXT%"${TRIMMED_TEXT##*[![:space:]]}"}"
 }
 
-# Finds out what line $1 of a file is.
+# The three bytes that some editors on Windows put at the start of a file. They can't be
+# seen, and they are no part of the first line.
+CONF_BYTE_ORDER_MARK=$'\xef\xbb\xbf'
+
+# Finds out what line $1 of a file is. Leaves out a byte order mark in front of it. What
+# changes a file prints the line itself, so the mark stays in the file.
 # Sets: LINE_KIND, one of
 #   empty     nothing on it
 #   comment   starts with #
@@ -97,7 +102,7 @@ trim_text() {
 split_conf_line() {
   local line
   LINE_KIND=wrong LINE_SECTION="" LINE_KEY="" LINE_VALUE=""
-  trim_text "$1"
+  trim_text "${1#"$CONF_BYTE_ORDER_MARK"}"
   line="$TRIMMED_TEXT"
   case "$line" in
     "") LINE_KIND=empty ;;

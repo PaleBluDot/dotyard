@@ -326,10 +326,25 @@ EOF
   home_before="$(describe_home_and_repo)"
   run --separate-stderr dotyard init --dry-run
   assert_exit_code 0
-  assert_contains "$output" "dry run"
+  assert_contains "$output" "dry run, would make a new dotfiles repo in ~/dotfiles"
+  assert_not_contains "$output" "[SUCCESS]"
   run --separate-stderr dotyard init "$DOTFILES_REPO" --dry-run
   assert_exit_code 0
   assert_same_text "$home_before" "$(describe_home_and_repo)"
+}
+
+@test "init --dry-run with older settings stops only where the real run does" {
+  echo "required: [git]" >"$FAKE_HOME/.config/dotyard/config.yml"
+  # The real run makes or clones the repo first, so that it isn't there yet is no problem.
+  run --separate-stderr dotyard init --dry-run
+  assert_exit_code 0
+  run --separate-stderr dotyard init "$DOTFILES_REPO" --dry-run
+  assert_exit_code 0
+  rm -r "$FAKE_MACHINE/program/manifests"
+  run --separate-stderr dotyard init --dry-run
+  assert_exit_code 1
+  assert_contains "$stderr" "install dotyard again"
+  assert_not_contains "$stderr" "the repo is in"
 }
 
 @test "init refuses an address with a password, and doesn't show or log it" {
