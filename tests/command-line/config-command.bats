@@ -75,6 +75,34 @@ git
   assert_nothing_at "$CONF_FILE"
 }
 
+# Checks that config set stops with the same message in a dry run and in a real one, and
+# writes nothing. Argument 1: a part of that message.
+assert_set_stops_also_in_dry_run() {
+  local dry_run_option
+  for dry_run_option in --dry-run ""; do
+    # shellcheck disable=SC2086  # no argument at all for the empty one
+    run --separate-stderr dotyard config set backup_suffix .old $dry_run_option
+    assert_exit_code 1
+    assert_contains "$stderr" "$1"
+    assert_not_contains "$output" "would set"
+    assert_nothing_at "$CONF_FILE"
+  done
+}
+
+@test "with older settings, a dry run of config set stops where the real one does" {
+  printf 'required:\n  - git\n' >"$FAKE_HOME/.config/dotyard/config.yml"
+  # No repo known yet.
+  EXTRA_ENVIRONMENT=(DOTYARD_REPO=)
+  assert_set_stops_also_in_dry_run "run: dotyard init --path"
+  EXTRA_ENVIRONMENT=()
+  echo "this is a mistake" >>"$FAKE_MACHINE/program/manifests/git.conf"
+  assert_set_stops_also_in_dry_run "manifests/git.conf"
+  rm -r "$FAKE_MACHINE/program/manifests"
+  assert_set_stops_also_in_dry_run "install dotyard again"
+  # Another folder for the repo doesn't help.
+  assert_not_contains "$stderr" "dotyard init"
+}
+
 @test "config set refuses unknown keys and wrong values, and names the right ones" {
   create_conf_file
   assert_set_refused "repo shell" colour red

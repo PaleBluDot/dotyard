@@ -102,15 +102,32 @@ print_config_mistakes() {
 }
 
 # Prints one mistake in the form of print_config_mistakes. A mistyped address of a repo
-# can have a password in it, so everything before an @ is left out of the line.
+# can have a password in it, so everything before an @ is left out of the line, and out of
+# what is wrong with it.
 #   $1: the line number
 #   $2: what is wrong
 print_config_line_mistake() {
+  local line explanation="$2" line_part text_before_at
+  local -a line_words
+  # split_conf_line sets these. Nothing outside this function should see that.
+  local TRIMMED_TEXT LINE_KIND LINE_SECTION LINE_KEY LINE_VALUE
   trim_text "$(sed -n "$1p" "$DOTYARD_CONFIG")"
-  if [[ $TRIMMED_TEXT == *@* ]]; then
-    TRIMMED_TEXT="***@${TRIMMED_TEXT##*@}"
+  line="$TRIMMED_TEXT"
+  split_conf_line "$line"
+  if [[ $line == *@* ]]; then
+    # The explanation can name the whole line, the section, one side of
+    # the = or one word of it.
+    read -r -a line_words <<<"$line"
+    for line_part in "$line" "$LINE_SECTION" "$LINE_KEY" "$LINE_VALUE" "${line_words[@]}"; do
+      text_before_at="${line_part%@*}"
+      # git is the usual name in an SSH address, and explanations have it in an example.
+      if [[ $line_part == *@* && -n $text_before_at && $text_before_at != git ]]; then
+        explanation="${explanation//"$text_before_at@"/***@}"
+      fi
+    done
+    line="***@${line##*@}"
   fi
-  printf '%s:%s: "%s": %s\n' "$(shorten_home_path "$DOTYARD_CONFIG")" "$1" "$TRIMMED_TEXT" "$2"
+  printf '%s:%s: "%s": %s\n' "$(shorten_home_path "$DOTYARD_CONFIG")" "$1" "$line" "$explanation"
 }
 
 # Says that dotyard.conf has a mistake in it. Only doctor shows which one.

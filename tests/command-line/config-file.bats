@@ -313,6 +313,13 @@ assert_rights() {
   assert_rights "-rw-------" "$log_folder/dotyard.log"
 }
 
+@test "only the user can write to a new dotyard.conf, whatever the umask is" {
+  rm -r "$FAKE_HOME/.config/dotyard"
+  (umask 000 && dotyard link git)
+  assert_rights "drwxr-xr-x" "$FAKE_HOME/.config/dotyard"
+  assert_rights "-rw-r--r--" "$DOTYARD_CONFIG_FILE"
+}
+
 @test "a log_file in another folder is private, and that folder keeps its rights" {
   mkdir -p "$FAKE_HOME/logs" "$FAKE_HOME/.config/dotyard"
   chmod 755 "$FAKE_HOME/logs"
@@ -415,6 +422,29 @@ write_config_file() {
   assert_contains "$stderr" "dotyard.conf:8: \"[[shell.package]]\": no tool can have the name shell"
   # Five in the file, and the dotyard command isn't there.
   assert_contains "$stderr" "doctor: 6 problems; to repair 1 of 6, run: dotyard doctor fix"
+}
+
+@test "doctor doesn't show a password in a line with a mistake, or log it" {
+  # The section, and a line in it with a mistake.
+  local -a sections_and_lines=(
+    "[[fd.clone]]" "me:secret-word@example.com/x.git = ~/x"
+    "[[repos]]" "me:secret-word@example.com:x.git=~/x"
+    "[[settings]]" "me:secret-word@example.com = x"
+    "[[repos]]" "o/r = https:/me:secret-word@example.com"
+    "[[repos]]" "o/r = me:p@secret-word@example.com"
+    "[[packages]]" "apt = htop me:secret-word@example.com"
+    "[[tools]]" "[[me:secret-word@example.com]]"
+    "[[tools]]" "[[ me:secret-word more@example.com ]]"
+  )
+  local number
+  for ((number = 0; number < ${#sections_and_lines[@]}; number += 2)); do
+    write_config_file "${sections_and_lines[number]}" "${sections_and_lines[number + 1]}"
+    run --separate-stderr dotyard doctor
+    assert_exit_code 1
+    assert_contains "$stderr" "dotyard.conf:2: \"***@example.com"
+    assert_not_contains "$output$stderr" "secret-word"
+    assert_not_contains "$(cat "$JOURNAL" "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-word"
+  done
 }
 
 @test "doctor has nothing to say about a good dotyard.conf" {
@@ -522,6 +552,46 @@ create_hook_that_edits_config() {
   assert_contains "$stderr" "dotyard.conf has an error in it now"
   assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before
 [[tools]"
+}
+
+# Makes dotyard.conf get one more line at the end while dotyard looks at what is
+# installed: the first call of a package manager writes it.
+# Argument 1: the line.
+create_package_manager_that_edits_config() {
+  local command_name
+  mkdir "$FAKE_MACHINE/real-commands"
+  # dpkg-query on Linux, brew on macOS.
+  for command_name in dpkg-query brew; do
+    mv "$FAKE_MACHINE/commands/$command_name" "$FAKE_MACHINE/real-commands/$command_name"
+    cat >"$FAKE_MACHINE/commands/$command_name" <<EOF
+#!/bin/sh
+if mkdir '$FAKE_MACHINE/config-is-edited' 2>/dev/null; then
+  echo '$1' >>'$DOTYARD_CONFIG_FILE'
+fi
+exec '$FAKE_MACHINE/real-commands/$command_name' "\$@"
+EOF
+    chmod 755 "$FAKE_MACHINE/commands/$command_name"
+  done
+}
+
+@test "a line the user adds while dotyard looks at the installed tools stays" {
+  # git is installed and not in the file, so dotyard has something to add.
+  write_config_file "[[tools]]" "fd" "[[required]]"
+  create_package_manager_that_edits_config starship
+  run --separate-stderr dotyard link git
+  assert_exit_code 0
+  assert_contains "$output" "dotyard.conf: added (installed here): git"
+  assert_same_text "starship" "$(tools_in_config required)"
+  assert_same_text "fd git" "$(tools_in_config tools)"
+}
+
+@test "an installed tool that the user makes required during a run isn't added twice" {
+  write_config_file "[[tools]]" "fd" "[[required]]"
+  create_package_manager_that_edits_config git
+  run --separate-stderr dotyard link fd
+  assert_exit_code 0
+  assert_same_text "git" "$(tools_in_config required)"
+  assert_same_text "fd" "$(tools_in_config tools)"
 }
 
 # ─── What an older dotyard did for themes ───────────────────────────────

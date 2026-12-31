@@ -106,10 +106,10 @@ create_config_file() {
   remembered_fonts="$(join_remembered_fonts)"
   # Under another name first: a half-written dotyard.conf would count as the real
   # one, and what is imported would be lost.
-  # The umask makes a new folder one that only the user can write to. Otherwise
-  # check-hook-file.sh refuses the hooks in it. In a subshell, so that it counts
-  # only for this mkdir.
-  if ! (umask go-w && mkdir -p "$CONFIG_DIR") || ! print_new_config "$@" >"$new_config_file" ||
+  # The umask makes a new folder and the file ones that only the user can write to.
+  # Otherwise check-hook-file.sh refuses the hooks in the folder, and somebody else could
+  # name another dotfiles repo in the file. In a subshell, so that it counts only here.
+  if ! (umask go-w && mkdir -p "$CONFIG_DIR" && print_new_config "$@" >"$new_config_file") ||
     { [[ -n $remembered_fonts ]] && ! set_conf_value "$new_config_file" fonts nerd "$remembered_fonts"; }; then
     rm -f "$new_config_file"
     log error "couldn't write $shown_config_file"

@@ -340,6 +340,27 @@ shell = zsh
 brew = fd'
 }
 
+@test "conf file: a byte order mark is skipped, and stays when the file changes" {
+  local byte_order_mark=$'\xef\xbb\xbf'
+  printf '%s[[settings]]\nshell = zsh\n[[tools]]\nbat\n' "$byte_order_mark" >"$CONF_FILE"
+  read_test_file settings
+  assert_exit_code 0
+  assert_same_text '1||settings|||
+2||settings||shell|zsh
+3||tools|||
+4||tools||bat|' "$output"
+  run_reader set_conf_value "$CONF_FILE" settings backup_suffix .old
+  run_reader set_conf_names "$CONF_FILE" tools fd
+  assert_file_text "$CONF_FILE" "${byte_order_mark}[[settings]]
+backup_suffix = .old
+shell = zsh
+[[tools]]
+fd"
+  printf '%s# mine\n[[settings]]\n' "$byte_order_mark" >"$CONF_FILE"
+  read_test_file settings
+  assert_exit_code 0
+}
+
 @test "conf file: a value that doesn't fit on a line changes nothing" {
   printf '[[settings]]\nshell = zsh\n' >"$CONF_FILE"
   run --separate-stderr run_reader set_conf_value "$CONF_FILE" settings shell $'a\nb'
