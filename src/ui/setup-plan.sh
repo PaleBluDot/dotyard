@@ -63,11 +63,10 @@ add_obstacle_to_plan() {
   set_link_state "$2" "$3"
   case "$LINK_STATE" in
     differs)
-      if system_file_has_backup "$destination_path"; then
-        PLAN_TO_REPLACE+="$shown_path (no backup: an older one is kept)"$'\n'
-      else
-        PLAN_TO_REPLACE+="$shown_path (backup in $SYSTEM_BACKUP_DIR)"$'\n'
-      fi
+      PLAN_TO_REPLACE+="$shown_path (backup in $SYSTEM_BACKUP_DIR)"$'\n'
+      ;;
+    hidden)
+      PLAN_TO_REPLACE+="$shown_path (if it is there: only root can see that; backup in $SYSTEM_BACKUP_DIR)"$'\n'
       ;;
     elsewhere | broken)
       PLAN_TO_REPLACE+="$shown_path (a link to $(readlink "$destination_path"))"$'\n'

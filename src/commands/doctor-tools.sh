@@ -252,6 +252,9 @@ check_link() {
     show_tool_detail "$link_text ($state_text)"
   elif ! tool_has_to_be_complete "$tool"; then
     show_tool_detail "$link_text: $state_text (not in dotyard.conf)"
+  elif [[ $LINK_STATE == hidden ]]; then
+    # Doctor doesn't use sudo, so it can't say whether this is a problem.
+    log warn "$link_text: $state_text"
   elif folder_of_link_is_broken "$destination_path"; then
     report_failed_check "$link_text: can't be made, because $(shorten_home_path "$(nearest_existing_path "$destination_path")") is a link to nothing; remove that link, then run: dotyard doctor fix $tool"
   elif link_has_one_right_answer "$source" "$destination_path"; then
