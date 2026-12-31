@@ -67,6 +67,7 @@ write_new_checksums() {
   assert_same_text "$files_before" "$(describe_home_and_repo)"
   assert_same_text "drwx------" "$(ls -ld "$BACKUP" | cut -c1-10)"
   assert_contains "$(cat "$BACKUP/RESTORE.md")" "dotyard restore laptop"
+  assert_contains "$(cat "$BACKUP/RESTORE.md")" "git clone <address of your repo> "
   (cd "$BACKUP" && sha256_program -c SHA256SUMS)
 
   remove_ssh_folder

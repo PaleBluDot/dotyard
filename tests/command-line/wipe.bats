@@ -80,7 +80,115 @@ set_up_tools() {
   chmod 755 "$FAKE_MACHINE/commands/rm"
   run dotyard_with_answer "$(short_hostname)" wipe
   assert_exit_code 1
-  assert_contains "$output" "with problems: fd (links)"
+  assert_contains "$output" "this stays:"
+  assert_contains "$output" "fd: not all of its links and system files could be removed"
   assert_nothing_at "$FAKE_HOME/.gitconfig"
   assert_nothing_at "$FAKE_HOME/.config/starship.toml"
+}
+
+# Runs wipe and types the right name.
+run_wipe() {
+  run dotyard_with_answer "$(short_hostname)" wipe
+}
+
+@test "wipe also undoes a tool that was archived with git" {
+  skip_without_terminal_support
+  mkdir "$FAKE_HOME/.config/fd.bak"
+  echo "my own" >"$FAKE_HOME/.config/fd.bak/ignore"
+  dotyard link fd
+  mkdir "$DOTFILES_REPO/archive"
+  mv "$DOTFILES_REPO/config/fd" "$DOTFILES_REPO/archive/fd"
+  run_wipe
+  assert_exit_code 0
+  assert_contains "$output" "packages that dotyard installed: fd (fd-find)"
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/fd-find"
+  assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own"
+}
+
+@test "wipe also undoes a tool that is gone from the repo and dotyard.conf" {
+  skip_without_terminal_support
+  dotyard link fd starship
+  rm -r "$DOTFILES_REPO/config/fd"
+  printf '%s\n' "[[tools]]" "starship" >"$DOTYARD_CONFIG_FILE"
+  run_wipe
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/fd-find"
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+}
+
+@test "wipe removes a package once the one that needs it is gone, whatever the order" {
+  skip_without_terminal_support
+  dotyard link fd starship
+  mkdir "$FAKE_MACHINE/needed-by"
+  echo starship >"$FAKE_MACHINE/needed-by/fd-find"
+  run_wipe
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/fd-find"
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/starship"
+}
+
+@test "wipe names a package that another package needs, instead of saying done" {
+  skip_without_terminal_support
+  dotyard link fd
+  "$FAKE_MACHINE/commands/apt" -o none install -y my-own-package
+  mkdir "$FAKE_MACHINE/needed-by"
+  echo my-own-package >"$FAKE_MACHINE/needed-by/fd-find"
+  run_wipe
+  assert_exit_code 1
+  assert_contains "$output" "fd: the package fd-find, because other packages need it"
+  assert_not_contains "$output" "wipe: done"
+  assert_file_text "$FAKE_MACHINE/installed-packages/fd-find" ""
+}
+
+@test "wipe keeps the package of a required tool, also when it was installed for another one" {
+  skip_without_terminal_support
+  dotyard link --required starship
+  # As after a rename: the record has the older name of the tool.
+  sed 's/^starship /older-name /' "$FAKE_HOME/.local/state/dotyard/package-managers" >"$FAKE_MACHINE/new-record"
+  cp "$FAKE_MACHINE/new-record" "$FAKE_HOME/.local/state/dotyard/package-managers"
+  run_wipe
+  assert_exit_code 0
+  assert_file_text "$FAKE_MACHINE/installed-packages/starship" ""
+}
+
+@test "wipe names a .bak next to a real file that replaced the link" {
+  skip_without_terminal_support
+  echo "my own" >"$FAKE_HOME/.gitconfig.bak"
+  dotyard link git
+  rm "$FAKE_HOME/.gitconfig"
+  echo "newer" >"$FAKE_HOME/.gitconfig"
+  run_wipe
+  assert_exit_code 0
+  assert_contains "$output" "from before dotyard, and they stay: ~/.gitconfig.bak"
+  assert_file_text "$FAKE_HOME/.gitconfig" "newer"
+  assert_file_text "$FAKE_HOME/.gitconfig.bak" "my own"
+}
+
+@test "wipe leaves the user's own .bak of a tool that was never linked, and names it" {
+  skip_without_terminal_support
+  echo "my own" >"$FAKE_HOME/.gitconfig.bak"
+  # This puts git in dotyard.conf too, because it is installed.
+  dotyard link starship
+  assert_contains "$(tools_in_config tools)" "git"
+  run_wipe
+  assert_exit_code 0
+  assert_contains "$output" "from before dotyard, and they stay: ~/.gitconfig.bak"
+  assert_nothing_at "$FAKE_HOME/.gitconfig"
+  assert_file_text "$FAKE_HOME/.gitconfig.bak" "my own"
+}
+
+@test "wipe ends when the record of packages can't be written" {
+  skip_without_terminal_support
+  dotyard link fd starship
+  printf '#!/bin/sh\ncase "$*" in *package-managers) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$FAKE_MACHINE/commands/mv"
+  # Stops dotyard after a minute. --foreground lets it ask its question on the terminal.
+  printf '#!/bin/sh\nexec timeout --foreground 60 %s "$@"\n' "$TEST_BASH" >"$FAKE_MACHINE/bash-with-time-limit"
+  chmod 755 "$FAKE_MACHINE/commands/mv" "$FAKE_MACHINE/bash-with-time-limit"
+  TEST_BASH="$FAKE_MACHINE/bash-with-time-limit"
+  run_wipe
+  assert_exit_code 0
+  assert_contains "$output" "can't write ~/.local/state/dotyard/package-managers"
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/fd-find"
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/starship"
+  assert_nothing_at "$FAKE_HOME/.config/fd"
 }

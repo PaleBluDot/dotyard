@@ -1,5 +1,9 @@
 # Removes a tool's links and puts the backed-up files back.
 
+# The files with the backup suffix that remove_link left alone, with commas between. For the
+# end of wipe. Set by name_backup_that_stays.
+BACKUPS_THAT_STAY=""
+
 # Removes the link to a config in the repo, or a file filled in from 1Password,
 # and puts the backup back.
 #   $1: the tool
@@ -35,8 +39,46 @@ remove_link_and_restore_backup() {
   log success "$tool: unlinked $shown_destination and restored the backup"
 }
 
+# Names a file with the backup suffix that dotyard doesn't put back, because dotyard's own
+# link isn't there. It can be a backup, but also a file that the user made. Does nothing
+# without such a file.
+#   $1: the tool
+#   $2: the destination, a path in the home folder
+name_backup_that_stays() {
+  local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
+  local backup_path="$destination_path$BACKUP_SUFFIX" shown_backup="~/$2$BACKUP_SUFFIX"
+  # Through a linked folder, it is a file of the dotfiles repo.
+  if [[ ! -e $backup_path && ! -L $backup_path ]] || is_inside_dotfiles_repo "$(dirname "$destination_path")"; then
+    return 0
+  fi
+  BACKUPS_THAT_STAY+="${BACKUPS_THAT_STAY:+, }$shown_backup"
+  if [[ -e $destination_path || -L $destination_path ]]; then
+    log warn "$tool: there is also a $shown_backup; keep the one you want"
+  else
+    # %q quotes a path with spaces, so that the command can be copied.
+    log warn "$tool: $shown_destination isn't linked, but there is a $shown_backup. If you want it back: mv $(printf '%q %q' "$backup_path" "$destination_path")"
+  fi
+}
+
+# Removes the link to a config that isn't in the repo any more, as after a git pull that
+# archived the tool or deleted its folder. The link leads to nothing then. Anything that
+# isn't clearly from dotyard is left alone.
+#   $1: the tool
+#   $2: the source, a path in config/
+#   $3: the destination, a path in the home folder
+# Exit code: 1 when it couldn't be removed.
+remove_link_without_source() {
+  local tool="$1" source="$2" destination="$3" destination_path="$HOME/$3"
+  if file_is_filled_in_by_dotyard "$destination_path" ||
+    { [[ -L $destination_path ]] && link_points_to "$destination_path" "$(config_source_path "$source")"; }; then
+    remove_link_and_restore_backup "$tool" "$destination"
+  else
+    name_backup_that_stays "$tool" "$destination"
+  fi
+}
+
 # Removes what link made for one config: a link, a copy, or a file filled in
-# from 1Password. Anything else is left alone.
+# from 1Password. Anything else is left alone. The source can be gone from the repo.
 #   $1: the tool
 #   $2: the source, a path in config/
 #   $3: the destination
@@ -45,6 +87,10 @@ remove_link() {
   local tool="$1" source="$2" destination="$3" destination_path shown_destination
   if [[ $destination == /* ]]; then
     remove_system_file "$tool" "$source" "$destination"
+    return
+  fi
+  if [[ ! -e $(config_source_path "$source") ]]; then
+    remove_link_without_source "$tool" "$source" "$destination"
     return
   fi
   destination_path="$HOME/$destination"
@@ -59,49 +105,34 @@ remove_link() {
       log error "$tool: $shown_destination is linked through the folder $(shorten_home_path "$(nearest_linked_parent "$destination_path")"); unlink that folder instead"
       return 1
       ;;
-    missing) log info "$tool: $shown_destination isn't linked; nothing to do" ;;
-    *) log warn "$tool: $shown_destination isn't a link to the repo ($(describe_link_state "$LINK_STATE" "$destination_path")); left it alone" ;;
+    missing)
+      log info "$tool: $shown_destination isn't linked; nothing to do"
+      name_backup_that_stays "$tool" "$destination"
+      ;;
+    *)
+      log warn "$tool: $shown_destination isn't a link to the repo ($(describe_link_state "$LINK_STATE" "$destination_path")); left it alone"
+      name_backup_that_stays "$tool" "$destination"
+      ;;
   esac
 }
 
-# Removes all links of a tool.
+# Removes all links of a tool, also the ones whose config isn't in the repo any more.
 #   $1: the tool
 # Exit code: 1 when one of them failed. The others are still removed.
 unlink_tool_configs() {
   local tool="$1" link_line position source destination all_removed=true
   local -a link_lines=()
+  if ! tool_is_used_here "$tool"; then
+    return 0
+  fi
   while IFS= read -r link_line; do
     link_lines+=("$link_line")
-  done < <(list_tool_links "$tool")
+  done < <(list_wanted_links "$tool")
   # The last one first, the reverse of linking. A systemd path unit is then
   # turned off before the service it starts is removed.
   for ((position = ${#link_lines[@]} - 1; position >= 0; position--)); do
     IFS=$'\t' read -r source destination <<<"${link_lines[position]}"
     remove_link "$tool" "$source" "$destination" || all_removed=false
   done
-  [[ $all_removed == true ]]
-}
-
-# Removes the links that an archived tool still has, as after a git pull without
-# dotyard. Its config isn't in config/ any more, so unlink_tool_configs finds none.
-#   $1: the tool
-# Exit code: 1 when one of them couldn't be removed.
-unlink_archived_tool_configs() {
-  local tool="$1" source destination destination_path all_removed=true
-  # load_manifest leaves archived tools out, so this wasn't read yet.
-  load_shipped_manifest "$tool" || return 1
-  while IFS=$'\t' read -r source destination; do
-    destination_path="$(full_destination_path "$destination")"
-    if [[ $destination == /* ]]; then
-      # Without the config, nothing shows that the file is dotyard's copy.
-      if [[ -e $destination_path ]]; then
-        log warn "$tool: $destination_path isn't a link; left it alone"
-      fi
-    elif file_is_filled_in_by_dotyard "$destination_path" ||
-      { [[ -L $destination_path ]] && link_points_to "$destination_path" "$(config_source_path "$source")"; }; then
-      remove_link_and_restore_backup "$tool" "$destination" || all_removed=false
-    fi
-  done < <(list_wanted_links "$tool")
-  remove_old_folder_links "$tool" || all_removed=false
   [[ $all_removed == true ]]
 }

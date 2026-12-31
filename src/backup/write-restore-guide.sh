@@ -18,7 +18,12 @@ delete it when you don't need it any more.
 
 1. Make a user with the same name and the same home folder: $HOME
 2. Install git and dotyard. The README of dotyard says how.
-3. Clone your dotfiles repo to the place where it was: $DOTYARD_REPO
+3. Clone your dotfiles repo to the place where it was:
+
+       git clone <address of your repo> $DOTYARD_REPO
+
+   Don't use \`dotyard init\` for this. It writes a new dotyard.conf, and restore
+   then skips the older one in this backup, with your list of tools.
 4. Run this from the folder above this one:
 
        dotyard restore $(basename "$BACKUP_FOLDER")

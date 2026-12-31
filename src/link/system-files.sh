@@ -306,7 +306,12 @@ enable_systemd_unit() {
 # dotyard never copied it.
 report_system_file_stays() {
   local tool="$1" source="$2" destination_path="$3" state="$4" has_backup="$5"
-  local message="$tool: $destination_path differs from config/$source, so it stays"
+  local message="$tool: $destination_path differs from config/$source, so it stays" source_is_gone=false
+  # As for an archived tool. dotyard link can't do anything for it then.
+  if [[ ! -e $(config_source_path "$source") ]]; then
+    source_is_gone=true
+    message="$tool: $destination_path stays, because config/$source isn't in your repo any more to compare it with"
+  fi
   if [[ $state == folder ]]; then
     message="$tool: $destination_path is a folder, so it stays"
   fi
@@ -320,11 +325,53 @@ report_system_file_stays() {
     # Only safe because the repo still has this text: an edited file can be the only copy.
     # %q quotes a path with spaces, so that the command can be copied.
     message+=". If dotyard put it there, remove it yourself with: sudo rm $(printf '%q' "$destination_path")"
+  elif [[ $source_is_gone == true ]]; then
+    message+=". Move $destination_path to another place yourself, then run dotyard unlink $tool"
+    if [[ $has_backup == true ]]; then
+      message+=", which puts your file from before dotyard back"
+    fi
   elif [[ $state == differs ]]; then
     message+=". To undo it, run dotyard link $tool first: that keeps a copy when it was edited"
   fi
   log error "$message"
   return 1
+}
+
+# Puts the file from before dotyard back when dotyard's copy is gone already, as when the
+# user deleted it. Everything in the backup folder comes from dotyard, so this is safe.
+#   $1: the tool
+#   $2: the full path of the copy
+# Exit code: 1 when it couldn't be put back or checked, after saying where it is.
+restore_system_backup_without_copy() {
+  local tool="$1" destination_path="$2" backup_path="$SYSTEM_BACKUP_DIR$2"
+  if ! system_file_has_backup "$destination_path"; then
+    if system_path_is_hidden "$backup_path"; then
+      if [[ $DRY_RUN == true ]]; then
+        log info "dry run, can't check for a backup at $backup_path: only root can look in its folder"
+        return 0
+      elif ! root_finds_nothing_at "$backup_path"; then
+        log error "$tool: couldn't check for a backup at $backup_path"
+        return 1
+      fi
+    fi
+    log info "$tool: $destination_path isn't there; nothing to do"
+    return 0
+  fi
+  # mv would replace a file that is there, or go inside a folder.
+  if [[ $DRY_RUN != true ]] && ! root_finds_nothing_at "$destination_path"; then
+    log error "$tool: couldn't check that nothing is at $destination_path; your file from before dotyard is still at $backup_path"
+    return 1
+  fi
+  if ! run_cmd_as_root mv "$backup_path" "$destination_path"; then
+    log error "$tool: couldn't put $destination_path back; your file from before dotyard is still at $backup_path"
+    return 1
+  fi
+  if [[ $DRY_RUN != true ]]; then
+    log success "$tool: $destination_path was gone; put your file from before dotyard back"
+  fi
+  if is_systemd_file "$destination_path"; then
+    run_cmd_as_root systemctl daemon-reload || true
+  fi
 }
 
 # Removes a copy and puts back what was there before. A file that was changed
@@ -341,8 +388,8 @@ remove_system_file() {
   state="$(print_state_before_change "$source" "$destination_path")"
   case "$state" in
     missing)
-      log info "$tool: $destination_path isn't there; nothing to do"
-      return 0
+      restore_system_backup_without_copy "$tool" "$destination_path"
+      return
       ;;
     hidden)
       log info "dry run, can't check $destination_path: only root can look in its folder"

@@ -39,6 +39,14 @@ remove_fd_without_dotyard() {
   fi
 }
 
+# Runs once, after the last test. The files after this one run in the same container, and
+# they expect that fd isn't installed.
+teardown_file() {
+  if is_fd_installed; then
+    remove_fd_without_dotyard
+  fi
+}
+
 # Checks whether fd is installed. Debian calls the command fdfind.
 is_fd_installed() {
   hash -r

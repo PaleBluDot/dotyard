@@ -227,7 +227,8 @@ https://example.com/repo.git = ~/example
 `owner/repo` is on GitHub. Anything else needs its full address.
 
 `dotyard unlink` removes these clones. One with something of yours in it stays: another git
-repo, a file you added or changed, or a commit that isn't on the server.
+repo, a file you added or changed, or a commit that isn't on the server. `unlink` says so
+and removes the rest of the tool.
 
 ### platforms
 

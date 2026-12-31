@@ -157,6 +157,8 @@ make_rm_fail_for() {
   run --separate-stderr dotyard unlink fd
   assert_exit_code 1
   assert_contains "$stderr" "couldn't remove $system_file"
+  # The tool isn't finished, so its package stays too.
+  assert_file_text "$FAKE_MACHINE/installed-packages/fd-find" ""
   assert_same_text "fd git" "$(tools_in_config tools)"
 }
 
@@ -229,9 +231,14 @@ create_plugin_clone() {
   create_plugin_clone
   # Checks that unlink keeps the clone. Argument 1: the reason it has to give.
   assert_clone_stays() {
+    dotyard link fd
     run --separate-stderr dotyard unlink fd
-    assert_exit_code 1
+    assert_exit_code 0
     assert_contains "$stderr" "~/plugins stays, because $1"
+    # The rest of the tool goes.
+    assert_nothing_at "$FAKE_HOME/.config/fd"
+    assert_nothing_at "$FAKE_MACHINE/installed-packages/fd-find"
+    assert_same_text "git" "$(tools_in_config tools)"
     assert_file_text "$PLUGIN_CLONE/.gitignore" $'/custom/\n/cache/'
   }
 
@@ -260,4 +267,101 @@ create_plugin_clone() {
   run --separate-stderr dotyard unlink fd
   assert_exit_code 0
   assert_nothing_at "$PLUGIN_CLONE"
+}
+
+# It can be a file that the user made, so dotyard only says how to put it back.
+@test "unlink names a .bak whose link is gone already, and leaves it" {
+  echo "my own" >"$FAKE_HOME/.gitconfig.bak"
+  dotyard link git
+  rm "$FAKE_HOME/.gitconfig"
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_contains "$stderr" "If you want it back: mv $FAKE_HOME/.gitconfig.bak $FAKE_HOME/.gitconfig"
+  assert_nothing_at "$FAKE_HOME/.gitconfig"
+  assert_file_text "$FAKE_HOME/.gitconfig.bak" "my own"
+}
+
+@test "unlink leaves a file that replaced the link, and names the backup" {
+  echo "my own" >"$FAKE_HOME/.gitconfig.bak"
+  dotyard link git
+  rm "$FAKE_HOME/.gitconfig"
+  echo "newer" >"$FAKE_HOME/.gitconfig"
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_contains "$stderr" "there is also a ~/.gitconfig.bak"
+  assert_file_text "$FAKE_HOME/.gitconfig" "newer"
+  assert_file_text "$FAKE_HOME/.gitconfig.bak" "my own"
+}
+
+@test "unlink removes the link and package when the config is gone from the repo" {
+  mkdir "$FAKE_HOME/.config/fd.bak"
+  echo "my own" >"$FAKE_HOME/.config/fd.bak/ignore"
+  dotyard link fd
+  rm -r "$DOTFILES_REPO/config/fd"
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.config/fd/ignore" "my own"
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/fd-find"
+}
+
+@test "unlink takes a tool that only dotyard's record still knows" {
+  dotyard link fd
+  rm -r "$DOTFILES_REPO/config/fd"
+  printf '%s\n' "[[tools]]" "git" >"$DOTYARD_CONFIG_FILE"
+  run --separate-stderr dotyard unlink fd
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_HOME/.config/fd"
+  assert_nothing_at "$FAKE_MACHINE/installed-packages/fd-find"
+}
+
+# Prints the file where dotyard remembers which packages it installed.
+print_package_record() {
+  cat "$FAKE_HOME/.local/state/dotyard/package-managers"
+}
+
+@test "a package that another run remembered meanwhile stays in the record" {
+  skip_on_macos
+  # The other run is done while this one installs fd.
+  mkdir -p "$FAKE_HOME/.local/state/dotyard"
+  cat >"$FAKE_MACHINE/during-apt-update" <<'EOF'
+echo "other-tool apt other-package" >>"$FAKE_MACHINE/home/.local/state/dotyard/package-managers"
+EOF
+  "$FAKE_MACHINE/commands/apt" -o none install -y other-package
+  dotyard link fd
+  assert_contains "$(print_package_record)" "other-tool apt other-package"
+  assert_contains "$(print_package_record)" "fd apt fd-find"
+}
+
+@test "every link forgets the packages that are gone, without asking about each one" {
+  skip_on_macos
+  dotyard link fd starship
+  # As when Ctrl-C comes just after a package was removed.
+  rm "$FAKE_HOME/.local/state/dotyard/installed"
+  "$FAKE_MACHINE/commands/apt" -o none remove -y fd-find
+  : >"$COMMAND_LOG"
+  dotyard link git
+  assert_same_text "starship apt starship" "$(print_package_record)"
+  # shellcheck disable=SC2016  # this is the text of the call, not a variable
+  assert_not_contains "$(cat "$COMMAND_LOG")" 'dpkg-query -W -f=${Status} ${Version} starship'
+}
+
+@test "the record of packages stays whole when it can't be written" {
+  skip_on_macos
+  dotyard link fd
+  printf '#!/bin/sh\ncase "$*" in *package-managers) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$FAKE_MACHINE/commands/mv"
+  chmod 755 "$FAKE_MACHINE/commands/mv"
+  run --separate-stderr dotyard link starship
+  assert_contains "$stderr" "can't write ~/.local/state/dotyard/package-managers"
+  assert_same_text "fd apt fd-find" "$(print_package_record)"
+  assert_same_text "package-managers" "$(cd "$FAKE_HOME/.local/state/dotyard" && echo package-managers*)"
+}
+
+@test "link with a required tool that was removed without dotyard keeps it required" {
+  dotyard link --required starship
+  "$FAKE_MACHINE/commands/apt" -o none remove -y starship
+  "$FAKE_MACHINE/commands/brew" uninstall starship
+  run --separate-stderr dotyard link starship
+  assert_exit_code 0
+  assert_same_text "starship" "$(tools_in_config required)"
+  assert_same_text "git" "$(tools_in_config tools)"
 }

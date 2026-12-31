@@ -18,6 +18,10 @@ PACKAGES_BEING_INSTALLED=""
 # between.
 PACKAGES_KEPT_FOR_OTHERS=""
 
+# The packages of the required tools, with a space between. Only wipe fills it in: these
+# stay, also when dotyard installed one for another tool.
+REQUIRED_PACKAGES=""
+
 # The tools that got a package from install-packages-together.sh in this run, with a
 # space before each. In a dry run: the ones that would.
 TOOLS_WITH_NEW_PACKAGES=""
@@ -308,13 +312,13 @@ remember_interrupted_package() {
 
 # Prints the packages that unlink and wipe would remove for a tool, with spaces
 # between: the ones that dotyard installed, that are still there and that aren't in
-# [[packages]] too.
+# [[packages]] or REQUIRED_PACKAGES too.
 #   $1: the tool
 join_packages_to_remove() {
   local manager package packages_to_remove=""
   while read -r manager package; do
     if [[ -n $package ]] && package_manager_has_package "$manager" "$package" &&
-      ! package_is_in_extra_packages "$manager" "$package"; then
+      ! package_is_in_extra_packages "$manager" "$package" && ! list_has_word "$REQUIRED_PACKAGES" "$package"; then
       packages_to_remove="${packages_to_remove:+$packages_to_remove }$package"
     fi
   done <<<"$(list_remembered_packages "$1")"
@@ -352,6 +356,8 @@ remove_tool_package() {
       log info "$tool: kept the package $package, because it is in [[packages]] in dotyard.conf"
       # From now on it is only the user's own.
       forget_package "$tool" "$manager" "$package"
+    elif list_has_word "$REQUIRED_PACKAGES" "$package"; then
+      log info "$tool: kept the package $package, because a required tool uses it"
     elif ! set_packages_that_need "$manager" "$package"; then
       log error "$tool: can't find out what $manager would remove together with $package; left it alone"
       return 1

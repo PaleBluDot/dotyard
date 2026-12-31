@@ -3,17 +3,25 @@
 # It first shows what will go, and asks to type the name of the machine. The
 # dotfiles repo, the repos in [[repos]], dotyard.conf and the log stay.
 
-# What went wrong during the wipe, with commas between. Set by wipe_one_tool.
-WIPE_PROBLEMS=""
+# What is still there after the wipe, one per line, with the reason.
+WIPE_LEFTOVERS=""
 
 # Shows what wipe will do.
-#   $@: the tools used on this platform
+#   $1: the tools that are archived or gone from the repo, with commas between
+#   $2 and on: the tools used on this platform
 show_wipe_preview() {
+  local left_behind_names="$1"
+  shift
   local tool packages_of_tool required_tools="" packages_to_remove=""
   local fonts_to_remove own_repo_folder
   for tool in "$@"; do
     if tool_is_required "$tool"; then
       required_tools="${required_tools:+$required_tools }$tool"
+    fi
+  done
+  # Not quoted on purpose: one word for each tool.
+  for tool in $(list_remembered_tools); do
+    if tool_is_required "$tool"; then
       continue
     fi
     packages_of_tool="$(join_packages_to_remove "$tool")"
@@ -25,6 +33,9 @@ show_wipe_preview() {
   print_always ""
   print_always "Wipe: undo everything dotyard set up on this machine"
   print_always "  unlink:  all $# tools used on ${PLATFORM:-this platform} (links and system copies; backups go back)"
+  if [[ -n $left_behind_names ]]; then
+    print_always "  unlink:  anything left of tools that aren't in config/ any more: $left_behind_names"
+  fi
   print_always "  remove:  packages that dotyard installed: ${packages_to_remove:-none}"
   if [[ -n $fonts_to_remove ]]; then
     print_always "  remove:  fonts that dotyard installed: ${fonts_to_remove//,/, }"
@@ -61,28 +72,70 @@ confirm_wipe() {
   write_to_log_file "INFO" "wipe confirmed"
 }
 
-# Removes the package, clones and links of one tool. A step that fails doesn't
-# stop the others: pacman, for example, keeps a package that others need, and
-# the links still have to go. What failed is added to WIPE_PROBLEMS.
+# Puts the packages of the required tools in REQUIRED_PACKAGES, so that they stay.
+set_required_packages() {
+  local tool
+  while IFS= read -r tool; do
+    if [[ -n $tool ]]; then
+      set_tool_package "$tool"
+      REQUIRED_PACKAGES+=" $TOOL_PACKAGE"
+    fi
+  done <<<"$REQUIRED_TOOL_NAMES"
+}
+
+# Removes the packages that dotyard remembers, apart from the ones of required tools. Also
+# when the tool is archived or gone from the repo. Goes through them again as long as
+# that helps: a package can stay only until another one that needs it is gone.
+# Adds what stays to WIPE_LEFTOVERS.
+wipe_packages() {
+  local tool leftovers_before="none yet" leftovers=""
+  # Not the record itself: when that can't be written, it never becomes empty.
+  while [[ $leftovers != "$leftovers_before" ]]; do
+    leftovers_before="$leftovers"
+    # Only what the last time left counts.
+    leftovers=""
+    # Not quoted on purpose: one word for each tool.
+    for tool in $(list_remembered_tools); do
+      if tool_is_required "$tool"; then
+        continue
+      fi
+      # Leaves the packages that are in [[packages]] too.
+      if ! remove_tool_package "$tool"; then
+        leftovers+="$tool: not all of its packages could be removed; see the messages above"$'\n'
+      fi
+      if [[ -n $PACKAGES_KEPT_FOR_OTHERS ]]; then
+        leftovers+="$tool: the package $PACKAGES_KEPT_FOR_OTHERS, because other packages need it"$'\n'
+      fi
+    done
+    # A dry run removes nothing, so a second time shows the same.
+    if [[ $DRY_RUN == true ]]; then
+      break
+    fi
+  done
+  WIPE_LEFTOVERS+="$leftovers"
+}
+
+# Removes the clones and links of one tool. A step that fails doesn't stop the others.
+# Adds what stays to WIPE_LEFTOVERS.
 #   $1: the tool
-wipe_one_tool() {
-  local tool="$1" all_links_removed=true
-  SOMETHING_CHANGED=false
-  # Leaves the packages that dotyard didn't install.
-  if ! tool_is_required "$tool" && ! remove_tool_package "$tool"; then
-    WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$tool (package)"
-  fi
+wipe_clones_and_links() {
+  local tool="$1" all_links_removed=true clone_that_stays
   if ! remove_tool_clones "$tool"; then
-    WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$tool (clones)"
+    WIPE_LEFTOVERS+="$tool: not all of its clones could be removed; see the messages above"$'\n'
   fi
+  while IFS= read -r clone_that_stays; do
+    if [[ -n $clone_that_stays ]]; then
+      WIPE_LEFTOVERS+="$tool: the clone $clone_that_stays"$'\n'
+    fi
+  done <<<"$CLONES_THAT_STAY"
   unlink_tool_configs "$tool" || all_links_removed=false
   remove_old_folder_links "$tool" || all_links_removed=false
   if [[ $all_links_removed == false ]]; then
-    WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$tool (links)"
+    WIPE_LEFTOVERS+="$tool: not all of its links and system files could be removed; see the messages above"$'\n'
   fi
 }
 
-# Removes the fonts that dotyard installed. What failed is added to WIPE_PROBLEMS.
+# Removes the fonts that dotyard installed. What failed is added to WIPE_LEFTOVERS.
 wipe_fonts() {
   local font_name
   local -a font_names=()
@@ -91,7 +144,7 @@ wipe_fonts() {
   done < <(list_remembered_fonts)
   remove_fonts ${font_names[@]+"${font_names[@]}"}
   if [[ -n $FAILED_FONTS ]]; then
-    WIPE_PROBLEMS="${WIPE_PROBLEMS:+$WIPE_PROBLEMS, }$FAILED_FONTS"
+    WIPE_LEFTOVERS+="$FAILED_FONTS: couldn't be removed; see the messages above"$'\n'
   fi
 }
 
@@ -106,12 +159,42 @@ remove_dotyard_link() {
   fi
 }
 
+# Says at the end how it went, and names what is still there.
+# Exit code: 1 when there is something.
+report_wipe() {
+  local leftover
+  print_result ""
+  # Not in the list below, and no reason for exit code 1: they can be the user's own.
+  if [[ -n $BACKUPS_THAT_STAY ]]; then
+    print_result "wipe: these can be your files from before dotyard, and they stay: $BACKUPS_THAT_STAY"
+  fi
+  if [[ -n $WIPE_LEFTOVERS ]]; then
+    if [[ $DRY_RUN == true ]]; then
+      # Not surely: a package can go after all, once the ones that need it are gone.
+      print_result "wipe: dry run, nothing changed. This can stay:"
+    else
+      print_result "wipe: finished, but this stays:"
+    fi
+    while IFS= read -r leftover; do
+      if [[ -n $leftover ]]; then
+        print_result "  - $leftover"
+      fi
+    done <<<"$WIPE_LEFTOVERS"
+    return 1
+  fi
+  if [[ $DRY_RUN == true ]]; then
+    print_result "wipe: dry run, nothing changed"
+  else
+    print_result "wipe: done. Set up again with: $DOTYARD_FOLDER/dotyard link"
+  fi
+}
+
 # Runs dotyard wipe.
-# Exit code: 1 when it wasn't confirmed or something failed, 2 for wrong
+# Exit code: 1 when it wasn't confirmed or something stays, 2 for wrong
 # arguments.
 cmd_wipe() {
-  local tool
-  local -a tools_used_here=()
+  local tool left_behind_names=""
+  local -a tools_used_here=() left_behind_tools=()
   require_manifest
   if [[ $# -gt 0 ]]; then
     log error "wipe takes no tool names (it undoes everything; unlink takes tools)"
@@ -122,8 +205,15 @@ cmd_wipe() {
       tools_used_here+=("$tool")
     fi
   done < <(list_manifest_tools)
+  while IFS= read -r tool; do
+    # load_manifest leaves these tools out, so this wasn't read yet.
+    load_shipped_manifest "$tool" || true
+    left_behind_tools+=("$tool")
+    left_behind_names+="${left_behind_names:+, }$tool"
+  done < <(list_left_behind_tools)
   forget_fonts_that_are_gone
-  show_wipe_preview ${tools_used_here[@]+"${tools_used_here[@]}"}
+  set_required_packages
+  show_wipe_preview "$left_behind_names" ${tools_used_here[@]+"${tools_used_here[@]}"}
   if [[ $DRY_RUN != true ]]; then
     confirm_wipe
   fi
@@ -131,21 +221,13 @@ cmd_wipe() {
 
   # dotyard.conf stays as it is, so that dotyard link sets up the same tools.
   KEEP_CONFIG=true
-  for tool in ${tools_used_here[@]+"${tools_used_here[@]}"}; do
-    wipe_one_tool "$tool"
+  wipe_packages
+  for tool in ${tools_used_here[@]+"${tools_used_here[@]}"} ${left_behind_tools[@]+"${left_behind_tools[@]}"}; do
+    wipe_clones_and_links "$tool"
   done
   wipe_fonts
   remove_dotyard_link
 
-  print_result ""
-  if [[ -n $WIPE_PROBLEMS ]]; then
-    print_result "wipe: done, with problems: $WIPE_PROBLEMS"
-    print_result "      (packages others depend on stay installed; see the messages above)"
-    exit 1
-  fi
-  if [[ $DRY_RUN == true ]]; then
-    print_result "wipe: dry run, nothing changed"
-  else
-    print_result "wipe: done. Set up again with: $DOTYARD_FOLDER/dotyard link"
-  fi
+  # The whole run ends with this exit code.
+  report_wipe || exit 1
 }
