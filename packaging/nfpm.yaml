@@ -1,0 +1,73 @@
+# The .deb (Debian, Ubuntu) and .rpm (Fedora) packages for dotyard.
+#
+# nfpm reads this file: https://nfpm.goreleaser.com/docs/configuration/
+# This is a template: scripts/build-packages fills in the version and runs
+# nfpm inside the unpacked release archive, so every "src" is a path in there.
+# More in docs/packaging.md.
+
+name: dotyard
+version: "@VERSION@"
+# Goes up when only the package changes, and back to 1 for a new version.
+release: "1"
+# A Bash script runs on every kind of processor. nfpm writes this as "noarch"
+# in the .rpm.
+arch: all
+platform: linux
+section: utils
+priority: optional
+maintainer: PaleBluDot <PaleBluDot@users.noreply.github.com>
+homepage: https://github.com/PaleBluDot/dotyard
+description: install, link and manage the tools in your dotfiles repo
+# There is no "license" line because dotyard has no license yet.
+
+contents:
+  - src: dotyard
+    dst: /usr/bin/dotyard
+    file_info:
+      mode: 0755
+
+  # A "dir" entry makes the folder part of the package, so removing the .rpm
+  # doesn't leave it behind empty.
+  - dst: /usr/share/dotyard
+    type: dir
+  - src: manifests
+    dst: /usr/share/dotyard/manifests
+    type: tree
+
+  - src: man/dotyard.1
+    dst: /usr/share/man/man1/dotyard.1
+  - src: completions/dotyard.bash
+    dst: /usr/share/bash-completion/completions/dotyard
+  - src: completions/_dotyard
+    dst: /usr/share/zsh/vendor-completions/_dotyard
+    packager: deb
+  - src: completions/_dotyard
+    dst: /usr/share/zsh/site-functions/_dotyard
+    packager: rpm
+  - src: completions/dotyard.fish
+    dst: /usr/share/fish/vendor_completions.d/dotyard.fish
+
+  - dst: /usr/share/doc/dotyard
+    type: dir
+  - src: README.md
+    dst: /usr/share/doc/dotyard/README.md
+
+# "depends" must be there. "recommends" is installed too when the distro has
+# it, but dotyard works without it: gum only makes the setup screens nicer.
+overrides:
+  deb:
+    depends:
+      - bash (>= 3.2)
+      - git
+    recommends:
+      - gum
+  rpm:
+    depends:
+      - bash >= 3.2
+      - git
+    recommends:
+      - gum
+
+rpm:
+  # Without this, the name of the computer that built it goes in the package.
+  buildhost: localhost

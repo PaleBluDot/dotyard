@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+#
+# Tests dotyard on a real computer, before it is released. This is only the script part:
+# scripts/build-test-file puts dotyard itself in it, and writes dist/test-dev. That one file
+# needs no login. Copy it to a new computer and run:
+#
+#   bash test-dev                 with the dotfiles repo that was chosen when it was built
+#   bash test-dev owner/dotfiles  with another one
+#
+# It installs git when it is missing, puts dotyard in place, starts the setup and ends with
+# dotyard doctor. See docs/test-dev.md. It works with Bash 3.2 too.
+#
+# Exit code: 1 when something failed.
+
+set -euo pipefail
+
+# scripts/build-test-file fills in these two.
+readonly TEST_VERSION=""
+readonly DEFAULT_DOTFILES_REPO=""
+
+# The same places as a normal install, so that a release can take over later.
+readonly INSTALL_FOLDER="${XDG_DATA_HOME:-$HOME/.local/share}/dotyard"
+readonly COMMAND_FOLDER="$HOME/.local/bin"
+readonly COMMAND_LINK="$COMMAND_FOLDER/dotyard"
+
+# This file in INSTALL_FOLDER says that a test file made it, so a newer one may replace it.
+readonly TEST_MARKER="made-by-test-dev"
+
+# Prints dotyard as a tar.gz file in base64. scripts/build-test-file fills this in.
+print_dotyard_archive() {
+  cat <<'DOTYARD_ARCHIVE'
+DOTYARD_ARCHIVE
+}
+
+# Prints a message, and stops the script with exit code 1.
+stop() {
+  echo "$1" >&2
+  exit 1
+}
+
+# Runs a command as root, to install git: with sudo, or as it is when the user is root
+# already. Stops the script when that failed.
+run_as_root() {
+  if [[ $(id -u) == 0 ]]; then
+    "$@" || stop "Couldn't install git (see above). Install it yourself, then run this again."
+  elif ! command -v sudo >/dev/null; then
+    stop "Installing git needs root, and sudo isn't installed. Install git and sudo as root, then run this again."
+  else
+    sudo "$@" || stop "Couldn't install git (see above). Install it yourself, then run this again."
+  fi
+}
+
+# Installs git with the system's package manager, when it is missing.
+install_git() {
+  # A Mac can have a git that only offers to install the real one, so run it.
+  if git --version >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "Installing git..."
+  if command -v pacman >/dev/null; then
+    run_as_root pacman -S --needed --noconfirm git
+  elif command -v apt-get >/dev/null; then
+    run_as_root apt-get update
+    run_as_root apt-get install -y git
+  elif command -v dnf >/dev/null; then
+    run_as_root dnf install -y git
+  elif command -v brew >/dev/null; then
+    brew install git
+  else
+    stop "Install git yourself (on a Mac: xcode-select --install), then run this again."
+  fi
+}
+
+# Stops when there is another dotyard, before anything changes. It is never replaced.
+stop_at_another_dotyard() {
+  if [[ -e $INSTALL_FOLDER || -L $INSTALL_FOLDER ]] && [[ ! -f $INSTALL_FOLDER/$TEST_MARKER ]]; then
+    stop "$INSTALL_FOLDER is another dotyard. Move it away first, then run this again."
+  fi
+  if [[ -e $COMMAND_LINK || -L $COMMAND_LINK ]] &&
+    [[ $(readlink "$COMMAND_LINK" || true) != "$INSTALL_FOLDER/dotyard" ]]; then
+    stop "$COMMAND_LINK is another dotyard. Remove it first, then run this again."
+  fi
+}
+
+# Unpacks dotyard next to INSTALL_FOLDER, and only then puts it in place.
+install_dotyard() {
+  local new_folder="$INSTALL_FOLDER.new" old_folder="$INSTALL_FOLDER.old-test"
+  echo "Installing dotyard $TEST_VERSION..."
+  rm -rf "$new_folder" "$old_folder"
+  mkdir -p "$new_folder" "$COMMAND_FOLDER"
+  if ! print_dotyard_archive | base64 --decode | tar -xzf - -C "$new_folder"; then
+    rm -rf "$new_folder"
+    stop "Couldn't unpack dotyard: this file is damaged, or the disk is full. Copy the file again, then run it again."
+  fi
+  echo "$TEST_VERSION" >"$new_folder/$TEST_MARKER"
+  # Moved in one step. Deleting it in place could stop halfway, without the marker.
+  if [[ -e $INSTALL_FOLDER ]]; then
+    mv "$INSTALL_FOLDER" "$old_folder"
+  fi
+  mv "$new_folder" "$INSTALL_FOLDER"
+  rm -rf "$old_folder"
+  ln -sf "$INSTALL_FOLDER/dotyard" "$COMMAND_LINK"
+}
+
+# Everything is in this function, so that Bash has read the whole file before it starts.
+#   $1: the dotfiles repo, as owner/repo. Without it, DEFAULT_DOTFILES_REPO
+main() {
+  local dotfiles_repo="${1:-$DEFAULT_DOTFILES_REPO}" exit_code=0 path_is_set=true
+  if [[ -z $TEST_VERSION ]]; then
+    stop "This is only the script part. Make the real file with scripts/build-test-file."
+  fi
+  if [[ -z $dotfiles_repo ]]; then
+    stop "Which dotfiles repo? Run: bash test-dev owner/dotfiles"
+  fi
+  # When the file came through a pipe, the questions still need the keyboard.
+  if [[ ! -t 0 ]] && (: </dev/tty) 2>/dev/null; then
+    exec </dev/tty
+  fi
+
+  stop_at_another_dotyard
+  install_git
+  install_dotyard
+
+  case ":$PATH:" in
+    *":$COMMAND_FOLDER:"*) ;;
+    *)
+      path_is_set=false
+      export PATH="$COMMAND_FOLDER:$PATH"
+      ;;
+  esac
+
+  # When a part of the setup fails, doctor is what the user wants to see next.
+  "$COMMAND_LINK" init "$dotfiles_repo" || exit_code=1
+  echo
+  "$COMMAND_LINK" doctor || exit_code=1
+
+  echo
+  echo "Tested: dotyard $TEST_VERSION"
+  echo "Log:    ${XDG_STATE_HOME:-~/.local/state}/dotyard/dotyard.log"
+  if [[ $path_is_set == false ]]; then
+    echo "To use dotyard in this terminal: export PATH=\"\$HOME/.local/bin:\$PATH\""
+  fi
+  if [[ $exit_code != 0 ]]; then
+    echo "Something isn't right yet: see the errors above. You can run this file again."
+  fi
+  exit "$exit_code"
+}
+
+main "$@"

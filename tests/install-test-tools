@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+#
+# Downloads bats, the program that runs the tests, into a folder.
+# Used by tests/Dockerfile, and by the macOS job in .github/workflows/ci.yml,
+# so every place runs the same version. Needs git and curl.
+#
+#   tests/install-test-tools FOLDER
+#
+# Makes FOLDER/bats/bin/bats. Exit code 1 when the download isn't exactly the version
+# named here.
+
+set -euo pipefail
+
+# To update bats: change the version, and the commit its tag points to.
+readonly BATS_VERSION="v1.14.0"
+readonly BATS_COMMIT="eb7f42f8d608ac693d7a4b67474f6714ea68cfc5"
+
+# Downloads bats and installs it with its own install script.
+# Argument 1: the folder to install bats in.
+# Exit code: 1 when the tag points to another commit than expected.
+install_bats() {
+  local bats_folder="$1" source_folder
+  source_folder="$(mktemp -d)"
+  # advice.detachedHead: no long explanation about checking out a tag.
+  git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$BATS_VERSION" \
+    https://github.com/bats-core/bats-core.git "$source_folder"
+  # A tag can be moved to other code, a commit can't.
+  if [[ $(git -C "$source_folder" rev-parse HEAD) != "$BATS_COMMIT" ]]; then
+    echo "install-test-tools: bats $BATS_VERSION isn't the expected commit" >&2
+    return 1
+  fi
+  "$source_folder/install.sh" "$bats_folder"
+  rm -rf "$source_folder"
+}
+
+if [[ $# -ne 1 ]]; then
+  echo "usage: tests/install-test-tools FOLDER" >&2
+  exit 2
+fi
+
+install_bats "$1/bats"

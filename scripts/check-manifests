@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+#
+# Checks every manifests/<tool>.conf for mistakes: unknown sections, keys,
+# package managers or platforms, wrong values, and fields that only repeat a
+# default. The rules are explained in docs/manifest.md.
+#
+#   scripts/check-manifests [folder]
+#
+# The folder holds manifests/ (default: this repo). Prints one line
+# per problem. Exit codes: 0 no problems, 1 problems found, 2 can't check
+# (there is no manifests folder). Needs nothing but Bash.
+
+set -euo pipefail
+
+# The reader of .conf files, which also has list_has_word, and what each section can
+# have in it: the keys, the package managers and the platforms.
+config_code_folder="$(dirname "${BASH_SOURCE[0]}")/../src/config"
+source "$config_code_folder/read-conf-file.sh"
+for section_file in "$config_code_folder"/sections/*.sh; do
+  # shellcheck source=/dev/null
+  source "$section_file"
+done
+
+# The package managers that install a tool by its own name without a manifest.
+SYSTEM_MANAGERS="pacman apt dnf brew winget"
+
+checked_folder="${1:-$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+checked_file="" # the file being checked, as shown in problems
+problem_count=0
+
+# ─── Small checks that every field uses ──────────────────────────────────
+
+# Prints a problem in the file being checked, and counts it.
+# Argument 1: what is wrong. Argument 2: the number of the line it is on. Left
+# out when the problem is about the whole file.
+report_problem() {
+  local problem="$1" problem_line_number="${2:-}"
+  # The :+ part adds the line number only when there is one.
+  printf '%s: %s\n' "$checked_file${problem_line_number:+:$problem_line_number}" "$problem"
+  problem_count=$((problem_count + 1))
+}
+
+# ─── Manifests ───────────────────────────────────────────────────────────
+
+# The check_..._line functions below each check one line of a manifest that
+# belongs to their section. They only look for lines that repeat a default:
+# read_conf_file checks the values. They read these variables, which check_manifest
+# sets:
+#   tool_name                              from the file name
+#   line_number, platform, key, value      from read_conf_file
+# and count what check_only_defaults needs at the end.
+
+# [[tool]]: platforms and command.
+check_tool_line() {
+  case "$key" in
+    platforms) listed_platforms="$value" ;;
+    command)
+      command_for_all=true
+      check_command_name
+      ;;
+  esac
+}
+
+# [[package]]: package manager = one or more names, or - for part of the OS.
+check_package_line() {
+  package_manager_count=$((package_manager_count + 1))
+  if [[ $value == "$tool_name" ]] && list_has_word "$SYSTEM_MANAGERS" "$key"; then
+    default_package_count=$((default_package_count + 1))
+  fi
+}
+
+# The value of a command line, in [[tool]] or [[command]].
+check_command_name() {
+  if [[ $value == "$tool_name" ]]; then
+    report_problem "command: $value is the default" "$line_number"
+  fi
+}
+
+# [[link]] and [[link.<platform>]]: path in the tool's folder = destination.
+check_link_line() {
+  link_count=$((link_count + 1))
+  # shellcheck disable=SC2016,SC2088
+  if [[ $key == folder && -z $platform && ($value == '$HOME/.config/'"$tool_name" || $value == '~/.config/'"$tool_name") ]]; then
+    default_link_count=$((default_link_count + 1))
+  fi
+}
+
+# Reports a manifest, or a field of it, that says only what the defaults
+# already say. Runs after every line of the manifest is read.
+check_only_defaults() {
+  if [[ $has_fields == false ]]; then
+    report_problem "only repeats the defaults; delete the file"
+  fi
+  # Five: every system package manager.
+  if [[ $default_package_count -eq 5 && $package_manager_count -eq 5 ]]; then
+    report_problem "package: the tool's own name everywhere is the default"
+  fi
+  if [[ $link_count -eq 1 && $default_link_count -eq 1 ]]; then
+    report_problem "link: this link is the default"
+  fi
+  if list_has_word "$listed_platforms" linux &&
+    list_has_word "$listed_platforms" mac &&
+    list_has_word "$listed_platforms" windows; then
+    report_problem "platforms: every platform is the default"
+  fi
+}
+
+# Prints the mistakes read_conf_file finds in the manifest at checked_file,
+# such as an unknown section or a wrong value, and counts them.
+report_reading_mistakes() {
+  local mistakes mistake
+  # Only standard error is kept: that is where the mistakes are.
+  mistakes="$(read_conf_file "$checked_file" manifest 2>&1 >/dev/null)" || true
+  while IFS= read -r mistake; do
+    if [[ -n $mistake ]]; then
+      printf '%s\n' "$mistake"
+      problem_count=$((problem_count + 1))
+    fi
+  done <<<"$mistakes"
+}
+
+# Checks the manifest at checked_file. When it has mistakes, only those are
+# reported: whether it repeats a default is checked once they are corrected.
+check_manifest() {
+  local tool_name conf_lines line_number tool section platform key value
+  local has_fields=false listed_platforms="" command_for_all=false command_per_manager=false
+  local package_manager_count=0 default_package_count=0 link_count=0 default_link_count=0
+  tool_name="${checked_file##*/}"
+  tool_name="${tool_name%.conf}"
+
+  if ! conf_lines="$(read_conf_file "$checked_file" manifest 2>/dev/null)"; then
+    report_reading_mistakes
+    return 0
+  fi
+
+  # tool is always empty in a manifest: the file name says it.
+  while IFS="$CONF_SEPARATOR" read -r line_number tool section platform key value; do
+    if [[ -z $key ]]; then
+      # The [[section]] line itself. An empty [[package]], [[link]] or
+      # [[clone]] means "none", so it says something too.
+      if list_has_word "package link clone" "$section"; then
+        has_fields=true
+      fi
+      continue
+    fi
+    has_fields=true
+    case "$section" in
+      tool) check_tool_line ;;
+      package) check_package_line ;;
+      command)
+        command_per_manager=true
+        check_command_name
+        ;;
+      link) check_link_line ;;
+    esac
+  done <<<"$conf_lines"
+
+  if [[ $command_for_all == true && $command_per_manager == true ]]; then
+    report_problem "command: use either command in [[tool]] or [[command]], not both"
+  fi
+  check_only_defaults
+}
+
+# ─── Check everything ────────────────────────────────────────────────────
+
+if [[ ! -d $checked_folder/manifests ]]; then
+  echo "check-manifests: no manifests folder in $checked_folder" >&2
+  exit 2
+fi
+# From here on, paths such as manifests/fd.conf are right as they are.
+cd "$checked_folder"
+
+manifest_count=0
+for manifest_path in manifests/*; do
+  # An empty folder leaves the pattern itself, which doesn't exist.
+  [[ -e $manifest_path ]] || continue
+  checked_file="$manifest_path"
+  manifest_count=$((manifest_count + 1))
+  if [[ $checked_file == *.conf ]]; then
+    check_manifest
+  else
+    report_problem "isn't named <tool>.conf"
+  fi
+done
+
+if [[ $problem_count -gt 0 ]]; then
+  echo "$problem_count problem(s) in $manifest_count manifests" >&2
+  exit 1
+fi
+echo "$manifest_count manifests are fine"

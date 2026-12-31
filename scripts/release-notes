@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+#
+# Writes release notes in Markdown from the commit messages.
+#
+# Usage:
+#   scripts/release-notes             the changes since the last release
+#   scripts/release-notes X.Y.Z       the whole changelog, with X.Y.Z as the
+#                                     name of the version being released now.
+#                                     With the last version, the changes
+#                                     since it are left out
+#
+# Not part of the released tool. Written for Bash 3.2 and up.
+
+set -euo pipefail
+
+# shellcheck source=scripts/lib/conventional-commits.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/conventional-commits.sh"
+
+# Print the changes of one type as a list under a heading.
+# Arguments: 1 the heading
+#            2 the type of change to list
+#            3 all the changes, as list_changes prints them
+# Prints:    the section, or nothing when no change has that type
+print_section() {
+  local heading="$1" wanted_type="$2" all_changes="$3"
+  local change_type description description_without_number
+  local already_listed=$'\n' section_lines=""
+
+  while IFS=$'\t' read -r change_type description; do
+    if [[ $change_type != "$wanted_type" ]]; then
+      continue
+    fi
+    # A squash message often has the same change twice: as the pull request's
+    # title, ending in its number like " (#12)", and as the commit inside
+    # it. Compare without the number and list the change once.
+    description_without_number="${description% (#*)}"
+    if [[ $already_listed == *$'\n'"$description_without_number"$'\n'* ]]; then
+      continue
+    fi
+    already_listed+="$description_without_number"$'\n'
+    section_lines+="- $description"$'\n'
+  done <<<"$all_changes"
+
+  if [[ -n $section_lines ]]; then
+    printf '### %s\n\n%s\n' "$heading" "$section_lines"
+  fi
+}
+
+# Print the notes of one release. Types that don't change how dotyard works,
+# such as docs and ci, are left out.
+# Arguments: 1 the released commit
+#            2 the version before it, or empty for the first release
+print_notes() {
+  local released_commit="$1" previous_version="$2"
+  local commit_range all_changes notes
+
+  # The first release has nothing before it: read the whole history.
+  commit_range="$released_commit"
+  if [[ -n $previous_version ]]; then
+    commit_range="v$previous_version..$released_commit"
+  fi
+  all_changes="$(list_changes "$commit_range")"
+
+  notes="$(
+    print_section "Breaking changes" breaking "$all_changes"
+    print_section "Features" feat "$all_changes"
+    print_section "Fixes" fix "$all_changes"
+    print_section "Performance" perf "$all_changes"
+  )"
+  echo "${notes:-No changes to how dotyard works.}"
+}
+
+# Print the notes of every release, newest first.
+# Arguments: 1 the version the current commit is released as
+print_changelog() {
+  local version="$1" released_commit="HEAD" previous_version
+
+  # Nothing to release: the version is the last one, so start at its tag.
+  # Starting at the current commit would list that version twice.
+  if [[ $version == "$(version_released_before HEAD)" ]]; then
+    released_commit="v$version"
+  fi
+
+  echo "# Changelog"
+  # Walk back from release to release until there is none before it.
+  while [[ -n $version ]]; do
+    previous_version="$(version_released_before "$released_commit")"
+    printf '\n## %s (%s)\n\n' "$version" "$(git log -1 --format=%cs "$released_commit")"
+    print_notes "$released_commit" "$previous_version"
+    version="$previous_version"
+    released_commit="v$previous_version"
+  done
+}
+
+require_full_history
+if [[ $# -eq 0 ]]; then
+  print_notes HEAD "$(version_released_before HEAD)"
+elif [[ $# -eq 1 && $1 =~ $VERSION_PATTERN ]]; then
+  print_changelog "$1"
+else
+  exit_with_error "give no arguments, or one version like 1.2.3"
+fi

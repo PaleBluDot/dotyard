@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+#
+# A pretend curl, so the command-line tests need no network. fake-machine.bash
+# links it as curl. It only knows the
+# addresses of dotyard's own releases, and serves them from the folder releases/
+# of the fake machine. fake-release.bash fills that folder.
+#
+# Files in the fake machine change what it does:
+#   releases-are-private    every answer is a 404, as for a private repo
+#   download-stops-halfway  half of the archive arrives, then curl fails
+#   github-is-slow          every answer takes 20 seconds
+#
+# Every address is written to command-log.
+
+set -euo pipefail
+
+# This file runs through a link in <fake machine>/commands/.
+FAKE_MACHINE="$(cd "$(dirname "$0")/.." && pwd)"
+RELEASES_FOLDER="$FAKE_MACHINE/releases"
+readonly FAKE_MACHINE RELEASES_FOLDER
+readonly RELEASES_URL="https://github.com/PaleBluDot/dotyard/releases"
+
+# bats waits until nobody has its own output (number 3) open anymore, so a slow
+# answer in the background would hold up the test.
+exec 3>&-
+
+# Prints what dotyard asks curl for with -w: the status, and for a page also the
+# address where curl ended up.
+# Argument 1: the status. Argument 2: the address.
+print_answer() {
+  case "$answer_format" in
+    '%{http_code}') printf '%s' "$1" ;;
+    '%{http_code} %{url_effective}') printf '%s %s' "$1" "$2" ;;
+  esac
+}
+
+# Reads the options dotyard uses.
+output_file="" answer_format="" url=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o) output_file="$2"; shift 2 ;;
+    -w) answer_format="$2"; shift 2 ;;
+    --max-time | --connect-timeout | --speed-limit | --speed-time) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+echo "curl $url" >>"$FAKE_MACHINE/command-log"
+
+if [[ -f $FAKE_MACHINE/github-is-slow ]]; then
+  sleep 20
+fi
+
+if [[ -f $FAKE_MACHINE/releases-are-private ]]; then
+  echo "Not Found" >"$output_file"
+  print_answer 404 "$url"
+  exit 0
+fi
+
+case "$url" in
+  "$RELEASES_URL/latest")
+    if [[ -f $RELEASES_FOLDER/latest ]]; then
+      print_answer 200 "$RELEASES_URL/tag/v$(cat "$RELEASES_FOLDER/latest")"
+    else
+      # GitHub shows the list of releases when there is none.
+      print_answer 200 "$RELEASES_URL"
+    fi
+    ;;
+  "$RELEASES_URL/download/"*)
+    release_file="$RELEASES_FOLDER/${url#"$RELEASES_URL/download/"}"
+    if [[ ! -f $release_file ]]; then
+      echo "Not Found" >"$output_file"
+      print_answer 404 "$url"
+    elif [[ -f $FAKE_MACHINE/download-stops-halfway && $release_file == *.tar.gz ]]; then
+      head -c "$(($(wc -c <"$release_file") / 2))" "$release_file" >"$output_file"
+      echo "curl: (18) transfer closed" >&2
+      exit 18
+    else
+      cp "$release_file" "$output_file"
+      print_answer 200 "$url"
+    fi
+    ;;
+  *)
+    echo "curl: (6) the pretend curl doesn't know $url" >&2
+    exit 6
+    ;;
+esac

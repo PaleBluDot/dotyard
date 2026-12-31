@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+#
+# Builds dotyard and makes the files that a release ships, in dist/:
+#   dotyard                 the standalone script
+#   dotyard-X.Y.Z.tar.gz    the script with its manifests, completions, man page
+#                           and README
+#   dotyard.tar.gz          the same archive under a name that never changes,
+#                           so one download link always gives the latest
+#   bootstrap.ps1           the installer for Windows, as it is in the repo
+#   SHA256SUMS              the checksums of those four files
+#
+# Usage: scripts/package --version X.Y.Z
+#
+# Packaging the same commit again gives exactly the same files.
+# Needs GNU tar, so run it on Linux.
+# Not part of the released tool.
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib/conventional-commits.sh
+source "$REPO_ROOT/scripts/lib/conventional-commits.sh"
+
+[[ $# -eq 2 && $1 == --version && $2 =~ $VERSION_PATTERN ]] ||
+  exit_with_error "usage: scripts/package --version X.Y.Z"
+VERSION="$2"
+OUTPUT_FOLDER="$REPO_ROOT/dist"
+ARCHIVE_FOLDER_NAME="dotyard-$VERSION"
+
+# The folder that becomes the archive is put together in a temporary place,
+# which is removed when the script ends, also after an error.
+STAGING_FOLDER="$(mktemp -d)"
+trap 'rm -rf "$STAGING_FOLDER"' EXIT
+
+# Copy everything the archive holds into the staging folder.
+# manifests/ is left out when it doesn't exist.
+# Arguments: none
+copy_files_to_staging_folder() {
+  local archive_folder="$STAGING_FOLDER/$ARCHIVE_FOLDER_NAME"
+  mkdir "$archive_folder"
+  cp "$OUTPUT_FOLDER/dotyard" "$REPO_ROOT/README.md" "$archive_folder/"
+  if [[ -d $REPO_ROOT/manifests ]]; then
+    cp -R "$REPO_ROOT/manifests" "$archive_folder/"
+  fi
+  "$REPO_ROOT/scripts/build-man-and-completions" --version "$VERSION" --output "$archive_folder"
+}
+
+# Pack the staging folder. An archive normally records who made it, when,
+# and in what order it read the files. All of that is fixed here, so the
+# same commit always gives the same bytes and the same checksum.
+# Arguments: 1 the archive to write
+create_archive() {
+  local archive_path="$1" commit_time
+  commit_time="$(git -C "$REPO_ROOT" log -1 --format=%ct)"
+  # LC_ALL=C sorts names the same way in every language.
+  # gzip -n leaves the current time out of the compressed file.
+  LC_ALL=C tar --create --directory="$STAGING_FOLDER" \
+    --format=ustar --sort=name --mtime="@$commit_time" \
+    --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
+    "$ARCHIVE_FOLDER_NAME" | gzip -n >"$archive_path"
+}
+
+# Start clean, so files from an older version can't end up in a release.
+rm -rf "$OUTPUT_FOLDER"
+mkdir "$OUTPUT_FOLDER"
+
+"$REPO_ROOT/scripts/build" --version "$VERSION" --output "$OUTPUT_FOLDER/dotyard"
+copy_files_to_staging_folder
+create_archive "$OUTPUT_FOLDER/$ARCHIVE_FOLDER_NAME.tar.gz"
+cp "$OUTPUT_FOLDER/$ARCHIVE_FOLDER_NAME.tar.gz" "$OUTPUT_FOLDER/dotyard.tar.gz"
+cp "$REPO_ROOT/bootstrap.ps1" "$OUTPUT_FOLDER/"
+
+# From inside the folder, so SHA256SUMS has plain file names and
+# "sha256sum --check SHA256SUMS" works wherever the files are downloaded.
+cd "$OUTPUT_FOLDER"
+sha256sum dotyard "$ARCHIVE_FOLDER_NAME.tar.gz" dotyard.tar.gz bootstrap.ps1 >SHA256SUMS

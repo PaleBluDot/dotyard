@@ -1,0 +1,21 @@
+# Settings for shellcheck, which looks for mistakes in shell scripts.
+# tests/run lint uses this file and asks for warnings and errors only
+# (--severity=warning; this file has no setting for that). The milder notes
+# are about style, not about mistakes.
+
+# Follow "source" lines into other files.
+external-sources=true
+
+# Rules that are off, each with the reason. Everything else is on.
+
+# "~" inside quotes doesn't become the home folder. dotyard does that on
+# purpose: it prints ~/... in messages, and compares it as text.
+disable=SC2088
+
+# "Variable is never used". dotyard's files and the tests set variables that
+# another file reads, and shellcheck looks at one file at a time.
+disable=SC2034
+
+# "grep -q after a pipe can fail when the first command is still writing".
+# dotyard only does this with a few short lines, which are written in one go.
+disable=SC2337

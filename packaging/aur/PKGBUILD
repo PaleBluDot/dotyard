@@ -1,0 +1,42 @@
+# Maintainer: PaleBluDot <PaleBluDot@users.noreply.github.com>
+#
+# Arch Linux package for dotyard, for the AUR.
+#
+# This is a template: scripts/build-packages fills in the version and the
+# checksum. How to use the result, and why it can't be published yet, is in
+# docs/packaging.md.
+
+pkgname=dotyard
+pkgver=@VERSION@
+# Goes up when only this recipe changes, and back to 1 for a new version.
+pkgrel=1
+pkgdesc='Install, link and manage the tools in your dotfiles repo'
+# A Bash script runs on every kind of processor.
+arch=('any')
+url='https://github.com/PaleBluDot/dotyard'
+# There is no "license" line because dotyard has no license yet.
+
+depends=('bash' 'git')
+optdepends=('gum: checkbox lists on the setup screen')
+
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('@SHA256@')
+
+# Puts the files where they go on the system. makepkg has already checked and
+# unpacked the archive in $srcdir, and packs what this puts in $pkgdir.
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  # install -D also makes the folders on the way.
+  install -Dm755 dotyard "$pkgdir/usr/bin/dotyard"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/dotyard/README.md"
+
+  install -d "$pkgdir/usr/share/dotyard"
+  cp -r manifests "$pkgdir/usr/share/dotyard/"
+
+  # Each shell looks for completions in its own folder.
+  install -Dm644 man/dotyard.1 "$pkgdir/usr/share/man/man1/dotyard.1"
+  install -Dm644 completions/dotyard.bash "$pkgdir/usr/share/bash-completion/completions/dotyard"
+  install -Dm644 completions/_dotyard "$pkgdir/usr/share/zsh/site-functions/_dotyard"
+  install -Dm644 completions/dotyard.fish "$pkgdir/usr/share/fish/vendor_completions.d/dotyard.fish"
+}

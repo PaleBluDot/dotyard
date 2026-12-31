@@ -42,7 +42,7 @@ packages, shell completions, and written records of design decisions.
 
 | Decision | When |
 |---|---|
-| Pure Bash. No Node, Python or build step | 2026-12-27 |
+| Pure Bash. No Node or Python. Small files in `src/`, combined into one file for releases | 2026-12-27, 2026-12-30 |
 | Works on Bash 3.2, so macOS's own `/bin/bash` is enough | README |
 | Runs on Linux, macOS, and Windows through Git Bash. No WSL | README |
 | Its own repo, separate from the configs | 2026-10-23 |
@@ -50,11 +50,14 @@ packages, shell completions, and written records of design decisions.
 | Setup is interactive: you choose what each machine gets | 2026-10-28 |
 | Hooks are the extension system, and can be in any language | 2026-10-28 |
 | `theme-set` stays in the dotfiles repo's `bin/`, and dotyard has its own copy built in | 2026-10-28, 2026-12-30 |
-| The first version is a straight port of `dotfiles.sh`: same behaviour, one script file | 2026-12-30 |
+| The first version is a straight port of `dotfiles.sh`: same behaviour, as small files in `src/`, combined into one file for releases | 2026-12-30 |
 | Version numbers start over instead of going on to v3.0.0 | 2026-12-30 |
 | Pavel does the system design, Claude writes the code | 2026-12-30 |
 | Runs also show up in `journalctl`, so a server can send them to Graylog | 2026-12-30 |
 | mise, npm, cargo and other language tools are package manager options | 2026-12-30 |
+| Folders in `config/` are the tools. dotyard ships a manifest per tool, and the user changes locations in `config.yml` | 2026-12-30 |
+| Manifests list packages by package manager, not by platform | 2026-12-30 |
+| General hooks ship with dotyard. Personal ones live in `~/.config/dotyard/hooks/` | 2026-12-30 |
 | Every commit on `main` is signed, with no bypass | 2026-12-28 |
 | No license for now | 2026-12-27 |
 | The name is `dotyard`. It shares no files, folders, commands or environment variables with `dotfiles` | 2026-12-30 |
@@ -83,10 +86,10 @@ run only when the dotfiles repo has the files for them:
 
 ## 4. What dotyard reads
 
-> **Pinned, may change (2026-12-30):** drop the manifest. One file just lists
-> package names, and each tool has its own install script, loaded the way hooks
-> are today. This would replace [Manifest per tool](#manifest-per-tool). The
-> rest of this section describes the current script.
+> **Changing (2026-12-30):** the new version has one small manifest per tool,
+> and only when the defaults are wrong. See
+> [Manifest per tool](#manifest-per-tool). The rest of this section describes
+> the current script.
 
 Your dotfiles repo needs no changes for the first version:
 
@@ -212,13 +215,14 @@ list exists for pacman only; apt, dnf and brew still need it.
 
 For the new version:
 
-- [ ] Decide how hooks are versioned and updated
+- [x] General hooks ship with dotyard, so they are versioned and updated with it
 - [ ] Document the interface and keep it stable
 - [ ] Let a hook say which platforms it supports, so a tool shows up only
       where it can be installed
 - [ ] Allow hooks in any language, not only `.sh`
-- [ ] Decide on shared hooks. The GitHub-release installers for aether,
-      massCode, superfile, espanso and warp would help anyone
+- [x] Shared hooks: general ones ship with dotyard, such as the installers for
+      aether, massCode, superfile, espanso and warp. Personal ones live in
+      `~/.config/dotyard/hooks/`
 
 ## 8. Platforms and first run
 
@@ -233,8 +237,7 @@ For the new version:
 The distro comes from `/etc/os-release`, not from which commands exist.
 
 Tools can also come from mise, npm, cargo and other language package managers.
-How a tool picks one depends on whether the manifest stays, see
-[What dotyard reads](#4-what-dotyard-reads).
+The order is in [Manifest per tool](#manifest-per-tool).
 
 **Linux and macOS:** `curl … | bash` checks for git, puts dotyard in
 `~/.local/share/dotyard`, links `~/.local/bin/dotyard`, and restarts from that
@@ -270,10 +273,66 @@ pick a theme, pick a login shell.
 
 ### Manifest per tool
 
-Each tool's folder describes itself: paths per OS, and packages per manager or
-clone and build. Real package-manager keys replace the `aur/` prefix: pacman,
-yay and paru on Arch; winget, choco and scoop on Windows. `add` then writes
-every platform, not only the current one. `doctor` explains a wrong field.
+Designed with Pavel on 2026-12-30. Manifests are part of dotyard, not of the
+user's dotfiles repo. The user changes a location in `config.yml`.
+
+```text
+dotyard repo:   dotyard                  the script
+                manifests/<tool>.yml     where a tool's config goes, its packages
+                hooks/<tool>.sh          general extra steps
+dotfiles repo:  config/<tool>/           configs, one folder per tool
+user:           ~/.config/dotyard/       config.yml, personal hooks, and shared
+                                         files that aren't a tool (shell, ...)
+```
+
+For each tool, the first of these that has an answer is used:
+
+1. The user's `config.yml`.
+2. dotyard's `manifests/<tool>.yml`.
+3. The default: `config/<name>` links to `~/.config/<name>`, and the package has
+   the folder's name. In today's manifest, 37 of the 54 tools already use only
+   that kind of link.
+
+- Every folder in the dotfiles repo's `config/` is a tool, unless it's archived.
+- A manifest for a tool the user doesn't have does nothing.
+- A manifest has the same fields as an entry today. It lists only what differs
+  from the default.
+- A destination outside `$HOME` is still a root-owned copy.
+- Finding a tool doesn't install it. Each machine still picks its own in
+  `config.yml`.
+- Folders in `~/.config` that dotyard doesn't manage are listed, so they can be
+  added. They are never taken over automatically, because they can hold app
+  data and logins.
+- `dotyard archive <tool>` moves the config folder to the archive. The manifest
+  stays, since it belongs to dotyard.
+- Folders that aren't tools can only move once the old `dotfiles` script is
+  retired, or as copies, because it still reads `config/shell` and
+  `config/theme`.
+
+**Packages** are listed by package manager, not by platform: pacman, yay, paru,
+apt, dnf, brew, winget, choco, scoop, mise, npm and cargo. This replaces the
+`aur/` prefix. When several work on a machine, the system's own package manager
+goes first, then yay or paru, mise, cargo and npm.
+
+```yaml
+package:
+  pacman: fd
+  apt: fd-find
+  dnf: fd-find
+  brew: fd
+  winget: sharkdp.fd
+```
+
+**Hooks** are split the same way as manifests. General ones, such as the espanso
+and superfile installers, ship with dotyard in `hooks/`. Personal ones, such as
+`secureboot` and `omarchy`, are the user's, in `~/.config/dotyard/hooks/`.
+
+Still open:
+
+- Whether `config.yml` changes should follow the user to other machines. Today
+  that file is per machine and never committed. Suggestion: keep it that way.
+- When a tool has both a dotyard hook and a personal one: run both, or only the
+  personal one.
 
 ### Install order
 
@@ -391,10 +450,9 @@ and Homebrew core. They need:
 | Git history | Keep it with `git filter-repo`, or start fresh | Start fresh. Version numbers start over anyway, and the old history stays in the dotfiles repo |
 | Version number | Continue from v2.31.x, or start at 1.0.0-alpha | Start at 1.0.0-alpha, since version numbers start over |
 | Updates | One `update`, or `update` and `self-update` | Two |
-| Reading YAML | Keep `yq`, or a simpler format Bash can read | Keep `yq` for the port. A plain list Bash can read after that, if the manifest goes |
+| Reading YAML | Keep `yq`, or a simpler format Bash can read | Keep `yq`, since manifests stay YAML |
 | Setup screen | Keep `gum`, or write our own | `gum` for the port, then test our own against it |
 | Links and installs | Our own code, or build on stow, dotbot or mise | Our own. Stow doesn't fit the current folder layout |
-| Shared hooks | In dotyard, or only in each dotfiles repo | Later |
 | Releases in the dotfiles repo | Keep, or stop | Stop once the script has left |
 | License | MIT or Apache-2.0 | MIT, before it goes public |
 
@@ -439,10 +497,10 @@ Everything Pavel commented on pull request 1 (2026-12-30), to come back to.
 |---|---|
 | Will it work exactly like the current `dotfiles.sh`? | **To check.** Pavel tries it for real once it is merged |
 | Claude does the work, Pavel directs it and does the system design | **Done**, in [Goal](#1-goal) |
-| Maybe no manifest: one file that lists package names, and an install script per tool, loaded like hooks | **To design.** Pinned in [What dotyard reads](#4-what-dotyard-reads) |
-| Put a pin on the manifest fields for now | **Pinned.** Goes with the point above |
+| Maybe no manifest: one file that lists package names, and an install script per tool, loaded like hooks | **Designed.** One small manifest per tool instead, in [Manifest per tool](#manifest-per-tool) |
+| Put a pin on the manifest fields for now | **Designed.** Goes with the point above |
 | Make the command line more like atuin's | **Later**, once the merged version is checked. See [Commands](#5-commands) |
 | Runs should show up in `journalctl`, so a server can send them to Graylog | **To build.** See [Output and logging](#output-and-logging) |
-| 3.0 is changing and starts from scratch, with a proper way to do version control and "updating for actions" | **To design.** Version numbers start over. Still to ask: does "actions" mean hooks or GitHub Actions? |
-| mise, npm, cargo and other language tools as package managers | **To design.** May not matter if the manifest goes |
+| 3.0 is changing and starts from scratch, with a proper way to do version control and "updating for actions" | **To design.** Version numbers start over |
+| mise, npm, cargo and other language tools as package managers | **Designed.** Manifests list packages by package manager, in [Manifest per tool](#manifest-per-tool) |
 | Answer the open questions right away | **Waiting for Pavel.** Suggestions are in [Still to decide](#15-still-to-decide) |

@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+#
+# A pretend package manager, so the command-line tests install nothing and
+# need no network. fake-machine.bash links it as apt, apt-get, apt-cache, apt-mark, dpkg,
+# dpkg-query and brew. It only knows the calls dotyard makes.
+#
+# "Installing" a package makes an empty file in installed-packages/, another one in
+# installed-with-<package manager>/, and a small program in installed-programs/.
+# Removing it deletes them. Every call is written to command-log, for tests that check what
+# was run.
+#
+# These packages act in another way:
+#   no-such-package       can't be installed
+#   other-name-package    installs nothing with this name, and reports no error
+#   ctrl-c-package        Ctrl-C reaches dotyard too, and the package manager ends
+#                         with an exit code of its own, as apt does
+#   fails-halfway-package installs nothing, and the package manager stops with an error
+#   ctrl-c-alone-package  only the package manager gets the Ctrl-C
+#   ctrl-c-finished-package  Ctrl-C reaches dotyard, but the package is installed
+#   closed-terminal-package  dotyard gets the signal of a closed terminal, but this package
+#                         and the ones after it are installed
+#   held-package          dpkg says that the user keeps it at this version
+#
+# A test can write in the file needed-by/<package> which other packages need it, one per
+# line. apt removes those with it.
+#
+# A test can put shell code in the file during-apt-update. It runs while apt refreshes its
+# package lists, for what the user does at that moment.
+#
+# One call can have several packages. They are installed in that order, so the ones before
+# a package that stops the call are installed. Only for no-such-package, apt installs
+# nothing at all.
+
+set -euo pipefail
+
+# This file runs through a link in <fake machine>/commands/.
+FAKE_MACHINE="$(cd "$(dirname "$0")/.." && pwd)"
+COMMAND_NAME="$(basename "$0")"
+readonly FAKE_MACHINE COMMAND_NAME
+
+# Prints the program a package brings. Only fd has another name on Debian.
+# Argument 1: the package name.
+program_of_package() {
+  case "$1" in
+    fd-find) echo "fdfind" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# Pretends to install a package.
+# Argument 1: the package name.
+install_package() {
+  local program_path
+  program_path="$FAKE_MACHINE/installed-programs/$(program_of_package "$1")"
+  mkdir -p "$FAKE_MACHINE/installed-with-$COMMAND_NAME"
+  touch "$FAKE_MACHINE/installed-packages/$1" "$FAKE_MACHINE/installed-with-$COMMAND_NAME/$1"
+  printf '#!/bin/sh\necho "pretend program 1.0"\n' >"$program_path"
+  chmod 755 "$program_path"
+}
+
+# Pretends to install the packages of one call, in their order.
+# Arguments: the ones of the call.
+install_packages_of_call() {
+  local package
+  # The packages come after the word install.
+  while [[ $1 != install ]]; do
+    shift
+  done
+  shift
+  if [[ $COMMAND_NAME == apt && " $* " == *" no-such-package "* ]]; then
+    exit 1
+  fi
+  for package in "$@"; do
+    case "$package" in
+      # An option, such as -y.
+      -*) ;;
+      no-such-package | fails-halfway-package) exit 1 ;;
+      other-name-package) ;;
+      ctrl-c-package)
+        kill -s INT "$PPID"
+        exit 100
+        ;;
+      ctrl-c-finished-package)
+        install_package "$package"
+        kill -s INT "$PPID"
+        ;;
+      closed-terminal-package)
+        kill -s HUP "$PPID"
+        install_package "$package"
+        ;;
+      ctrl-c-alone-package) kill -s INT "$$" ;;
+      *) install_package "$package" ;;
+    esac
+  done
+}
+
+# Pretends to remove a package.
+# Argument 1: the package name.
+remove_package() {
+  rm -f "$FAKE_MACHINE/installed-packages/$1" "$FAKE_MACHINE/installed-with-$COMMAND_NAME/$1"
+  rm -f "$FAKE_MACHINE/installed-programs/$(program_of_package "$1")"
+}
+
+# Prints the installed packages that need a package, one per line.
+# Argument 1: the package name.
+list_packages_that_need() {
+  local package
+  if [[ -f $FAKE_MACHINE/needed-by/$1 ]]; then
+    while read -r package; do
+      if is_package_installed "$package"; then
+        echo "$package"
+      fi
+    done <"$FAKE_MACHINE/needed-by/$1"
+  fi
+}
+
+# Pretends to remove packages with apt, which also removes what needs them.
+# Argument 1: the package name.
+remove_package_with_apt() {
+  local package
+  for package in $(list_packages_that_need "$1") "$1"; do
+    remove_package "$package"
+  done
+}
+
+# Prints what apt-get would remove together with a package, and changes nothing.
+# Argument 1: the package name.
+show_what_apt_would_remove() {
+  local package
+  for package in $(list_packages_that_need "$1") "$1"; do
+    echo "Remv $package [1.0]"
+  done
+}
+
+# Prints every package of apt with its version and status, one per line.
+list_apt_packages_with_status() {
+  local package wanted_state
+  for package in $(list_packages_installed_with apt); do
+    # A test can take a package away by its file.
+    is_package_installed "$package" || continue
+    wanted_state=install
+    if [[ $package == held-package ]]; then
+      wanted_state=hold
+    fi
+    echo "$package 1.0 $wanted_state ok installed"
+  done
+}
+
+# Checks whether a package was installed with install_package.
+# Argument 1: the package name.
+# Exit code: 0 when it was, 1 when it wasn't.
+is_package_installed() {
+  [[ -f $FAKE_MACHINE/installed-packages/$1 ]]
+}
+
+# Prints the packages that one package manager installed, one per line.
+# Argument 1: apt or brew.
+list_packages_installed_with() {
+  local package_file
+  for package_file in "$FAKE_MACHINE/installed-with-$1"/*; do
+    # Without any package, the * stays a *.
+    if [[ -f $package_file ]]; then
+      basename "$package_file"
+    fi
+  done
+}
+
+# Prints what dpkg knows about every installed package: status, name, priority,
+# section and dependencies, with tabs between. A test can put the last three in the
+# file package-details/<package>.
+describe_installed_packages() {
+  local package details
+  for package in $(list_packages_installed_with apt); do
+    details=$'optional\tutils\t'
+    if [[ -f $FAKE_MACHINE/package-details/$package ]]; then
+      details="$(cat "$FAKE_MACHINE/package-details/$package")"
+    fi
+    printf 'installed\t%s\t%s\n' "$package" "$details"
+  done
+}
+
+echo "$COMMAND_NAME $*" >>"$FAKE_MACHINE/command-log"
+# Names of the old dotfiles script's variables that reached this program.
+# There must be none: see old-dotfiles-script.bats.
+env | grep '^DOTFILES' >>"$FAKE_MACHINE/old-variables-log" || true
+
+# The package name is always the last word of the call.
+package_name="${*: -1}"
+
+case "$COMMAND_NAME $*" in
+  "apt "*" update")
+    if [[ -f $FAKE_MACHINE/during-apt-update ]]; then
+      # shellcheck disable=SC1091  # the test makes this file
+      source "$FAKE_MACHINE/during-apt-update"
+    fi
+    ;;
+  "apt "*" install "* | "brew install "*) install_packages_of_call "$@" ;;
+  "apt "*" remove "*) remove_package_with_apt "$package_name" ;;
+  "apt-get -s "*" remove "*) show_what_apt_would_remove "$package_name" ;;
+  "brew uninstall "*) remove_package "$package_name" ;;
+  # Only the two calls for all packages end in \n instead of a package.
+  "dpkg-query "*'${Status}\n') list_apt_packages_with_status ;;
+  "dpkg-query "*'\n') describe_installed_packages ;;
+  "dpkg-query "*)
+    is_package_installed "$package_name" || exit 1
+    if [[ $package_name == held-package ]]; then
+      echo "hold ok installed 1.0"
+    else
+      echo "install ok installed 1.0"
+    fi
+    ;;
+  "brew list --versions "*)
+    is_package_installed "$package_name" || exit 1
+    echo "$package_name 1.0"
+    ;;
+  "apt-mark showmanual") list_packages_installed_with apt ;;
+  "brew leaves "*) list_packages_installed_with brew ;;
+  # No pretend apps.
+  "brew list --cask "*) ;;
+  "apt-cache policy "*) echo "  Candidate: 1.0" ;;
+  "brew info "*) echo "==> $package_name: stable 1.0 (bottled)" ;;
+  # dpkg and the other brew calls ask which package owns a program: none.
+  *) exit 1 ;;
+esac

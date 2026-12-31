@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#
+# A pretend logger, so the tests can see what dotyard sends to the system's
+# journal without writing in a real one. Every call becomes one line in
+# <fake machine>/journal, with all its arguments.
+
+set -euo pipefail
+
+# This file runs through a link in <fake machine>/commands/.
+FAKE_MACHINE="$(cd "$(dirname "$0")/.." && pwd)"
+readonly FAKE_MACHINE
+
+echo "$*" >>"$FAKE_MACHINE/journal"
