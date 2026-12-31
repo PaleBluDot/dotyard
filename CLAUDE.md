@@ -118,20 +118,34 @@ docs say what works today.
    builder or refactorer fixes that, and it reads the fix too. Only then is it committed
    and pushed, and the pull request opened if there is none. Only bringing `dev` in without
    conflicts needs no look.
-3. **`reviewer`** leads the review of the pull request. It calls the specialists the change needs:
-   `security-reviewer`, `code-reviewer` and `usability-reviewer`. It writes one report. None of
-   them changes anything.
-4. **`refactorer`** fixes and simplifies from that report, on the same branch.
-   Each of its commits goes through step 2 first.
+3. **`reviewer`** only hands the pull request to the specialists it needs: `security-reviewer`,
+   `code-reviewer` and `usability-reviewer`. It passes their answers on to the lead, with the
+   paths of their reports. None of them changes anything.
+4. **`refactorer`** gets those paths from the lead and reads the reports. It checks each
+   finding in the code, then fixes and simplifies on the same branch. Each of its commits goes
+   through step 2 first. The lead asks the owner first about a finding on how dotyard should
+   work, and about a disagreement between specialists. When the refactorer reports one that it
+   left alone, the lead asks the owner before the commit.
 5. It is squashed into `dev`, once the checks pass. Then the full tests run on the pull
    request into `main`. When one fails, fixing it comes first.
 
-The refactorer never runs without a report from the reviewer, and neither starts
-while the pull request is still being built.
+The refactorer never runs without the reports of a review, and neither the reviewer nor the
+refactorer starts while the pull request is still being built.
+
+**Full reports go in files, so that the main conversation stays small.** Each specialist
+saves its complete report in the shared scratchpad, in the folder that the lead or the
+reviewer names. It answers in at most 15 lines: the result, the number of findings of each
+weight, the path, and one line for each critical or high finding and each decision for the
+owner. The reviewer passes those answers on, also in at most 15 lines. The builder and the
+refactorer do the same with a long report. Pass on the path, not the text.
 
 The owner starts `/finish-pr` (steps 3 to 5 for one pull request), `/final-review`
 (everything, before `dev` goes into `main`) and `/fix-breaks` (sorts a list of breaks
 and fixes what the owner picks).
+
+**The final review only fixes bugs that cause trouble when dotyard runs.** Anything else that is
+found but works as it is becomes a task for the next release. After a release, only critical
+bugs get a hotfix.
 
 When simple to use and simple code don't agree, simple to use wins.
 
@@ -139,9 +153,10 @@ Subagents work in Claude Code's own worktrees, in `.claude/worktrees/`. Remove e
 one when its work is pushed. Run at most five subagents at once, and at
 most four that build or refactor. **The fifth place is only for a review agent**:
 `reviewer` or one of its specialists. Specialists count too, so start a `reviewer` only
-when there is room for the whole review. Together with its specialists it takes two or
-three places for a pull request, and four for the final review. A `code-reviewer` that looks before a commit goes first. An agent that has
-reported and stopped takes no place.
+when there is room for the whole review. Together with its specialists it takes two to
+four places for a pull request or a list of breaks, and four for the final review. A
+`code-reviewer` that looks before a commit goes first. An agent that has reported and
+stopped takes no place.
 
 **Start the title of every subagent with the name of its agent**, then the task, such as
 "Builder: Fix the setup steps" or "Code reviewer: Check fonts and repos". Use the same names in
