@@ -97,8 +97,9 @@ docs say what works today.
 
 - `main` is what users get. Work goes into `dev`, in small pull requests that do one
   thing. Split big changes by area, so that nothing has to wait for them.
-- Commit, push or open a pull request only when the owner asks, or when your task
-  says so.
+- For work the owner asked for, the lead commits, pushes and opens the pull request into `dev`
+  without asking, and says plainly what isn't done. A subagent does so only when its task says
+  so.
 - **Never approve or complete a pull request on your own.** Only the owner decides
   that, and only for the one they name. It is always a squash, never a merge commit.
 - A pull request from `dev` into `main` is the owner's alone. Completing it
@@ -126,7 +127,9 @@ docs say what works today.
   notice. A subagent reports such a choice to the lead.
 - Threads make the changes themselves, in the local files on the owner's computer. Work only
   goes to the owner's own dotyard session when a thread can't reach those files.
-- That session finishes v0.1.0 first. Until then, no thread starts on other code.
+- Until v0.1.0 is out, only bugs that break a run are fixed. Everything else becomes a task
+  in the section Next in Todoist.
+- Keep this file up to date: a new or changed rule from the owner goes in it right away.
 
 ## How a change gets into dev
 
