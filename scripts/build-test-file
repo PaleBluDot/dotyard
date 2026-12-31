@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+#
+# Makes dist/test-dev: one file with dotyard in it, to test this version on a new computer
+# without a login. See docs/test-dev.md. Not part of a release.
+#
+# Usage: scripts/build-test-file [owner/dotfiles]
+# Argument 1: the dotfiles repo that the file uses when the user names none.
+# Exit code: not 0 when something failed.
+
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+dotfiles_repo="${1:-}"
+output_file="$repo_root/dist/test-dev"
+
+if [[ -n $dotfiles_repo && ! $dotfiles_repo =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then
+  echo "usage: scripts/build-test-file [owner/dotfiles]" >&2
+  exit 2
+fi
+
+# The version is the commit, so that a report says what was tested.
+test_version="$(git -C "$repo_root" log -1 --format=%h)"
+if [[ -n $(git -C "$repo_root" status --porcelain -- src manifests scripts) ]]; then
+  test_version+="-changed"
+fi
+
+# Build dotyard as one file, and put it next to its manifests, as in a release.
+staging_folder="$(mktemp -d)"
+trap 'rm -rf "$staging_folder"' EXIT
+mkdir -p "$repo_root/dist" "$staging_folder/dotyard"
+"$repo_root/scripts/build" --version "0.0.0-dev.$test_version" --output "$staging_folder/dotyard/dotyard"
+cp -R "$repo_root/manifests" "$staging_folder/dotyard/"
+# Without the name of the user who builds it.
+tar --owner=0 --group=0 --numeric-owner -czf "$staging_folder/dotyard.tar.gz" -C "$staging_folder/dotyard" .
+base64 <"$staging_folder/dotyard.tar.gz" >"$staging_folder/archive.txt"
+
+# Fill in the empty places of the script part.
+while IFS= read -r line; do
+  case "$line" in
+    'readonly TEST_VERSION=""') echo "readonly TEST_VERSION=\"$test_version\"" ;;
+    'readonly DEFAULT_DOTFILES_REPO=""') echo "readonly DEFAULT_DOTFILES_REPO=\"$dotfiles_repo\"" ;;
+    *"<<'DOTYARD_ARCHIVE'")
+      printf '%s\n' "$line"
+      cat "$staging_folder/archive.txt"
+      ;;
+    *) printf '%s\n' "$line" ;;
+  esac
+done <"$repo_root/scripts/test-dev" >"$output_file"
+
+bash -n "$output_file"
+echo "$output_file (dotyard $test_version)"
