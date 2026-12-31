@@ -104,6 +104,8 @@ docs say what works today.
 - A pull request from `dev` into `main` is the owner's alone. Completing it
   publishes a release.
 - Conventional Commits, in commits and pull request titles. Commits are signed.
+- Branches follow the same types: `feat/first-run`, `fix/system-files`, `docs/road-map`.
+  Never `claude/...`, whatever name a session was given.
 - No Claude co-author, session link or "Generated with" line anywhere.
 - No force-push, and no direct push to `main` or `dev`.
 - Don't change repo settings, rulesets or visibility. Don't add a license, and don't
