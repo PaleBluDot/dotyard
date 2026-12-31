@@ -237,7 +237,7 @@ clone_dotfiles_repo() {
   if ! init_folder_is_empty; then
     stop_at_incomplete_repo
   fi
-  log error "couldn't clone $address. Is it private? Log in with: gh auth login, or use its SSH address, such as git@github.com:owner/repo.git"
+  log error "couldn't clone $address (see above). Is this computer online? If the repo is private, log in with: gh auth login, or use its SSH address, such as git@github.com:owner/repo.git"
   exit 1
 }
 
@@ -311,8 +311,12 @@ cmd_init() {
     log error "init takes one address (got $# words)"
     exit 2
   fi
-  if ! command -v git >/dev/null 2>&1; then
-    log error "git isn't installed; run: dotyard doctor fix"
+  if ! git_works; then
+    if [[ $DOTYARD_OS == macos ]]; then
+      log error "git isn't installed; run: xcode-select --install"
+    else
+      log error "git isn't installed; run: dotyard doctor fix"
+    fi
     exit 1
   fi
   set_init_folder

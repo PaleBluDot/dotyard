@@ -21,6 +21,10 @@ This downloads the latest release, checks its checksum, puts it in
 `curl` and `tar`. `~/.local/bin` has to be on your `PATH`; the installer tells you
 how if it isn't.
 
+dotyard itself needs git. On Linux, `dotyard doctor fix` installs it. On a Mac,
+install [Homebrew](https://brew.sh) first: it brings git along, and dotyard installs
+your tools with it. For only git, run `xcode-select --install`.
+
 An older install is only deleted when it is a release you didn't change. A git
 clone, or a release with your own changes, is kept next to the new one as
 `dotyard.old`, and the installer says so.

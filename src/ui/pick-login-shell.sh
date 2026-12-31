@@ -1,14 +1,19 @@
 # Step 3 of the setup screen: the login shell, and its line in the summary.
 
-# Prints the shells that can be chosen here, one per line. Nothing on Windows, which
-# has no login shell.
+# Prints the shells that can be chosen here, one per line: the ones in the dotfiles repo,
+# which dotyard can install, the ones that are installed already, and always the login shell
+# of now, so that Enter keeps it. Nothing on Windows, which has no login shell.
 list_shells_to_pick() {
-  local shell_name
+  local shell_name login_shell
   if [[ $PLATFORM == windows ]]; then
     return 0
   fi
+  login_shell="$(print_login_shell)"
   for shell_name in $CONF_SHELLS; do
-    if tool_is_used_here "$shell_name"; then
+    if [[ $shell_name == "$login_shell" ]]; then
+      echo "$shell_name"
+    elif tool_is_used_here "$shell_name" &&
+      { tool_exists "$shell_name" || print_program_path "$shell_name" >/dev/null; }; then
       echo "$shell_name"
     fi
   done

@@ -589,6 +589,34 @@ make_pretend_chsh() {
   assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" $'\nshell = zsh'
 }
 
+@test "a login shell that isn't installed is only listed when it is in the dotfiles repo" {
+  local program_path
+  # Everything on this machine except zsh and fish.
+  mkdir "$FAKE_MACHINE/other-programs"
+  for program_path in /bin/* /usr/bin/* /usr/local/bin/*; do
+    case "${program_path##*/}" in
+      zsh | fish) ;;
+      *) ln -sf "$program_path" "$FAKE_MACHINE/other-programs/" ;;
+    esac
+  done
+  FAKE_PATH="$FAKE_MACHINE/commands:$FAKE_MACHINE/installed-programs:$FAKE_MACHINE/other-programs"
+  mkdir "$DOTFILES_REPO/config/fish"
+  touch "$DOTFILES_REPO/config/fish/config.fish"
+  # Enter for the tools and the required tools, then q at the list of login shells.
+  run dotyard_with_answer $'\n\nq'
+  assert_contains "$output" "Login shell"
+  assert_contains "$output" ") bash"
+  assert_contains "$output" ") fish"
+  assert_not_contains "$output" "zsh"
+
+  # The login shell of now is always there, and Enter keeps it.
+  printf '#!/bin/sh\necho "me:x:1000:1000::/home/me:/somewhere/zsh"\n' >"$FAKE_MACHINE/commands/getent"
+  chmod 755 "$FAKE_MACHINE/commands/getent"
+  run dotyard_with_answer $'\n\nq'
+  assert_contains "$output" ") zsh"
+  assert_contains "$output" "Enter = zsh"
+}
+
 @test "Ctrl-C at a question says that nothing changed" {
   local files_before
   files_before="$(describe_home_and_repo)"

@@ -312,8 +312,8 @@ EOF
 }
 
 @test "init says to remove the new folder when git init fails" {
-  # A pretend git that can't make a repo.
-  printf '#!/bin/sh\nexit 1\n' >"$FAKE_MACHINE/commands/git"
+  # A pretend git that can't make a repo. dotyard first asks for its version.
+  printf '#!/bin/sh\ncase " $* " in *" --version "*) exit 0 ;; esac\nexit 1\n' >"$FAKE_MACHINE/commands/git"
   chmod 755 "$FAKE_MACHINE/commands/git"
   run --separate-stderr dotyard init
   assert_exit_code 1
@@ -598,4 +598,45 @@ EOF
   # Nothing was cloned or made.
   assert_nothing_at "$FAKE_HOME/dotfiles"
   assert_nothing_at "$FAKE_HOME/Projects"
+}
+
+@test "init and doctor say how to install git when it is there but doesn't work" {
+  # As on a new Mac, where git only offers to install the real one.
+  printf '#!/bin/sh\necho "xcode-select: note: no developer tools were found" >&2\nexit 1\n' >"$FAKE_MACHINE/commands/git"
+  printf '#!/bin/sh\nif [ "$1" = -s ]; then echo Darwin; else PATH=/usr/bin:/bin uname "$@"; fi\n' >"$FAKE_MACHINE/commands/uname"
+  chmod 755 "$FAKE_MACHINE/commands/git" "$FAKE_MACHINE/commands/uname"
+  run --separate-stderr dotyard init someone/dots
+  assert_exit_code 1
+  assert_contains "$stderr" "git isn't installed; run: xcode-select --install"
+  assert_not_contains "$stderr" "private"
+  assert_nothing_at "$FAKE_HOME/dotfiles"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  assert_contains "$stderr" "git: not installed; run: xcode-select --install"
+
+  # Not on a Mac.
+  skip_on_macos
+  rm "$FAKE_MACHINE/commands/uname"
+  run --separate-stderr dotyard init someone/dots
+  assert_exit_code 1
+  assert_contains "$stderr" "git isn't installed; run: dotyard doctor fix"
+  run --separate-stderr dotyard doctor
+  assert_contains "$stderr" "git: not installed (dotyard doctor fix repairs this)"
+}
+
+@test "a mistake in the gitconfig doesn't count as a missing git" {
+  printf '[alias\n' >"$FAKE_HOME/.gitconfig"
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 1
+  assert_contains "$output$stderr" "bad config line 1 in file $FAKE_HOME/.gitconfig"
+  assert_not_contains "$output$stderr" "git isn't installed"
+  assert_nothing_at "$FAKE_HOME/dotfiles"
+  run --separate-stderr dotyard doctor
+  assert_exit_code 1
+  assert_contains "$stderr" "bad config line 1 in file $FAKE_HOME/.gitconfig"
+  assert_contains "$stderr" "git: it can't read its settings; to see where the mistake is, run: git --version"
+  assert_not_contains "$output$stderr" "git: not installed"
+  # git isn't installed again.
+  run --separate-stderr dotyard doctor fix --force
+  assert_not_contains "$(cat "$COMMAND_LOG")" "install -y git"
 }

@@ -22,10 +22,15 @@ print_op_ssh_sign_path() {
   fi
 }
 
-# Says whether git signs through the ssh-agent here: on Linux without the
-# 1Password app, when systemd has an ssh-agent for the user. The user's own ssh
-# hook, in ~/.config/dotyard/hooks/, turns that on, and the sshkeys function in
-# the dotfiles repo loads the key.
+# Says whether the gitconfig in the dotfiles repo includes local.gitconfig. Without that,
+# the user doesn't let dotyard choose how git signs.
+gitconfig_includes_signing_config() {
+  grep -qs "local\.gitconfig" "$DOTYARD_REPO/config/git/gitconfig" "$DOTYARD_REPO/config/git/config"
+}
+
+# Says whether git can sign through the ssh-agent here: on Linux without the
+# 1Password app, when systemd knows an ssh-agent for the user. It can be off, and some
+# systems have it without the user asking for it. ssh-add loads the key.
 git_signs_through_ssh_agent() {
   [[ $DOTYARD_OS == linux && -z $(print_op_ssh_sign_path) ]] &&
     command -v systemctl >/dev/null 2>&1 &&
@@ -124,7 +129,7 @@ set_up_git_signing() {
     GIT_SIGNING_METHOD="ssh-keygen through the ssh-agent, no 1Password app here; sshkeys loads the key"
     signing_config="$(print_agent_signing_config)"
   else
-    log warn "git signing: 1Password's op-ssh-sign isn't installed here, so commits can't be signed until it is"
+    log warn "git signing: the 1Password app isn't installed here, so dotyard sets nothing up for signing. Signing in another way still works"
     return 1
   fi
 
