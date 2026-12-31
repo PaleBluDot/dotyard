@@ -128,7 +128,8 @@ root-owned copy instead of a symlink. When one is missing or differs from
 the repo, linking asks for your sudo password first; refused = nothing
 changes. All in place = no password. A copy that differs from the repo is
 replaced after you say y. The file from before dotyard is kept in
-/var/lib/dotyard/backup.
+/var/lib/dotyard/backup, also with --force. A copy that you edited is kept
+next to it, with .edited-1 after its name.
 
 A file with secret:// or op:// references (e.g. ~/.ssh/config) is filled in
 from your password manager, only again when its source in the repo changed;

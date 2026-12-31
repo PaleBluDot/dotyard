@@ -15,6 +15,7 @@
 #   differs         something else is there: a changed file, or a link
 #   folder          a folder is in the way
 #   missing         there is nothing
+#   hidden          only root can look in its folder, so it can't be checked
 # For a file filled in from a password manager:
 #   injected        the file is there, and dotyard filled it in
 #   file            a file that dotyard didn't fill in is in the way
@@ -116,7 +117,7 @@ link_state_is_good() {
 # Prints a system file as it has to be installed: $HOME and $USER in it are
 # replaced by the user's own. The file in the repo doesn't name the user. The
 # installed one has to, because root uses it, and root's $HOME is another one.
-#   $1: the full path of the file in the repo
+#   $1: the full path of the file in the repo, or /dev/stdin
 print_filled_system_file() {
   sed -e "s|\$HOME|$HOME|g" -e "s|\$USER|$(id -un)|g" "$1"
 }
@@ -131,21 +132,49 @@ calculate_sha256() {
   fi
 }
 
+# Says whether the user can't see if something is at a path, because only root can
+# look in a folder above it. For Bash such a file doesn't exist.
+#   $1: the full path
+system_path_is_hidden() {
+  local existing_path
+  if [[ $EUID -eq 0 || -e $1 || -L $1 ]]; then
+    return 1
+  fi
+  existing_path="$(nearest_existing_path "$1")"
+  # A link that leads into such a folder looks the same as a link to nothing.
+  [[ ! -x $existing_path && (-d $existing_path || -L $existing_path) ]]
+}
+
+# Prints the SHA-256 of an installed system file.
+#   $1: the full path
+#   $2: true to read it as root
+# Exit code: not 0 when it can't be read.
+print_system_file_checksum() {
+  run_with_sudo_if "$2" cat "$1" 2>/dev/null | calculate_sha256
+}
+
 # Prints the state of a system file.
 #   $1: the full path of the file in the repo
 #   $2: the full path of the installed file
+#   $3: true to look as root, which can ask for the sudo password. Never in a dry
+#       run. Without it, the state can be hidden.
 print_system_file_state() {
-  local source_path="$1" destination_path="$2"
-  if [[ -L $destination_path ]]; then
+  local source_path="$1" destination_path="$2" look_as_root="${3:-false}" installed_checksum
+  if [[ $look_as_root != true ]] && system_path_is_hidden "$destination_path"; then
+    echo "hidden"
+  elif run_with_sudo_if "$look_as_root" test -L "$destination_path"; then
     # Also when it leads to the right content: root must not follow a link to a
     # file that the user can change.
     echo "differs"
-  elif [[ -d $destination_path ]]; then
+  elif run_with_sudo_if "$look_as_root" test -d "$destination_path"; then
     echo "folder"
-  elif [[ ! -e $destination_path ]]; then
+  # Not "if it doesn't exist": when sudo itself fails, the file must not count as
+  # missing.
+  elif run_with_sudo_if "$look_as_root" test ! -e "$destination_path"; then
     echo "missing"
-  elif [[ $(print_filled_system_file "$source_path" | calculate_sha256) == "$(calculate_sha256 <"$destination_path")" ]]; then
-    # Compared by checksum, because small systems don't have cmp.
+  # Compared by checksum, because small systems don't have cmp.
+  elif installed_checksum="$(print_system_file_checksum "$destination_path" "$look_as_root")" &&
+    [[ $(print_filled_system_file "$source_path" | calculate_sha256) == "$installed_checksum" ]]; then
     echo "copied"
   else
     echo "differs"
@@ -159,6 +188,7 @@ describe_link_state() {
   case "$1" in
     copied) echo "copied (root-owned)" ;;
     differs) echo "differs from the repo; dotyard link copies it again" ;;
+    hidden) echo "can't be checked: only root can look in its folder" ;;
     injected) echo "filled in from your password manager" ;;
     symlink) echo "still a symlink; dotyard link fills it in from your password manager" ;;
     linked) echo "linked" ;;

@@ -101,6 +101,9 @@ Good to know:
 - Paths stay the same, so the new system needs the same user name and home
   folder.
 - Folders that exist already keep the permissions they have.
+- Don't restore system files, or files of other users, while someone you don't trust
+  is logged in on that computer. While root writes the files, that person could swap
+  a folder of their own for a link, and so change files that aren't theirs.
 - Saved command output, such as a database dump, isn't loaded. Do that yourself.
 - The checksums find damage. They can't prove who made a backup, so only restore
   one you trust.
