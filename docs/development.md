@@ -23,6 +23,8 @@ combining them.
 | `bootstrap.ps1` | Installs dotyard on Windows. Released as it is, not built |
 | `scripts/build` | Combines `src/` into `dist/dotyard`. Not part of a release |
 | `scripts/build-man-and-completions` | Writes the man page and completions for a release |
+| `scripts/build-test-file` | Makes `dist/test-dev`, one file to test `dev` with on a real computer. See [Test dev on a real computer](test-dev.md) |
+| `scripts/test-dev` | The script part of that file |
 
 Every file starts with a comment on what it is for. See
 [Names and comments](#names-and-comments).

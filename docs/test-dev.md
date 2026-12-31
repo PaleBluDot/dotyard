@@ -9,7 +9,7 @@ shell.
 In a clone of this repo, on Linux:
 
 ```bash
-git switch dev && git pull
+git fetch origin && git switch --detach origin/dev
 scripts/build-test-file owner/dotfiles
 ```
 
@@ -36,7 +36,7 @@ Setup may first ask to install gum, which draws nicer lists. Apart from that, no
 installed or linked until you say yes to the summary.
 
 Is `dotyard` not found in a new terminal? Then add this line to the settings file of your
-shell, `~/.bashrc` or `~/.zshenv`:
+shell, `~/.bashrc`, `~/.zshenv` or `~/.config/fish/config.fish`:
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
