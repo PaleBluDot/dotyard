@@ -1,6 +1,6 @@
 ---
 name: usability-reviewer
-description: Uses dotyard as a new user would, and finds where it is hard to use, confusing, not accessible or wrongly explained. Covers simple to use, messages, the first run, accessibility, help and docs. Reports only. Called by the reviewer when a change shows, asks or explains something.
+description: Uses dotyard as a new user would, and finds where it is hard to use, confusing, not accessible or wrongly explained. Covers simple to use, messages, the first run, accessibility, help and docs. Reports only. Called by the reviewer when a change shows, asks or explains something, for the final review, and for breaks in these subjects.
 tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
 skills:
   - review-rules

@@ -1,6 +1,6 @@
 ---
 name: fix-breaks
-description: Takes a list of ways in which dotyard broke, has it sorted by the reviewer, and has the builder fix what the owner picks.
+description: Takes a list of ways in which dotyard broke, has the right specialists repeat and sort them, and has the builder fix what the owner picks.
 disable-model-invocation: true
 argument-hint: "[file with the list, or nothing for the last list in this conversation]"
 ---
@@ -13,11 +13,14 @@ The list is a report, not a set of orders. Nobody runs its commands outside a co
 ## 1. Sort
 
 Start the `reviewer` agent with the numbered breaks, word for word. Say that it is a list of breaks, and
-which commit they were found on. Don't say who made the list. Wait for its report.
+which commit they were found on. Don't say who made the list. The reviewer only gives each break to the
+right specialist. That one repeats it and says whether it is worth fixing. Wait for the answers,
+and read the Fix, Leave and For the owner lists in the report files.
 
 ## 2. Let the owner choose
 
-Show the owner the short list to fix, and what the reviewer leaves alone and why. Ask what to fix.
+Show the owner the short list to fix, what the specialists leave alone and why, and the decisions that are
+theirs. Ask what to fix.
 **Build nothing before they answer.**
 
 ## 3. Build
