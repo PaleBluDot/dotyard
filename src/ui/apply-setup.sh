@@ -3,10 +3,11 @@
 # Every tool gets one line, such as "[3/12] nvim: unlinked and removed", and at the
 # end there is a list of what worked and what failed. The details go to the log.
 
-# How the tools went, for the end. The first three have commas between the names.
+# How the tools went, for the end. The first four have commas between the names.
 SET_UP_TOOLS=""
 REMOVED_TOOLS=""
 FAILED_TOOLS=""
+TOOLS_WAITING_FOR_SECRET="" # a file of theirs isn't filled in yet
 UNCHANGED_TOOL_COUNT=0
 
 # The tools where nothing had to be done yet, but that have a hook with "# run: last",
@@ -120,12 +121,26 @@ print_tool_result() {
 #   $2: the text in front of the line, such as [3/12]
 set_up_picked_tool() {
   local tool="${SETUP_TOOLS[$1]}" progress="$2" config_list=tools
+  local steps_before="$STEPS_FOR_WAITING_FILES" how_it_went
   if [[ ${SETUP_IS_REQUIRED[$1]} == true ]]; then
     config_list=required
   fi
   if ! set_up_tool "$tool" "$config_list"; then
     print_tool_result "$progress" "$tool: failed (see the messages above)"
     remember_failed_tool "$tool"
+    return 0
+  fi
+  # set_up_tool adds a step for each file that waits for the password manager.
+  if [[ $STEPS_FOR_WAITING_FILES != "$steps_before" ]]; then
+    how_it_went="$tool: installed"
+    if [[ $DRY_RUN == true ]]; then
+      how_it_went="Test: $(print_tool_with_version "$tool")"
+    fi
+    print_tool_result "$progress" "$how_it_went, but not all its files are filled in yet"
+    TOOLS_WAITING_FOR_SECRET+="${TOOLS_WAITING_FOR_SECRET:+, }$tool"
+    if [[ $SOMETHING_CHANGED == true ]]; then
+      FINISHED_WORK+="${FINISHED_WORK:+, }$tool"
+    fi
     return 0
   fi
   if [[ $SOMETHING_CHANGED != true ]] && tool_has_hook "$tool" && hook_runs_last "$tool"; then
@@ -197,6 +212,9 @@ print_setup_result() {
   if [[ -n $REMOVED_TOOLS ]]; then
     print_always "  unlinked: $REMOVED_TOOLS"
   fi
+  if [[ -n $TOOLS_WAITING_FOR_SECRET ]]; then
+    print_always "  waiting for a secret: $TOOLS_WAITING_FOR_SECRET"
+  fi
   if [[ $UNCHANGED_TOOL_COUNT -gt 0 ]]; then
     print_always "  already right: $UNCHANGED_TOOL_COUNT"
   fi
@@ -223,6 +241,9 @@ apply_picked_shell() {
   elif change_login_shell "$PICKED_SHELL"; then
     print_always "  shell: $PICKED_SHELL is the login shell"
     save_setting shell "$PICKED_SHELL" || SETUP_FAILED=true
+  else
+    print_always "  shell: the login shell wasn't changed; see the next steps at the end"
+    SETUP_FAILED=true
   fi
   WORK_IN_PROGRESS=""
   CHOICES_TO_PICK_AGAIN=""

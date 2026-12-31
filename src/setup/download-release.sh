@@ -58,9 +58,10 @@ set_latest_version() {
       ;;
   esac
 
-  # Without any release, GitHub shows the list of releases instead.
+  # Without any release, GitHub shows the list of releases instead. And a network with a
+  # login page, such as in a hotel, answers with that page.
   if [[ ! ${tag#v} =~ $RELEASE_VERSION_PATTERN ]]; then
-    log error "dotyard has no release yet"
+    log error "couldn't find a dotyard release: there is none yet, or your network wants you to log in on a web page first"
     return 1
   fi
   LATEST_VERSION="${tag#v}"

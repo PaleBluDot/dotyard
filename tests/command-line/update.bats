@@ -92,9 +92,24 @@ connect_to_origin() {
 }
 
 @test "update without an upstream fails with a message" {
+  git -C "$DOTFILES_REPO" remote add origin "$FAKE_MACHINE/origin"
   run --separate-stderr dotyard update
   assert_exit_code 1
   assert_contains "$stderr" "no upstream"
+}
+
+@test "update says how to put a repo online that is only on this computer" {
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "only on this computer, so there is nothing to pull"
+  assert_not_contains "$stderr" "upstream"
+  # The two commands in the message.
+  git init --quiet --bare "$FAKE_MACHINE/origin"
+  git -C "$DOTFILES_REPO" remote add origin "$FAKE_MACHINE/origin"
+  git -C "$DOTFILES_REPO" push --quiet -u origin HEAD
+  run --separate-stderr dotyard update
+  assert_exit_code 0
+  assert_contains "$output" "up to date"
 }
 
 @test "update hides a login in the message of a git fetch that fails" {

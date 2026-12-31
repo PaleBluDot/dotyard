@@ -577,6 +577,9 @@ make_pretend_chsh() {
   make_pretend_chsh 1
   use_pretend_gum "keep" "keep" "zsh"
   run dotyard_with_answer y
+  assert_exit_code 1
+  assert_contains "$output" "shell: the login shell wasn't changed; see the next steps at the end"
+  assert_contains "$output" "not everything worked"
   assert_in_summary "login shell" "zsh (now bash)"
   assert_contains "$(cat "$COMMAND_LOG")" "chsh -s"
   assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" $'\nshell = '
@@ -587,6 +590,29 @@ make_pretend_chsh() {
   run dotyard_with_answer y
   assert_exit_code 0
   assert_contains "$(cat "$DOTYARD_CONFIG_FILE")" $'\nshell = zsh'
+}
+
+@test "Enter keeps a login shell that dotyard can't set" {
+  local config_before
+  printf '#!/bin/sh\necho "me:x:1000:1000::/home/me:/bin/sh"\n' >"$FAKE_MACHINE/commands/getent"
+  chmod 755 "$FAKE_MACHINE/commands/getent"
+  make_pretend_chsh 0
+  # 1 = fd, Enter = done, Enter = none required, Enter = sh, y = go on.
+  run dotyard_with_answer $'1\n\n\n\ny'
+  assert_exit_code 0
+  assert_contains "$output" "Enter = sh, q = leave"
+  assert_not_contains "$output" "login shell:"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "chsh"
+  assert_not_contains "$(cat "$DOTYARD_CONFIG_FILE")" $'\nshell = '
+
+  # dotyard.conf can't have sh, so another one in it stays.
+  dotyard config set shell bash
+  config_before="$(cat "$DOTYARD_CONFIG_FILE")"
+  run dotyard_with_answer $'\n\n\ny'
+  assert_exit_code 0
+  assert_contains "$output" "Everything is already the way you want it"
+  assert_file_text "$DOTYARD_CONFIG_FILE" "$config_before"
+  assert_not_contains "$(cat "$COMMAND_LOG")" "chsh"
 }
 
 @test "a login shell that isn't installed is only listed when it is in the dotfiles repo" {

@@ -93,6 +93,12 @@ install_fd_without_dotyard() {
   assert_same_text "" "$(tools_in_config required)"
 }
 
+@test "unlink without a tool and without a terminal says to name one" {
+  run --separate-stderr dotyard unlink
+  assert_exit_code 1
+  assert_contains "$stderr" "the list of tools needs a terminal; name tools instead, e.g. dotyard unlink nvim"
+}
+
 @test "unlink without a tool asks once, and names the tools" {
   skip_without_terminal_support
   dotyard link fd starship

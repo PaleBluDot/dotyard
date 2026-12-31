@@ -21,8 +21,10 @@ print_choices_command() {
   case "$1" in
     tools) echo "dotyard list tools 2>/dev/null" ;;
     fix-and-tools) echo "echo fix; dotyard list tools 2>/dev/null" ;;
-    # A link in ~/.config was already added, so only real folders.
-    config-folders) echo "find ~/.config/ -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sed 's|.*/||'" ;;
+    # A link in ~/.config was already added, so only real folders. And only names that a
+    # tool can have, as in tool_name_is_valid: Bash puts a name on the command line as it
+    # is, so with Enter it would run a command that is in the name.
+    config-folders) echo "find ~/.config/ -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sed -n -e '/-$/d' -e 's|.*/\\([A-Za-z0-9_][A-Za-z0-9._-]*\\)$|\\1|p'" ;;
     *) echo "printf '%s\\n' $1" ;;
   esac
 }
