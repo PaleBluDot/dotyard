@@ -9,14 +9,12 @@
 # run, it only says whether there is something new.
 # Stops the run with exit code 1 when that failed.
 update_dotyard_repo() {
-  local new_commits shown_folder old_commit
+  local new_commits shown_folder installed_commit last_downloaded_commit
   shown_folder="$(shorten_home_path "$DOTYARD_FOLDER")"
   if [[ -n $WANTED_VERSION ]]; then
     log error "self-update: this dotyard is updated from its repo, which only has the newest version; leave out --version"
     exit 2
   fi
-  # What GitHub had at the last update. Commits that aren't in it are the user's own.
-  old_commit="$(safe_git -C "$DOTYARD_FOLDER" rev-parse --verify --quiet '@{upstream}' 2>/dev/null)" || old_commit=""
   if ! safe_git -C "$DOTYARD_FOLDER" fetch --quiet --tags origin; then
     log error "couldn't get the newest dotyard from GitHub"
     exit 1
@@ -25,13 +23,17 @@ update_dotyard_repo() {
     log error "$shown_folder isn't on a branch of dotyard's repo, so it can't be updated; run the install command from the README again"
     exit 1
   fi
+  # --fork-point finds the last commit that came from GitHub, also when the branch started
+  # again since. When that isn't the installed one, the user made commits of their own.
+  installed_commit="$(safe_git -C "$DOTYARD_FOLDER" rev-parse HEAD)" || exit 1
+  last_downloaded_commit="$(safe_git -C "$DOTYARD_FOLDER" merge-base --fork-point '@{upstream}' HEAD)" || last_downloaded_commit=""
   if [[ $new_commits == 0 ]]; then
     log success "dotyard is the latest version"
   elif [[ $CHECK_ONLY == true || $DRY_RUN == true ]]; then
     print_result "there is a newer dotyard (new changes: $new_commits). Update with: dotyard self-update"
   # reset and not merge, because the branch dev starts again after a release. --keep stops
   # when that would lose a changed file.
-  elif [[ -n $old_commit ]] && safe_git -C "$DOTYARD_FOLDER" merge-base --is-ancestor HEAD "$old_commit" &&
+  elif [[ $last_downloaded_commit == "$installed_commit" ]] &&
     safe_git -C "$DOTYARD_FOLDER" reset --quiet --keep '@{upstream}'; then
     log success "dotyard is updated (new changes: $new_commits)"
   else

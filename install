@@ -79,24 +79,25 @@ download_repo() {
 # Brings a download that is there already up to date. It stops when the user made changes in
 # it that would be lost.
 update_repo() {
-  local old_commit
+  local installed_commit last_downloaded_commit
   case "$(git -C "$INSTALL_FOLDER" remote get-url origin 2>/dev/null || true)" in
     *github.com[:/]"$GITHUB_REPO" | *github.com[:/]"$GITHUB_REPO".git) ;;
     *) stop "$INSTALL_FOLDER is a clone of another repo. Move it away first, then run this again." ;;
   esac
   echo "Updating dotyard..."
-  # What GitHub had at the last download. Commits that aren't in it are the user's own.
-  old_commit="$(git -C "$INSTALL_FOLDER" rev-parse --verify --quiet "refs/remotes/origin/$BRANCH" || true)"
   # A clone of only one branch doesn't know the other ones.
   git -C "$INSTALL_FOLDER" config --replace-all remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
   git -C "$INSTALL_FOLDER" fetch --quiet --tags origin </dev/null ||
     stop "Couldn't download the newest dotyard (see above)."
 
   if git -C "$INSTALL_FOLDER" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+    # --fork-point finds the last commit that came from GitHub, also when the branch started
+    # again since. When that isn't the installed one, the user made commits of their own.
+    installed_commit="$(git -C "$INSTALL_FOLDER" rev-parse "refs/heads/$BRANCH")"
+    last_downloaded_commit="$(git -C "$INSTALL_FOLDER" merge-base --fork-point "refs/remotes/origin/$BRANCH" "refs/heads/$BRANCH" || true)"
     # reset and not merge, because dev starts again after a release. --keep stops when that
     # would lose a changed file.
-    [[ -n $old_commit ]] &&
-      git -C "$INSTALL_FOLDER" merge-base --is-ancestor "refs/heads/$BRANCH" "$old_commit" &&
+    [[ $last_downloaded_commit == "$installed_commit" ]] &&
       git -C "$INSTALL_FOLDER" checkout --quiet "$BRANCH" -- &&
       git -C "$INSTALL_FOLDER" reset --quiet --keep "refs/remotes/origin/$BRANCH"
   else
