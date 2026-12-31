@@ -21,6 +21,10 @@ password_manager = 1password
 | `none` | Nothing. The same as leaving the line out |
 | `1password` | 1Password's command line program, `op`. Install it and add your account to it first |
 
+`dotyard setup` only asks which password manager you have when a config of a picked tool
+has secrets to fill in and `password_manager` isn't set yet. Change it with
+`dotyard config set password_manager 1password`.
+
 ## Use a secret in a config file
 
 ```ini
@@ -64,7 +68,8 @@ Get these secrets and put them in these files? [y/N]
   file. It remembers the references, not the values, in `~/.local/state/dotyard/used-secrets`.
 - After a no, those files are left alone.
 - In `dotyard setup` they are in the summary, and its yes counts for them. A file that
-  can't be filled in until you choose a password manager is there too.
+  waits, because no password manager is chosen or its program isn't installed, is there too.
+  The rest of the tool is set up, and at the end setup says how to fill in that file.
 - `--dry-run` shows them without asking. `--force` shows them and goes on.
 - Without a terminal, a file with a new secret is left alone, with a message.
 

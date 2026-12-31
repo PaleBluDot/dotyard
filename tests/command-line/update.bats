@@ -55,6 +55,26 @@ connect_to_origin() {
   assert_same_text "$commit_before" "$(git -C "$DOTFILES_REPO" rev-parse HEAD)"
 }
 
+@test "update clones your repos and goes on after a font that fails, before the last hooks" {
+  local hook_file="$FAKE_HOME/.config/dotyard/hooks/git.sh"
+  create_new_commit_on_origin
+  git clone --quiet "$DOTFILES_REPO" "$FAKE_MACHINE/me/notes"
+  printf '%s\n' "[[tools]]" git "[[fonts]]" "nerd = FiraCode" "[[repos]]" \
+    "file://$FAKE_MACHINE/me/notes = ~/notes" >"$DOTYARD_CONFIG_FILE"
+  mkdir "${hook_file%/*}"
+  printf '%s\n' "# run: last" 'ls "$HOME/notes" >"$HOME/seen-by-hook"' >"$hook_file"
+  # A desktop. The pretend curl has no fonts.
+  EXTRA_ENVIRONMENT+=(WAYLAND_DISPLAY=wayland-0)
+  run --separate-stderr dotyard update --dry-run
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_HOME/notes"
+  run --separate-stderr dotyard update
+  assert_exit_code 1
+  assert_contains "$stderr" "update: failed: font FiraCode"
+  assert_contains "$output" "cloned into ~/notes"
+  assert_contains "$(cat "$FAKE_HOME/seen-by-hook")" "config"
+}
+
 @test "update runs the hooks of the tools in dotyard.conf, and no others" {
   local hooks_folder="$FAKE_HOME/.config/dotyard/hooks" tool
   dotyard link git

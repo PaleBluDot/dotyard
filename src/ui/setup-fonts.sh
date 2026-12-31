@@ -55,7 +55,8 @@ load_setup_fonts() {
 }
 
 # Asks which fonts to use on this machine. Without a desktop there is no question, and
-# nothing about the fonts changes.
+# nothing about the fonts changes. When dotyard.conf doesn't say which fonts this machine
+# has, the ones that dotyard installed start switched on.
 # Sets: PICKED_FONTS, and WANTED_NERD_FONTS, so that the summary and a dry run use them.
 # Exit code: 1 when the user cancelled.
 pick_fonts() {
@@ -63,6 +64,9 @@ pick_fonts() {
   PICKED_FONTS="$WANTED_NERD_FONTS"
   if [[ -n $(print_reason_for_no_fonts) ]]; then
     return 0
+  fi
+  if ! config_lists_fonts; then
+    PICKED_FONTS="$(join_remembered_fonts)"
   fi
   load_setup_fonts
   print_on_terminal ""
@@ -185,24 +189,10 @@ pick_fonts_by_number() {
 
 # ─── The summary ────────────────────────────────────────────────────────
 
-# Prints the package that has to be installed to unpack downloaded fonts. Nothing when it
-# isn't needed. The same rule as in require_programs_for_fonts, which installs it.
-print_package_to_unpack_fonts() {
-  # The tar of macOS unpacks these files by itself.
-  if [[ $DOTYARD_OS == macos ]] || command -v xz >/dev/null 2>&1; then
-    return 0
-  fi
-  if [[ $PKG_MANAGER == apt ]]; then
-    echo "xz-utils"
-  else
-    echo "xz"
-  fi
-}
-
 # Puts the fonts in the lines of the summary where they belong. Also the ones that are in
 # dotyard.conf already but not installed, and the ones that the user took out of the file.
 add_fonts_to_plan() {
-  local font_name manager remembered_fonts needed_package
+  local font_name manager remembered_fonts
   PLAN_FONTS_TO_INSTALL=""
   PLAN_FONTS_TO_REMOVE=""
   PLAN_FONTS_TO_SAVE=""
@@ -215,14 +205,10 @@ add_fonts_to_plan() {
   for font_name in $PICKED_FONTS; do
     if ! font_is_installed "$font_name"; then
       PLAN_FONTS_TO_INSTALL+="${PLAN_FONTS_TO_INSTALL:+, }$font_name"
-      # Its own package, or the one that unpacks a downloaded font.
-      if font_has_package_here "$font_name"; then
-        needed_package="$FONT_PACKAGE"
-      else
-        needed_package="$(print_package_to_unpack_fonts)"
-        PLAN_PACKAGE_TO_UNPACK_FONTS="$needed_package"
+      if xz_is_missing && ! font_has_package_here "$font_name"; then
+        PLAN_PACKAGE_TO_UNPACK_FONTS="$(print_xz_package)"
       fi
-      if [[ -n $needed_package ]] && package_manager_uses_root "$PKG_MANAGER"; then
+      if font_needs_root "$font_name"; then
         PLAN_NEEDS_ROOT+="${PLAN_NEEDS_ROOT:+, }font $font_name"
       fi
     elif ! list_has_word "$FONTS_IN_CONFIG" "$font_name"; then
@@ -327,6 +313,7 @@ apply_picked_fonts() {
   if [[ $DRY_RUN != true && -n $PLAN_FONTS_TO_INSTALL ]]; then
     print_always "  Installing fonts, this can take a few minutes: $PLAN_FONTS_TO_INSTALL"
   fi
+  FONTS_WERE_PICKED=true
   install_fonts
   if [[ -n $FAILED_FONTS ]]; then
     remember_failed_tool "$FAILED_FONTS"

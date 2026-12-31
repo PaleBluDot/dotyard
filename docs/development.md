@@ -93,6 +93,18 @@ The steps are in the comments at the top of these files, next to the lists they 
 A new section uses `key = value` lines. The names in a list such as `[[tools]]` are read
 as tools.
 
+## Add a setup step
+
+1. Write one file in `src/ui/`, with functions for the question, its lines in the summary
+   and its work, and add it to `src/modules.list`. `src/ui/setup-fonts.sh` is an example.
+2. Call the question in `ask_setup_questions` and the work in `show_setup_screen`, both in
+   `src/ui/setup-screen.sh`.
+3. Call the lines of the summary in `show_setup_plan`, in `src/ui/setup-plan.sh`. It stops
+   when there is nothing to do, so add what your step does to that check too.
+4. Add a test to `tests/command-line/setup-steps.bats`.
+
+Nothing may change before the user says yes to the summary.
+
 ## Add a check to doctor
 
 1. Write `check_<what>` in the `src/commands/doctor-...sh` file that fits. It only looks:
@@ -105,7 +117,9 @@ as tools.
    problem only counts as repaired when it is gone.
 3. Add the check to `DOCTOR_CHECKS`, and to `DOCTOR_CHECKS_FOR_ONE_TOOL` when it is about
    one tool, in `src/commands/doctor.sh`.
-4. Add a test to `tests/command-line/doctor.bats`.
+4. When the repair can need root, add it to `repair_needs_root` in
+   `src/commands/doctor-fix.sh`, so that sudo asks for the password once.
+5. Add a test to `tests/command-line/doctor.bats`, or to the file about that part.
 
 ## Use the files that ship with dotyard
 

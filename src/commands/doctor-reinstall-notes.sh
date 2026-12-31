@@ -104,7 +104,7 @@ list_packages_of_tools() {
 # Notes the packages of one package manager that a reinstall would lose, with the
 # line that keeps them.
 #   $1: the package manager
-#   $2: the packages of all tools, one per line
+#   $2: the packages of all tools and fonts, one per line
 note_hand_installed_packages_of() {
   local manager="$1" known_packages="$2" listed_packages hand_installed_packages package where_to_put_it
   local -a unknown_packages=()
@@ -145,7 +145,7 @@ note_hand_installed_packages_of() {
   fi
 }
 
-# Notes the packages installed by hand that belong to no tool and aren't in
+# Notes the packages installed by hand that belong to no tool or font and aren't in
 # [[packages]]. Not when the tools or dotyard.conf can't be read: every package would
 # look unknown then.
 note_hand_installed_packages() {
@@ -154,7 +154,7 @@ note_hand_installed_packages() {
   fi
   # Only the system's own package manager. link doesn't install with another one that
   # can be there too, such as brew on Linux.
-  note_hand_installed_packages_of "$PKG_MANAGER" "$(list_packages_of_tools)"
+  note_hand_installed_packages_of "$PKG_MANAGER" "$(list_packages_of_tools; list_packages_of_fonts)"
 }
 
 # ─── Ignored files without a backup ─────────────────────────────────────

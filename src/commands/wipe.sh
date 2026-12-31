@@ -122,6 +122,7 @@ cmd_wipe() {
       tools_used_here+=("$tool")
     fi
   done < <(list_manifest_tools)
+  forget_fonts_that_are_gone
   show_wipe_preview ${tools_used_here[@]+"${tools_used_here[@]}"}
   if [[ $DRY_RUN != true ]]; then
     confirm_wipe

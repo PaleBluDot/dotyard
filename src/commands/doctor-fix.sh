@@ -104,7 +104,7 @@ ask_to_repair() {
 
 # Runs every repair in the list. One that fails says why, and doesn't stop the others.
 run_repairs() {
-  local index first_argument second_argument third_argument
+  local index description finished_before first_argument second_argument third_argument
   # The user has said yes to the list, so link doesn't ask again. And --force only skips
   # the question here: for link it would also mean no backups. When a file appears in the
   # way of a link after all, it gets a backup.
@@ -115,12 +115,14 @@ run_repairs() {
     if [[ $SUDO_WAS_REFUSED == true ]] && repair_needs_root "$index"; then
       continue
     fi
-    # For the message after Ctrl-C.
-    WORK_IN_PROGRESS="${REPAIR_DESCRIPTIONS[index]}"
+    description="${REPAIR_DESCRIPTIONS[index]}"
+    # For the message after Ctrl-C. A repair can change both of these itself.
+    WORK_IN_PROGRESS="$description"
+    finished_before="$FINISHED_WORK"
     IFS="$CONF_SEPARATOR" read -r first_argument second_argument third_argument <<<"${REPAIR_ARGUMENTS[index]}"
     if "${REPAIR_FUNCTIONS[index]}" "$first_argument" "$second_argument" "$third_argument"; then
-      FINISHED_WORK="${FINISHED_WORK:+$FINISHED_WORK, }$WORK_IN_PROGRESS"
-      FINISHED_REPAIRS+="$WORK_IN_PROGRESS"$'\n'
+      FINISHED_WORK="${finished_before:+$finished_before, }$description"
+      FINISHED_REPAIRS+="$description"$'\n'
     fi
   done
   WORK_IN_PROGRESS=""
@@ -129,14 +131,16 @@ run_repairs() {
 # Says whether a repair needs root.
 #   $1: its place in the lists of repairs
 repair_needs_root() {
-  local tool destination
-  IFS="$CONF_SEPARATOR" read -r tool _ destination <<<"${REPAIR_ARGUMENTS[$1]}"
+  # The first argument is the tool, or the font.
+  local tool_or_font destination
+  IFS="$CONF_SEPARATOR" read -r tool_or_font _ destination <<<"${REPAIR_ARGUMENTS[$1]}"
   case "${REPAIR_FUNCTIONS[$1]}" in
     repair_missing_git) package_manager_uses_root "$PKG_MANAGER" ;;
     repair_tool_package)
-      set_tool_package "$tool"
+      set_tool_package "$tool_or_font"
       package_manager_uses_root "$TOOL_PACKAGE_MANAGER"
       ;;
+    repair_missing_font) font_needs_root "$tool_or_font" ;;
     # Only a system file has a full path.
     repair_link) [[ $destination == /* ]] ;;
     *) return 1 ;;
@@ -152,7 +156,7 @@ ask_sudo_password_for_repairs() {
   fi
   for index in "${!REPAIR_FUNCTIONS[@]}"; do
     if repair_needs_root "$index"; then
-      if ! ask_sudo_password_because "packages or system files to install"; then
+      if ! ask_sudo_password_because "packages, fonts or system files to install"; then
         SUDO_WAS_REFUSED=true
         log error "sudo was refused, so the repairs that need it are skipped; they need a user who may use sudo"
       fi

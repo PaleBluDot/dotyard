@@ -1,6 +1,7 @@
-# The update command: gets the newest dotfiles repo and runs the hooks.
+# The update command: gets the newest dotfiles repo, runs the hooks, and brings the fonts
+# and the user's own repos up to the lists in dotyard.conf.
 #
-# It doesn't install or link anything: that is dotyard link. Configs that are
+# It doesn't install or link tools: that is dotyard link. Configs that are
 # linked are up to date as soon as the repo is.
 
 # true once this run has pulled new commits.
@@ -170,7 +171,7 @@ pull_dotfiles_repo() {
 }
 
 # Runs dotyard update.
-# Exit code: 1 when the pull or a hook failed.
+# Exit code: 1 when the pull, a hook, a font or a repo failed.
 cmd_update() {
   local tool failed_tools=""
   if ! command -v git >/dev/null 2>&1; then
@@ -199,12 +200,21 @@ cmd_update() {
       failed_tools="${failed_tools:+$failed_tools, }$tool"
     fi
   done
+  install_fonts
+  clone_own_repos
+  # Only the tools: a font or a repo can have the same name as a tool.
   run_last_hooks "$failed_tools"
+  if [[ -n $FAILED_FONTS ]]; then
+    failed_tools="${failed_tools:+$failed_tools, }$FAILED_FONTS"
+  fi
+  if [[ -n $FAILED_OWN_REPOS ]]; then
+    failed_tools="${failed_tools:+$failed_tools, }$FAILED_OWN_REPOS"
+  fi
   if [[ -n $FAILED_LAST_HOOKS ]]; then
     failed_tools="${failed_tools:+$failed_tools, }$FAILED_LAST_HOOKS"
   fi
   if [[ -n $failed_tools ]]; then
-    log error "update: hooks failed: $failed_tools"
+    log error "update: failed: $failed_tools"
   fi
 
   print_next_steps

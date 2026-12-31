@@ -42,7 +42,7 @@ clone_repo() {
     log warn "$tool: $shown_clone is inside the repo but not gitignored; add it to .gitignore"
   fi
   if ! command -v git >/dev/null 2>&1; then
-    log error "$tool: git is needed to clone $repo; run: dotyard doctor"
+    log error "$tool: git is needed to clone $repo; run: dotyard doctor fix"
     return 1
   fi
   log info "$tool: cloning $repo into $shown_clone"

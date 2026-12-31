@@ -74,12 +74,13 @@ forget_package() {
 }
 
 # Forgets the packages of a tool that aren't installed any more. Otherwise a
-# package that the user installs later would count as dotyard's.
+# package that the user installs later would count as dotyard's. A font that dotyard
+# downloaded has release as its package manager, and isn't a package.
 #   $1: the tool
 forget_packages_that_are_gone() {
   local manager package
   while read -r manager package; do
-    if [[ -n $package ]] && ! package_manager_has_package "$manager" "$package"; then
+    if [[ -n $package && $manager != release ]] && ! package_manager_has_package "$manager" "$package"; then
       log debug "$1: $manager doesn't have $package any more, so forgot that dotyard installed it"
       forget_package "$1" "$manager" "$package"
     fi

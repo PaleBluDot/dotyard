@@ -22,6 +22,16 @@ run downloads and builds the images, which takes a few minutes. They are kept
 for the next run, as `dyt-tests-image-...`, and updated once a day. The
 containers are removed when a run ends.
 
+To run one test file, build the image once and name the file:
+
+```bash
+docker build --target debian --tag dyt-tests-image-debian tests
+docker run --rm --volume "$PWD:/project:ro" --workdir /project dyt-tests-image-debian \
+  /opt/test-tools/bats/bin/bats tests/command-line/fonts.bats
+```
+
+Add `--filter "part of the name"` before the file for only some of its tests.
+
 Started any other way, the tests refuse to run: they look for a file that only
 exists in their own images, or for a GitHub-hosted runner.
 
@@ -29,7 +39,7 @@ exists in their own images, or for a GitHub-hosted runner.
 
 | Path | What it holds |
 |---|---|
-| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo. `run-hooks.bats` tests when dotyard runs a hook, `check-manifests.bats` runs that script, and `read-conf-file.bats` tests the reader of `.conf` files |
+| `tests/command-line/` | Fast tests of every command, with a pretend package manager and sudo. `run-hooks.bats` tests when dotyard runs a hook, `check-manifests.bats` runs that script, `read-conf-file.bats` tests the reader of `.conf` files, and `setup-steps.bats` tests fonts, the password manager and repos in setup |
 | `tests/real-packages/` | One machine from new to wiped, with the real ones |
 | `tests/fake-machine.bash` | Makes the fake home, runs dotyard on it, and has the `assert_` checks |
 | `tests/fake-release.bash` | Makes pretend releases of dotyard, to install and update from |

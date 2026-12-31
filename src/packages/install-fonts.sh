@@ -107,6 +107,55 @@ list_remembered_fonts() {
   done <<<"$REMEMBERED_PACKAGES"
 }
 
+# Forgets the font packages that were removed outside dotyard. When the user installs one
+# again, it is the user's, and dotyard leaves it alone.
+forget_fonts_that_are_gone() {
+  local font_name
+  while IFS= read -r font_name; do
+    if [[ -n $font_name ]]; then
+      forget_packages_that_are_gone "$REMEMBERED_FONT_START$font_name"
+    fi
+  done <<<"$(list_remembered_fonts)"
+}
+
+# Prints the fonts that dotyard installed, on one line with spaces between, for a new
+# dotyard.conf. Only names that can be in that file.
+join_remembered_fonts() {
+  local font_name joined_fonts=""
+  while IFS= read -r font_name; do
+    # A font in NERD_FONTS always has a pattern.
+    set_font_fields "$font_name"
+    if [[ -n $FONT_FILE_PATTERN ]] && ! list_has_word "$joined_fonts" "$font_name"; then
+      joined_fonts+="${joined_fonts:+ }$font_name"
+    fi
+  done < <(list_remembered_fonts)
+  echo "$joined_fonts"
+}
+
+# true once the user said yes to the fonts in setup. That list counts then, whatever
+# dotyard.conf had in it before. Set by apply_picked_fonts in ui/setup-fonts.sh.
+FONTS_WERE_PICKED=false
+
+# Says whether dotyard.conf says which fonts this machine has: it was there at the start of
+# the run, and has a [[fonts]] section, which can be empty. Only then a font that isn't in
+# it was taken off by the user. A file that is gone, empty or new says nothing about fonts,
+# until the user picks them in setup.
+config_lists_fonts() {
+  local tool section
+  if [[ $FONTS_WERE_PICKED == true ]]; then
+    return 0
+  fi
+  if [[ $CONFIG_IS_NEW == true ]]; then
+    return 1
+  fi
+  while IFS="$CONF_SEPARATOR" read -r _ tool section _; do
+    if [[ -z $tool && $section == fonts ]]; then
+      return 0
+    fi
+  done <<<"$MACHINE_CONFIG_LINES"
+  return 1
+}
+
 # Prints the fonts of this machine's dotyard.conf that aren't installed, one per line.
 # Call load_installed_font_files first.
 list_missing_fonts() {
@@ -119,6 +168,29 @@ list_missing_fonts() {
       echo "$font_name"
     fi
   done
+}
+
+# Prints the packages of the fonts in dotyard.conf and of the fonts that dotyard installed,
+# one per line. Not the downloaded ones.
+list_packages_of_fonts() {
+  local font_name manager package
+  local -a wanted_fonts
+  load_machine_config
+  read -r -a wanted_fonts <<<"$WANTED_NERD_FONTS"
+  for font_name in ${wanted_fonts[@]+"${wanted_fonts[@]}"}; do
+    set_font_fields "$font_name"
+    if [[ -n $FONT_PACKAGE ]]; then
+      echo "$FONT_PACKAGE"
+    fi
+  done
+  # A font that was taken off the list keeps its package until the next link or update.
+  while IFS= read -r font_name; do
+    while read -r manager package; do
+      if [[ -n $package && $manager != release ]]; then
+        echo "$package"
+      fi
+    done <<<"$(list_remembered_packages "$REMEMBERED_FONT_START$font_name")"
+  done < <(list_remembered_fonts)
 }
 
 # Prints why fonts aren't installed on this machine. Nothing when they are.
@@ -158,14 +230,16 @@ font_folder_belongs_to_dotfiles_repo() {
 # ─── Installing ─────────────────────────────────────────────────────────
 
 # Makes the fonts of this machine the ones in [[fonts]]: installs the missing ones, and
-# removes the ones that dotyard installed and that aren't in the list any more. link,
-# setup and update call this once, after the tools. When one font fails, the others are
-# still installed.
+# removes the ones that dotyard installed and that the user took off the list, see
+# config_lists_fonts. link, setup and update call this once, after the tools. When one font
+# fails, the others are still installed.
 # Sets: FAILED_FONTS.
 install_fonts() {
   local font_name reason
-  local -a fonts_from_packages=() fonts_from_release=() fonts_to_remove=()
+  local -a fonts_to_remove=() missing_fonts=()
   FAILED_FONTS=""
+  # Also when nothing else happens here: a later run can't see that a package was gone.
+  forget_fonts_that_are_gone
   load_machine_config
   reason="$(print_reason_for_no_fonts)"
   if [[ -n $reason ]]; then
@@ -175,24 +249,38 @@ install_fonts() {
     return 0
   fi
 
-  while IFS= read -r font_name; do
-    if [[ -n $font_name ]] && ! list_has_word "$WANTED_NERD_FONTS" "$font_name"; then
-      fonts_to_remove+=("$font_name")
-    fi
-  done <<<"$(list_remembered_fonts)"
+  if config_lists_fonts; then
+    while IFS= read -r font_name; do
+      if [[ -n $font_name ]] && ! list_has_word "$WANTED_NERD_FONTS" "$font_name"; then
+        fonts_to_remove+=("$font_name")
+      fi
+    done <<<"$(list_remembered_fonts)"
+  fi
   remove_fonts ${fonts_to_remove[@]+"${fonts_to_remove[@]}"}
 
   load_installed_font_files
   while IFS= read -r font_name; do
-    if [[ -z $font_name ]]; then
-      continue
+    if [[ -n $font_name ]]; then
+      missing_fonts+=("$font_name")
     fi
+  done <<<"$(list_missing_fonts)"
+  install_missing_fonts ${missing_fonts[@]+"${missing_fonts[@]}"}
+}
+
+# Installs fonts that aren't there, each one from a package or from the release of Nerd
+# Fonts. Does nothing without a font.
+#   $@: the fonts
+# Adds the ones that failed to FAILED_FONTS.
+install_missing_fonts() {
+  local font_name
+  local -a fonts_from_packages=() fonts_from_release=()
+  for font_name in "$@"; do
     if font_has_package_here "$font_name"; then
       fonts_from_packages+=("$font_name")
     else
       fonts_from_release+=("$font_name")
     fi
-  done <<<"$(list_missing_fonts)"
+  done
   if [[ ${#fonts_from_packages[@]} -gt 0 ]]; then
     install_fonts_from_packages "${fonts_from_packages[@]}"
   fi
@@ -212,6 +300,29 @@ font_has_package_here() {
     return 1
   fi
   [[ $PKG_MANAGER != pacman ]] || pacman_repos_have_package "$FONT_PACKAGE"
+}
+
+# Says whether xz has to be installed before a downloaded font can be unpacked. The tar of
+# macOS unpacks these files by itself.
+xz_is_missing() {
+  [[ $DOTYARD_OS != macos ]] && ! command -v xz >/dev/null 2>&1
+}
+
+# Prints the name of the package that has xz in it.
+print_xz_package() {
+  if [[ $PKG_MANAGER == apt ]]; then
+    echo xz-utils
+  else
+    echo xz
+  fi
+}
+
+# Says whether installing a font needs root: for its package, or for xz, which unpacks a
+# downloaded font.
+#   $1: the font
+font_needs_root() {
+  package_manager_uses_root "$PKG_MANAGER" || return 1
+  font_has_package_here "$1" || xz_is_missing
 }
 
 # Asks for the sudo password when the package manager needs root. Once for all fonts.
@@ -242,21 +353,22 @@ install_fonts_from_packages() {
   done
 }
 
-# Installs one font with the system's package manager, and remembers that.
+# Installs one font with the system's package manager, and remembers its package.
 #   $1: the font
 # Exit code: 1 when it failed, after saying so.
 install_font_package() {
   local font_name="$1"
   set_font_fields "$font_name"
   log info "font $font_name: installing $FONT_PACKAGE with $PKG_MANAGER"
-  if ! run_package_manager install "$PKG_MANAGER" "$FONT_PACKAGE"; then
+  # This also remembers the package, but not when it turns out to be there already: then
+  # the user has just installed it.
+  if ! install_packages "$REMEMBERED_FONT_START$font_name" "$PKG_MANAGER" "$FONT_PACKAGE"; then
     log error "font $font_name: installing $FONT_PACKAGE with $PKG_MANAGER failed; run again with -v to see why"
     return 1
   fi
   if [[ $DRY_RUN == true ]]; then
     return 0
   fi
-  remember_package "$REMEMBERED_FONT_START$font_name" "$PKG_MANAGER" "$FONT_PACKAGE"
   report_installed_font "$font_name"
 }
 
@@ -296,20 +408,17 @@ install_fonts_from_release() {
 # it is missing: a small Debian doesn't have it, and tar needs it for the release files.
 # Exit code: 1 when one isn't there, after saying so.
 require_programs_for_fonts() {
-  local program xz_package=xz
+  local program xz_package
   for program in curl tar; do
     if ! command -v "$program" >/dev/null 2>&1; then
       log error "fonts: downloading fonts needs $program; install that first"
       return 1
     fi
   done
-  # The tar of macOS unpacks these files by itself.
-  if [[ $DOTYARD_OS == macos ]] || command -v xz >/dev/null 2>&1; then
+  if ! xz_is_missing; then
     return 0
   fi
-  if [[ $PKG_MANAGER == apt ]]; then
-    xz_package=xz-utils
-  fi
+  xz_package="$(print_xz_package)"
   WORK_IN_PROGRESS="$xz_package"
   log info "fonts: unpacking fonts needs xz; installing $xz_package"
   get_root_for_fonts "$xz_package: needed to unpack fonts, to install" || return 1
@@ -565,29 +674,5 @@ remove_font_package() {
   fi
   if [[ $DRY_RUN != true ]]; then
     forget_package "$REMEMBERED_FONT_START$font_name" "$manager" "$package"
-  fi
-}
-
-# ─── For doctor ─────────────────────────────────────────────────────────
-
-# Checks the fonts in dotyard.conf, for dotyard doctor. A missing one is only a warning,
-# because dotyard link installs it. Says nothing when dotyard.conf has no fonts.
-check_fonts() {
-  local reason missing_fonts
-  load_machine_config
-  if [[ -z $WANTED_NERD_FONTS ]]; then
-    return 0
-  fi
-  reason="$(print_reason_for_no_fonts)"
-  if [[ -n $reason ]]; then
-    log info "fonts: not used, because $reason"
-    return 0
-  fi
-  load_installed_font_files
-  missing_fonts="$(list_missing_fonts | paste -sd ' ' -)"
-  if [[ -n $missing_fonts ]]; then
-    log warn "fonts: not installed: $missing_fonts (dotyard link installs them)"
-  else
-    report_passed_check "fonts: all installed"
   fi
 }
