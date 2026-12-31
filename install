@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 #
 # Installs dotyard: downloads its repo to ~/.local/share/dotyard, with the manifests in it,
-# and links the command ~/.local/bin/dotyard. Run it again to get the newest version. The
-# command for it is in the README.
+# links the command ~/.local/bin/dotyard, and goes straight on to setting up the computer.
+# Run it again to get the newest version. The command for it is in the README.
 #
+# What comes after "bash -s --" goes to dotyard init, such as owner/repo.
 # DOTYARD_BRANCH names another branch than main, such as dev.
 # Works with Bash 3.2 too. Exit code: 1 when something failed.
 
@@ -105,8 +106,28 @@ update_repo() {
   fi || stop "$INSTALL_FOLDER wasn't updated: it has changes of its own, or there is no branch $BRANCH. Move it away first, then run this again."
 }
 
+# Starts the setup of this computer: dotyard asks for the dotfiles repo, and goes on to the
+# setup screen. Without a terminal to ask on, it only says how to start it.
+#   $@: what the user gave this script, for dotyard init
+# Exit code: dotyard's.
+start_setup() {
+  if ! { true </dev/tty; } 2>/dev/null; then
+    echo "Start with: dotyard init"
+    return 0
+  fi
+  # Cloning the user's own repo can need a login.
+  unset GIT_TERMINAL_PROMPT
+  # dotyard knows a repo already when it was set up here before.
+  if [[ $# -eq 0 && -n $("$COMMAND_LINK" config get repo 2>/dev/null </dev/null || true) ]]; then
+    "$COMMAND_LINK" setup </dev/tty
+  else
+    "$COMMAND_LINK" init "$@" </dev/tty
+  fi
+}
+
 # Everything is in this function, so that Bash has read the whole file before it starts.
 main() {
+  local exit_code=0
   if [[ $(id -u) == 0 && -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then
     stop "Run this without sudo. It asks for sudo itself when it needs it."
   fi
@@ -124,14 +145,19 @@ main() {
   ln -sfn "$INSTALL_FOLDER/dotyard" "$COMMAND_LINK"
 
   echo "dotyard is installed."
+  echo
+  start_setup "$@" || exit_code=$?
+
+  # At the end, where it can still be seen.
   case ":$PATH:" in
     *":$COMMAND_FOLDER:"*) ;;
     *)
+      echo
       echo "$COMMAND_FOLDER isn't on your PATH yet. Run this, and add it to your shell's startup file:"
       echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
       ;;
   esac
-  echo "Start with: dotyard init"
+  exit "$exit_code"
 }
 
 main "$@"

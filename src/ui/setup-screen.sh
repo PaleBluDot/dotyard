@@ -9,6 +9,7 @@
 #   4. the fonts          ui/setup-fonts.sh, only with a desktop
 #   5. password manager   ui/setup-password-manager.sh, only when a picked tool
 #                         has secrets and dotyard.conf doesn't name one yet
+#   6. name and email     ui/setup-git-identity.sh, only when git doesn't know them
 # Then the question whether to go on is in ui/setup-plan.sh, and the work on the tools and
 # the login shell in ui/apply-setup.sh. The user's own repos have no question:
 # ui/setup-own-repos.sh.
@@ -101,7 +102,8 @@ load_setup_tools() {
 ask_setup_questions() {
   SETUP_ASKS_QUESTIONS=true
   # A step fails when the user cancels it.
-  if ! pick_setup_tools || ! pick_required_tools || ! pick_login_shell || ! pick_fonts || ! pick_password_manager; then
+  if ! pick_setup_tools || ! pick_required_tools || ! pick_login_shell || ! pick_fonts ||
+    ! pick_password_manager || ! pick_git_identity; then
     SETUP_ASKS_QUESTIONS=false
     print_setup_cancelled
     return 1
@@ -143,9 +145,15 @@ show_setup_screen() {
   YES_COVERS_ALL_QUESTIONS=false
   apply_picked_shell
   apply_picked_fonts
+  apply_git_identity
   apply_own_repos
   explain_password_steps
   run_last_hooks_after_setup
+  # After the hooks: one of them can turn on the ssh-agent. It says itself what is wrong, and
+  # that is no reason to call the setup failed.
+  if picked_git_can_sign; then
+    set_up_git_signing || true
+  fi
   print_setup_result
 }
 

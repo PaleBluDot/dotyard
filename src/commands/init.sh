@@ -8,6 +8,13 @@
 # The folder for the repo, as a full path. Set by set_init_folder.
 INIT_FOLDER=""
 
+# The address that the user typed as an answer, or nothing for a new repo. Set by
+# ask_for_dotfiles_repo.
+TYPED_REPO_ADDRESS=""
+
+# The message of the first commit in a new repo.
+readonly FIRST_COMMIT_MESSAGE="chore: start my dotfiles"
+
 # Sets INIT_FOLDER: the folder after --path, or the place where dotyard looks when
 # nothing else is set. Stops the run with exit code 2 when a repo can't be there.
 set_init_folder() {
@@ -39,6 +46,20 @@ check_init_folder() {
   if [[ $INIT_FOLDER == "$HOME" || $INIT_FOLDER == "$HOME/.config" ]] || is_home_or_config_folder "$INIT_FOLDER"; then
     log error "the repo can't be your home folder or ~/.config itself; name a folder for it with --path"
     exit 2
+  fi
+}
+
+# Sets INIT_FOLDER to the repo that dotyard uses already, when init is run again for that
+# same repo. It doesn't have to be in the default folder.
+#   $1: the address after init, or nothing
+use_known_repo_again() {
+  local default_folder="$INIT_FOLDER"
+  if [[ -n $PATH_FLAG ]] || ! dotfiles_repo_is_there; then
+    return 0
+  fi
+  INIT_FOLDER="$DOTYARD_REPO"
+  if [[ -n $1 ]] && ! repo_is_cloned_already "$1"; then
+    INIT_FOLDER="$default_folder"
   fi
 }
 
@@ -98,6 +119,70 @@ check_repo_address() {
     # Without showing it: it can be only a token.
     log error "that isn't a git address or owner/repo"
     exit 2
+  fi
+}
+
+# Stops the run when the user leaves one of the questions below, also with Ctrl-D.
+stop_when_user_leaves_init() {
+  if answer_means_leave || [[ $ANSWER_WAS_READ != true && -z $TYPED_ANSWER ]]; then
+    print_always "Cancelled; nothing changed. To go on later: dotyard init"
+    exit 0
+  fi
+}
+
+# Prints the folder that init suggests for a repo: ~/Projects/github.com/<owner>/<repo>, or
+# ~/Projects/<name> for one that isn't on a server.
+#   $1: the address of the repo, or nothing for a new one
+print_suggested_repo_folder() {
+  local address="$1" server path_on_server
+  if [[ -z $address ]]; then
+    echo "$HOME/Projects/dotfiles"
+  elif is_github_repo_name "$address"; then
+    echo "$HOME/Projects/github.com/$(print_owner_and_repo "$address")"
+  elif [[ $address == /* || $address == .* || $address == file://* ]]; then
+    address="${address%/}"
+    echo "$HOME/Projects/$(basename "$address" .git)"
+  else
+    # https://server/owner/repo, ssh://git@server:22/owner/repo or git@server:owner/repo.
+    server="${address#*://}"
+    server="${server#*@}"
+    path_on_server="${server#*[:/]}"
+    server="${server%%[:/]*}"
+    if [[ $path_on_server == */* ]]; then
+      path_on_server="$(print_owner_and_repo "$address")"
+    fi
+    echo "$HOME/Projects/$server/${path_on_server%.git}"
+  fi
+}
+
+# Asks which dotfiles repo to use and where to put it, for dotyard init without an address
+# on a computer that has no repo yet. Leaving changes nothing.
+# Sets: TYPED_REPO_ADDRESS and INIT_FOLDER.
+ask_for_dotfiles_repo() {
+  local suggested_folder
+  print_on_terminal "Your dotfiles repo has the configs of your tools. dotyard can clone the one you have, or start a new one."
+  while true; do
+    # The answer isn't logged: it can have a password in it.
+    ask_for_answer "Your dotfiles repo (owner/repo or a git address), Enter = start a new one, q = leave: " private
+    stop_when_user_leaves_init
+    TYPED_REPO_ADDRESS="$TYPED_ANSWER"
+    # No shell has filled in a ~ here.
+    if [[ $TYPED_ANSWER == "~/"* ]]; then
+      expand_home_folder "$TYPED_ANSWER"
+      TYPED_REPO_ADDRESS="$FULL_PATH"
+    fi
+    # In a subshell, because it stops the run at a wrong address. Here it asks again.
+    if [[ -z $TYPED_REPO_ADDRESS ]] || (check_repo_address "$TYPED_REPO_ADDRESS"); then
+      break
+    fi
+  done
+  # With DOTYARD_REPO set, the user has said it already.
+  if [[ -z $REPO_FROM_ENVIRONMENT ]]; then
+    suggested_folder="$(print_suggested_repo_folder "$TYPED_REPO_ADDRESS")"
+    ask_for_answer "Put it in [$(shorten_home_path "$suggested_folder")], q = leave: "
+    stop_when_user_leaves_init
+    PATH_FLAG="${TYPED_ANSWER:-$suggested_folder}"
+    set_init_folder
   fi
 }
 
@@ -266,9 +351,21 @@ create_empty_dotfiles_repo() {
     ! run_cmd safe_git -C "$INIT_FOLDER" add config/.gitkeep; then
     stop_at_incomplete_repo
   fi
-  # The repo works without the commit, so this is no reason to stop.
-  if ! run_cmd safe_git -C "$INIT_FOLDER" commit --quiet -m "chore: start my dotfiles"; then
-    log warn "git couldn't make the first commit (see above). Later, run: git -C \"$INIT_FOLDER\" commit -m \"chore: start my dotfiles\""
+  # On a new computer git doesn't know the user yet. The setup screen asks for that, and
+  # then makes the commit: make_waiting_first_commit in ui/setup-git-identity.sh.
+  if [[ $DRY_RUN != true ]] && has_terminal &&
+    { ! git_knows_setting user.name || ! git_knows_setting user.email; }; then
+    return 0
+  fi
+  commit_new_dotfiles_repo "$INIT_FOLDER"
+}
+
+# Makes the first commit in a new repo. The repo works without it, so a failure is no
+# reason to stop.
+#   $1: the folder of the repo
+commit_new_dotfiles_repo() {
+  if ! run_cmd safe_git -C "$1" commit --quiet -m "$FIRST_COMMIT_MESSAGE"; then
+    log warn "git couldn't make the first commit (see above). Later, run: git -C \"$1\" commit -m \"$FIRST_COMMIT_MESSAGE\""
   fi
 }
 
@@ -306,6 +403,11 @@ start_setup_after_init() {
   FORCE=false
   PATH_FLAG=""
   COMMAND_NAME=setup
+  # init can have read the tools already, and setup can offer more of them. See
+  # load_tools_to_offer.
+  if [[ $MANIFEST_LOADED == true ]]; then
+    reload_manifest
+  fi
   prepare_command setup
   cmd_setup
 }
@@ -334,9 +436,18 @@ cmd_init() {
     exit 1
   fi
   set_init_folder
+  use_known_repo_again "$address"
   stop_when_another_repo_is_used
   shown_folder="$(shorten_home_path "$INIT_FOLDER")"
   stop_at_half_cloned_repo
+  if [[ -z $address && -z $PATH_FLAG && $DRY_RUN != true ]] && has_terminal &&
+    { init_folder_is_empty || [[ ! -e $INIT_FOLDER && ! -L $INIT_FOLDER ]]; }; then
+    ask_for_dotfiles_repo
+    address="$TYPED_REPO_ADDRESS"
+    shown_folder="$(shorten_home_path "$INIT_FOLDER")"
+    # The folder can be another one now.
+    stop_at_half_cloned_repo
+  fi
 
   if [[ -n $address ]]; then
     check_repo_address "$address"
@@ -362,8 +473,8 @@ cmd_init() {
       log info "dry run, would make a new dotfiles repo in $shown_folder"
       return 0
     fi
-    # There is nothing to choose from on the setup screen yet.
     log success "new dotfiles repo: $shown_folder. Put a config from ~/.config in it with: dotyard add <tool>"
+    start_setup_after_init
     return 0
   fi
 

@@ -124,15 +124,79 @@ assert_remembered_repo() {
 @test "setup works in a repo that init made" {
   skip_without_terminal_support
   dotyard init
-  run dotyard_with_answer "" setup
+  # The tools that dotyard has a manifest for. q = leave.
+  run dotyard_with_answer q setup
   assert_exit_code 0
-  assert_contains "$output" "dotyard add <tool>"
+  assert_contains "$output" "tmux"
+  # Files without a program of their own aren't offered.
+  assert_not_contains "$output" "chromium-flags"
   mkdir "$FAKE_HOME/.config/bat"
   dotyard add bat
   # An Enter for every question.
   run dotyard_with_answer $'\n\n\n\n' setup
   assert_exit_code 0
   assert_contains "$output" "bat"
+}
+
+@test "init asks which repo to use and where, and goes on after a wrong address" {
+  skip_without_terminal_support
+  # A wrong address, the right one, the folder, and q on the list of tools.
+  run dotyard_with_answer $'https://me:secret-word@example.com/dots\n'"$DOTFILES_REPO"$'\n~/code/dots\nq' init
+  assert_exit_code 0
+  assert_contains "$output" "leave the name and password out of the address"
+  assert_contains "$output" "starship"
+  assert_remembered_repo "~/code/dots"
+  assert_not_contains "$(cat "$FAKE_HOME/.local/state/dotyard/dotyard.log")" "secret-word"
+}
+
+@test "leaving the question about the repo changes nothing" {
+  skip_without_terminal_support
+  local home_before
+  home_before="$(describe_home_and_repo)"
+  run dotyard_with_answer q init
+  assert_exit_code 0
+  assert_contains "$output" "Cancelled; nothing changed"
+  assert_same_text "$home_before" "$(describe_home_and_repo)"
+}
+
+@test "on a new computer init asks for the name and email, and commits with them" {
+  skip_without_terminal_support
+  rm "$FAKE_HOME/.gitconfig"
+  # A new repo, in the suggested folder, and an Enter for the tools, the required ones and the shell.
+  # Then the name, a wrong email, a right one, and yes.
+  run dotyard_with_answer $'\n\n\n\n\nNew Person\nwrong\nnew@example.com\ny' init
+  assert_exit_code 0
+  assert_contains "$output" "that isn't an email address"
+  assert_same_text "New Person" "$(git -C / config --file "$FAKE_HOME/.gitconfig" user.name)"
+  assert_same_text "New Person <new@example.com>" "$(git -C "$FAKE_HOME/Projects/dotfiles" log --format='%an <%ae>')"
+  assert_nothing_at "$FAKE_HOME/dotfiles"
+  # The next time git knows them.
+  run dotyard_with_answer $'\n\n\n' setup
+  assert_not_contains "$output" "Your name for git"
+}
+
+@test "the name and email never go in the dotfiles repo, also not through a link" {
+  skip_without_terminal_support
+  rm "$FAKE_HOME/.gitconfig"
+  printf '[init]\n  defaultBranch = main\n' >"$DOTFILES_REPO/config/git/gitconfig"
+  git -C "$DOTFILES_REPO" add --all
+  commit_in_repo "$DOTFILES_REPO" "test: no name in the gitconfig"
+  # The tools, the required ones and the shell, the name and email, and yes.
+  run dotyard_with_answer $'\n\n\nNew Person\nnew@example.com\ny' init --path "$DOTFILES_REPO"
+  assert_exit_code 0
+  assert_linked_to_repo "$FAKE_HOME/.gitconfig" git/gitconfig
+  assert_repo_unchanged
+  assert_same_text "new@example.com" "$(git -C / config --file "$FAKE_HOME/.config/git/config" user.email)"
+}
+
+@test "without a name and email, setup says how to make the first commit" {
+  skip_without_terminal_support
+  rm "$FAKE_HOME/.gitconfig"
+  run dotyard_with_answer $'\n\nq' init
+  assert_exit_code 0
+  assert_contains "$output" "git config --global user.name"
+  assert_contains "$output" "commit -m"
+  assert_nothing_at "$FAKE_HOME/.gitconfig"
 }
 
 @test "init still makes the repo when git has no name to commit with" {
@@ -326,7 +390,11 @@ EOF
 
 @test "a second init doesn't switch to another repo by itself" {
   dotyard init --path "$DOTFILES_REPO"
+  # Without an address it goes on with the repo that dotyard knows.
   run --separate-stderr dotyard init
+  assert_exit_code 0
+  assert_contains "$output" "using the dotfiles repo in"
+  run --separate-stderr dotyard init someone/other-dots
   assert_exit_code 1
   assert_contains "$stderr" "--path"
   assert_nothing_at "$FAKE_HOME/dotfiles"

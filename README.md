@@ -18,6 +18,11 @@ curl -fsSL https://raw.githubusercontent.com/PaleBluDot/dotyard/main/install | b
 
 Then start with `dotyard init`.
 
+That is all a new computer needs. It goes straight on into the setup: it asks which
+dotfiles repo to use (or starts a new one), where to put it, which tools you want, your
+login shell, and your name and email for git. It installs and links no tool until you say
+yes. To skip the question about the repo, put it at the end: `... | bash -s -- owner/repo`.
+
 The command downloads this repo to `~/.local/share/dotyard`, with the manifests in it,
 and links the command `~/.local/bin/dotyard`. It installs git first if it's missing. If
 `~/.local/bin` isn't on your `PATH`, it tells you how to add it. Anything else that is
@@ -67,16 +72,19 @@ To see what it would do first:
 
 ## Getting started
 
+The install command above does all of this. These are the separate steps, for later:
+
 1. **Install** dotyard, as above.
 
 2. **Get your dotfiles repo** on this machine:
 
    ```bash
    dotyard init owner/repo     # clone it. A full git address works too
-   dotyard init                # or: start with a new, empty repo
+   dotyard init                # or: let it ask. Enter starts a new, empty repo
    ```
 
-   It goes in `~/dotfiles`, or in the folder you name with `--path`. Is it on
+   Without an address it asks where to put the repo. With one it goes in `~/dotfiles`,
+   or in the folder you name with `--path`. Is it on
    this machine already? Then use `dotyard init --path <folder>`. A private repo
    works through your own `gh` or git login. dotyard never pushes, and never
    changes a folder that is already there.
@@ -89,8 +97,8 @@ To see what it would do first:
    dotyard setup               # "dotyard" alone does the same
    ```
 
-In a new repo there is nothing to choose yet. Put your first config in it with
-`dotyard add <tool>`. If something doesn't work, `dotyard doctor` shows
+In a new repo, setup offers every tool that dotyard knows. Put a config of your own in it
+with `dotyard add <tool>`. If something doesn't work, `dotyard doctor` shows
 what is wrong, `dotyard doctor fix` repairs what it can, and `dotyard link -dv` shows
 what link would do.
 [docs/hooks.md](docs/hooks.md) is about adding your own steps for a tool.

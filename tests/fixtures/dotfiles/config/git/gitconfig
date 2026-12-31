@@ -1,3 +1,7 @@
-# Test file: a git config with one harmless setting.
+# Test file: a git config with harmless settings. With a name and email in it, setup doesn't
+# ask for those.
+[user]
+	name = Tester
+	email = tester@example.com
 [init]
 	defaultBranch = main

@@ -6,6 +6,10 @@
 # The answer to the last question. Set by ask_for_answer.
 TYPED_ANSWER=""
 
+# false when the last question got no answer: Ctrl-D, or a closed terminal. Set by
+# ask_for_answer.
+ANSWER_WAS_READ=true
+
 # The numbers the user picked from a list. Set by read_picked_numbers.
 PICKED_NUMBERS=()
 
@@ -71,11 +75,18 @@ ask_yes_or_no() {
 
 # Asks a question and puts the answer in TYPED_ANSWER.
 #   $1: the question
+#   $2: private to keep the answer out of the log (optional)
 ask_for_answer() {
+  local logged_answer
   printf '%s' "$1" >/dev/tty
   TYPED_ANSWER=""
-  read -r TYPED_ANSWER </dev/tty || true
-  write_to_log_file "INFO" "asked: $1-> ${TYPED_ANSWER:-<Enter>}"
+  ANSWER_WAS_READ=true
+  read -r TYPED_ANSWER </dev/tty || ANSWER_WAS_READ=false
+  logged_answer="${TYPED_ANSWER:-<Enter>}"
+  if [[ -n $TYPED_ANSWER && ${2:-} == private ]]; then
+    logged_answer="<not logged>"
+  fi
+  write_to_log_file "INFO" "asked: $1-> $logged_answer"
 }
 
 # Says whether the last typed answer means that the user wants to leave: q, or the
