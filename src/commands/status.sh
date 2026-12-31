@@ -13,6 +13,13 @@ print_true_or_false() {
   fi
 }
 
+# Says whether the config of a tool is linked, for the table. Not when the repo has a config
+# for it that dotyard doesn't link, which tool_is_linked doesn't look at.
+#   $1: the tool
+tool_config_is_linked() {
+  tool_is_linked "$1" && [[ -z $(print_no_config_found_problem "$1") ]]
+}
+
 # Shows a table with every tool that is used on this platform.
 show_all_tools() {
   local tool name_width=4 unused_count=0
@@ -30,7 +37,7 @@ show_all_tools() {
       continue
     fi
     print_result "$(printf '%-*s  %-9s %-10s %s' "$name_width" "$tool" "$(print_config_list_of_tool "$tool")" \
-      "$(print_true_or_false tool_is_installed "$tool")" "$(print_true_or_false tool_is_linked "$tool")")"
+      "$(print_true_or_false tool_is_installed "$tool")" "$(print_true_or_false tool_config_is_linked "$tool")")"
   done < <(list_manifest_tools)
 
   if [[ $unused_count -gt 0 ]]; then

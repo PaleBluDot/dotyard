@@ -4,8 +4,26 @@
 # end of wipe. Set by name_backup_that_stays.
 BACKUPS_THAT_STAY=""
 
+# Prints the backups of a file that are there, one full path per line: the one with the
+# backup suffix of today, and one with the normal suffix, .bak, from before the user changed
+# that setting.
+#   $1: the full path of the file
+list_backups_of() {
+  local suffix
+  for suffix in "$BACKUP_SUFFIX" .bak; do
+    if [[ -e $1$suffix || -L $1$suffix ]]; then
+      printf '%s\n' "$1$suffix"
+    fi
+    # Both are the same, so once is enough.
+    if [[ $BACKUP_SUFFIX == .bak ]]; then
+      return 0
+    fi
+  done
+}
+
 # Removes the link to a config in the repo, or a file filled in from 1Password,
-# and puts the backup back.
+# and puts the backup back. Only one with the suffix of today: with another suffix, a .bak
+# can be the user's own, so that one is only named.
 #   $1: the tool
 #   $2: the destination, a path in the home folder
 # Exit code: 1 when one of the two failed, after saying where the backup is.
@@ -28,6 +46,7 @@ remove_link_and_restore_backup() {
   fi
   if [[ $has_backup == false ]]; then
     log success "$tool: unlinked $shown_destination"
+    name_backup_that_stays "$tool" "$2"
     return 0
   fi
   # When a link to a folder is there again, mv would put the backup in that folder:
@@ -37,27 +56,55 @@ remove_link_and_restore_backup() {
     return 1
   fi
   log success "$tool: unlinked $shown_destination and restored the backup"
+  # Only does something when there is a .bak too.
+  name_backup_that_stays "$tool" "$2"
 }
 
-# Names a file with the backup suffix that dotyard doesn't put back, because dotyard's own
-# link isn't there. It can be a backup, but also a file that the user made. Does nothing
-# without such a file.
+# Names each file with a backup suffix that dotyard doesn't put back, because dotyard's own
+# link wasn't there or the suffix is another one now. It can be a backup, but also a file
+# that the user made. Does nothing without such a file.
 #   $1: the tool
 #   $2: the destination, a path in the home folder
 name_backup_that_stays() {
   local tool="$1" destination_path="$HOME/$2" shown_destination="~/$2"
-  local backup_path="$destination_path$BACKUP_SUFFIX" shown_backup="~/$2$BACKUP_SUFFIX"
+  local backup_path shown_backup backup_paths is_first_backup=true
+  backup_paths="$(list_backups_of "$destination_path")"
   # Through a linked folder, it is a file of the dotfiles repo.
-  if [[ ! -e $backup_path && ! -L $backup_path ]] || is_inside_dotfiles_repo "$(dirname "$destination_path")"; then
+  if [[ -z $backup_paths ]] || is_inside_dotfiles_repo "$(dirname "$destination_path")"; then
     return 0
   fi
-  BACKUPS_THAT_STAY+="${BACKUPS_THAT_STAY:+, }$shown_backup"
-  if [[ -e $destination_path || -L $destination_path ]]; then
-    log warn "$tool: there is also a $shown_backup; keep the one you want"
-  else
-    # %q quotes a path with spaces, so that the command can be copied.
-    log warn "$tool: $shown_destination isn't linked, but there is a $shown_backup. If you want it back: mv $(printf '%q %q' "$backup_path" "$destination_path")"
-  fi
+  while IFS= read -r backup_path; do
+    shown_backup="$(shorten_home_path "$backup_path")"
+    BACKUPS_THAT_STAY+="${BACKUPS_THAT_STAY:+, }$shown_backup"
+    # Two commands to put a backup back would replace the first one with the second.
+    if [[ $is_first_backup == false || -e $destination_path || -L $destination_path ]]; then
+      log warn "$tool: there is also a $shown_backup; keep the one you want"
+    else
+      # %q quotes a path with spaces, so that the command can be copied.
+      log warn "$tool: $shown_destination isn't linked, but there is a $shown_backup. If you want it back: mv $(printf '%q %q' "$backup_path" "$destination_path")"
+    fi
+    is_first_backup=false
+  done <<<"$backup_paths"
+}
+
+# Names the backups of folders that a tool used to link as a whole, when it links the files
+# in them now: ~/.config/<tool>, and the folders that its links go in. dotyard doesn't put
+# those back. Run this after the links are gone.
+#   $1: the tool
+name_backups_of_old_folders() {
+  local tool="$1" links destination folder checked_folders=""
+  links="$(list_wanted_links "$tool")"
+  # What the tool still links was named while that link was removed.
+  while IFS=$'\t' read -r _ destination; do
+    checked_folders+="$HOME/$destination"$'\n'
+  done <<<"$links"
+  while IFS= read -r folder; do
+    # A folder that is still a link isn't an old one, so its backup isn't either.
+    if [[ ! -L $folder ]] && ! is_line_in_list "$folder" "$checked_folders" && ! is_home_or_config_folder "$folder"; then
+      checked_folders+="$folder"$'\n'
+      name_backup_that_stays "$tool" "${folder#"$HOME"/}"
+    fi
+  done <<<"$HOME/.config/$tool"$'\n'"$(list_folders_with_links <<<"$links")"
 }
 
 # Removes the link to a config that isn't in the repo any more, as after a git pull that

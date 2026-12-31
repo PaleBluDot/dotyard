@@ -193,5 +193,9 @@ finish_fix() {
     log error "doctor fix$tool_name: $(print_problem_count "$FAILED_CHECKS") left"
     exit 1
   fi
-  log unchanged "doctor fix$tool_name: no problems left"
+  if [[ $CONFIG_IS_NOT_LINKED == true ]]; then
+    log info "doctor fix$tool_name: no errors left, but a config isn't linked; see the warning above"
+  else
+    log unchanged "doctor fix$tool_name: no problems left"
+  fi
 }

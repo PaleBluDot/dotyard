@@ -40,7 +40,7 @@ check_tool_is_not_required() {
 #   $1: the tool
 # Exit code: 1 when a link is still there.
 remove_all_links_of_tool() {
-  unlink_tool_configs "$1" && remove_old_folder_links "$1"
+  unlink_tool_configs "$1" && remove_old_folder_links "$1" && name_backups_of_old_folders "$1"
 }
 
 # Removes a tool's clones, links and package, and takes it off dotyard.conf. Stops

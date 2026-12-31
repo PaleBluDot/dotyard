@@ -72,6 +72,7 @@ link/private-folders.sh
 link/clone-repos.sh
 link/clone-own-repos.sh
 link/replace-folder-links.sh
+link/explain-folder-link.sh
 link/create-symlink.sh
 link/link-tool-configs.sh
 link/remove-links.sh

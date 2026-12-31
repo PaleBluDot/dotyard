@@ -59,7 +59,7 @@ check_all_tools() {
   done < <(list_manifest_tools)
   if [[ $CONFIG_HAS_MISTAKES == true ]]; then
     log info "tools: not checked until dotyard.conf is right"
-  elif [[ $FAILED_CHECKS -eq $failed_checks_before ]]; then
+  elif [[ $FAILED_CHECKS -eq $failed_checks_before && $CONFIG_IS_NOT_LINKED != true ]]; then
     report_passed_check "tools: no problems in $tool_count tools ($used_count used on ${PLATFORM:-this platform})"
   fi
 }
@@ -92,7 +92,7 @@ check_named_tool() {
 # Checks the package, the hook and the links of one tool.
 #   $1: the tool
 check_tool() {
-  local tool="$1" source destination link_count=0
+  local tool="$1" source destination no_config_problem link_count=0
   if ! tool_is_used_here "$tool"; then
     # A wrong name in the platforms line of the hook can be the reason.
     check_hook_of_tool "$tool"
@@ -118,7 +118,14 @@ check_tool() {
     link_count=$((link_count + 1))
     check_link "$tool" "$source" "$destination"
   done < <(list_tool_links "$tool")
-  if [[ $link_count -eq 0 ]]; then
+  if [[ $link_count -gt 0 ]]; then
+    return 0
+  fi
+  no_config_problem="$(print_no_config_found_problem "$tool")"
+  if [[ -n $no_config_problem ]]; then
+    log warn "$no_config_problem"
+    CONFIG_IS_NOT_LINKED=true
+  else
     show_tool_detail "$tool: nothing to link on ${PLATFORM:-this platform}"
   fi
 }
@@ -223,6 +230,7 @@ set_secrets_problem() {
 check_link() {
   local tool="$1" source="$2" destination="$3" destination_path link_text state_text repair_text
   local link_problem=""
+  FOLDER_LINK_PROBLEM=""
   destination_path="$(full_destination_path "$destination")"
   set_link_state "$source" "$destination"
   state_text="$(describe_link_state "$LINK_STATE" "$destination_path")"
@@ -248,13 +256,26 @@ check_link() {
       return 0
     fi
   fi
+  # Only for a link that isn't right, because this takes time.
+  if [[ $destination != /* ]] && ! link_state_is_good "$LINK_STATE" && tool_has_to_be_complete "$tool"; then
+    set_folder_link_problem "$tool" "$destination_path"
+  fi
   if link_state_is_good "$LINK_STATE"; then
+    if tool_has_to_be_complete "$tool"; then
+      set_unfilled_secrets_problem "$tool" "$source" "$destination"
+      if [[ -n $UNFILLED_SECRETS_PROBLEM ]]; then
+        report_failed_check "$UNFILLED_SECRETS_PROBLEM"
+        return 0
+      fi
+    fi
     show_tool_detail "$link_text ($state_text)"
   elif ! tool_has_to_be_complete "$tool"; then
     show_tool_detail "$link_text: $state_text (not in dotyard.conf)"
   elif [[ $LINK_STATE == hidden ]]; then
     # Doctor doesn't use sudo, so it can't say whether this is a problem.
     log warn "$link_text: $state_text"
+  elif [[ -n $FOLDER_LINK_PROBLEM ]]; then
+    report_failed_check "$FOLDER_LINK_PROBLEM"
   elif folder_of_link_is_broken "$destination_path"; then
     report_failed_check "$link_text: can't be made, because $(shorten_home_path "$(nearest_existing_path "$destination_path")") is a link to nothing; remove that link, then run: dotyard doctor fix $tool"
   elif link_has_one_right_answer "$source" "$destination_path"; then

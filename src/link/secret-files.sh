@@ -76,8 +76,9 @@ filled_file_has_source() {
 check_secret_file_can_be_written() {
   local tool="$1" destination_path="$HOME/$3" shown_destination="~/$3"
   check_managers_for_file "$2" "$tool: $shown_destination" || return 1
-  if is_inside_dotfiles_repo "$(dirname "$destination_path")"; then
-    log error "$tool: $shown_destination is inside the repo; not writing secrets there"
+  if is_inside_dotfiles_repo "$(dirname "$destination_path")" && ! is_under_replaced_folder_link "$destination_path"; then
+    set_folder_link_problem "$tool" "$destination_path"
+    log error "${FOLDER_LINK_PROBLEM:-$tool: $shown_destination is inside the repo; not writing secrets there}"
     return 1
   fi
   if [[ -d $destination_path && ! -L $destination_path ]]; then
@@ -154,6 +155,70 @@ setup_leaves_file_waiting() {
   STEPS_FOR_WAITING_FILES+="$1: fill in ~/$2 with: dotyard link $1"$'\n'
 }
 
+# The files in config/ that ask for a secret, one per line, as paths in config/. Set by
+# load_files_asking_for_secrets.
+FILES_ASKING_FOR_SECRETS=""
+
+# true once FILES_ASKING_FOR_SECRETS is set. add makes it false when the repo has changed.
+FILES_ARE_SEARCHED=false
+
+# Searches all of config/ once in a run, and sets FILES_ASKING_FOR_SECRETS. One search for
+# each tool takes much longer.
+#
+# git does the search, because it skips what .gitignore names: a program can keep a large
+# cache in its config folder, and that would make link slow. -I skips binary files.
+load_files_asking_for_secrets() {
+  # Only in {{ }}. A script can have op:// without them for "op read", which gets the secret
+  # itself.
+  local reference_pattern='[{][{][[:space:]]*(op|secret)://.*[}][}]'
+  # -z leaves out git's quotes around special names. The other two undo settings of the user.
+  local -a search_options=(-lzIE --no-color --no-full-name -e "$reference_pattern" -- .)
+  if [[ $FILES_ARE_SEARCHED == true ]]; then
+    return 0
+  fi
+  FILES_ARE_SEARCHED=true
+  # The first one finds what is in the repo, also when .gitignore names it. The second one
+  # finds files that aren't added yet. Finding nothing is no mistake.
+  FILES_ASKING_FOR_SECRETS="$({
+    safe_git -C "$DOTYARD_REPO/config" grep "${search_options[@]}" || true
+    safe_git -C "$DOTYARD_REPO/config" grep --no-index --exclude-standard "${search_options[@]}" || true
+  } 2>/dev/null </dev/null | tr '\0' '\n' | sort -u)"
+}
+
+# What is wrong with secrets in a linked folder, and what to do. Empty when nothing is. Set
+# by set_unfilled_secrets_problem.
+UNFILLED_SECRETS_PROBLEM=""
+
+# Sets UNFILLED_SECRETS_PROBLEM for one link. Only a file that is linked by itself is filled
+# in, so files in a linked folder aren't. The text names the files, and never shows what is
+# in them.
+#   $1: the tool
+#   $2: the source, a path in config/
+#   $3: the destination
+set_unfilled_secrets_problem() {
+  local tool="$1" source="$2" destination="$3" file_path first_file="" file_names="" link_key
+  UNFILLED_SECRETS_PROBLEM=""
+  if [[ ! -d $DOTYARD_REPO/config/$source ]]; then
+    return 0
+  fi
+  load_files_asking_for_secrets
+  while IFS= read -r file_path; do
+    if [[ $file_path == "$source"/* ]]; then
+      first_file="${first_file:-$file_path}"
+      file_names+="${file_names:+, }config/$file_path"
+    fi
+  done <<<"$FILES_ASKING_FOR_SECRETS"
+  if [[ -z $first_file ]]; then
+    return 0
+  fi
+  # The reverse of set_source_of_link: what to write in dotyard.conf for this file.
+  link_key="../$first_file"
+  if [[ $first_file == "$tool"/* ]]; then
+    link_key="${first_file#"$tool"/}"
+  fi
+  UNFILLED_SECRETS_PROBLEM="$tool: secrets aren't filled in, because the whole folder is linked: $file_names. Under [[$tool.link]] in dotyard.conf, put a line for each file you need in place of the whole folder, such as \"$link_key = $(shown_destination_path "$destination")/${first_file#"$source"/}\", then run: dotyard link $tool"
+}
+
 # Fills in a config file from the password manager. Does nothing when it was filled in
 # from the same source before, so that the manager doesn't have to be unlocked for
 # every run. --force does it again, for values that changed in the manager.
@@ -191,7 +256,11 @@ create_file_with_secrets() {
   check_secrets_are_allowed "$tool" "$source_path" "$3" || return 1
   SOMETHING_CHANGED=true
   if [[ $DRY_RUN == true ]]; then
-    clear_the_way_for_secret_file "$tool" "$source_path" "$3" || return 1
+    # Through a folder link that a real run has replaced by now, the file in the repo seems
+    # to be in the way.
+    if ! is_under_replaced_folder_link "$destination_path"; then
+      clear_the_way_for_secret_file "$tool" "$source_path" "$3" || return 1
+    fi
     log info "dry run, would fill $shown_destination from $shown_source with its secrets (owner-only)"
     return 0
   fi

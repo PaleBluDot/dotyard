@@ -130,6 +130,7 @@ wipe_clones_and_links() {
   done <<<"$CLONES_THAT_STAY"
   unlink_tool_configs "$tool" || all_links_removed=false
   remove_old_folder_links "$tool" || all_links_removed=false
+  name_backups_of_old_folders "$tool"
   if [[ $all_links_removed == false ]]; then
     WIPE_LEFTOVERS+="$tool: not all of its links and system files could be removed; see the messages above"$'\n'
   fi

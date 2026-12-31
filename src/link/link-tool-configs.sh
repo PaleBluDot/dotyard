@@ -22,16 +22,51 @@ create_link() {
   fi
 }
 
-# Puts all configs of a tool in place and clones its repos.
+# Prints that a tool has a config in the repo, but at none of the paths that dotyard links,
+# and names those paths. Nothing when one of them is there, or when it links nothing here.
+#   $1: the tool
+print_no_config_found_problem() {
+  local tool="$1" source missing_paths=""
+  # A default link is never missing. Asked first, because status does this for every tool.
+  if tool_field_equals "$tool" SOURCE_link "" || [[ ! -e $DOTYARD_REPO/config/$tool ]] ||
+    ! tool_is_used_here "$tool"; then
+    return 0
+  fi
+  while IFS=$'\t' read -r source _; do
+    # Without links there is one empty line.
+    if [[ -z $source || -e $DOTYARD_REPO/config/$source ]]; then
+      return 0
+    fi
+    missing_paths+="${missing_paths:+, }config/$source"
+  done <<<"$(list_wanted_links "$tool")"
+  echo "$tool: nothing is linked. Your repo has config/$tool, but dotyard looked for: $missing_paths. Rename your file to one of those, or put its own name under [[$tool.link]] in dotyard.conf"
+}
+
+# Puts all configs of a tool in place and clones its repos. Warns about a config that isn't
+# linked, and about secrets in it that aren't filled in.
 #   $1: the tool
 # Exit code: 1 when something isn't in place afterwards.
 link_tool_configs() {
-  local tool="$1" source destination repo all_in_place=true
+  local tool="$1" source destination repo no_config_problem link_count=0 all_in_place=true
   replace_folder_links "$tool" || return 1
   # One that fails doesn't stop the others.
   while IFS=$'\t' read -r source destination; do
-    create_link "$tool" "$source" "$destination" || all_in_place=false
+    link_count=$((link_count + 1))
+    if ! create_link "$tool" "$source" "$destination"; then
+      all_in_place=false
+      continue
+    fi
+    set_unfilled_secrets_problem "$tool" "$source" "$destination"
+    if [[ -n $UNFILLED_SECRETS_PROBLEM ]]; then
+      log warn "$UNFILLED_SECRETS_PROBLEM"
+    fi
   done < <(list_tool_links "$tool")
+  if [[ $link_count -eq 0 ]]; then
+    no_config_problem="$(print_no_config_found_problem "$tool")"
+    if [[ -n $no_config_problem ]]; then
+      log warn "$no_config_problem"
+    fi
+  fi
 
   # Clones often go inside a folder that a link has to make first.
   if [[ $all_in_place != true ]]; then

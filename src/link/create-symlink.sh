@@ -51,7 +51,8 @@ create_symlink() {
   # When the folder is really in the repo, through a linked folder, whatever is
   # there belongs to the repo. Changing it would change the repo.
   if is_inside_dotfiles_repo "$(dirname "$destination_path")" && ! is_under_replaced_folder_link "$destination_path"; then
-    log error "$tool: $shown_destination is inside the repo (through $(shorten_home_path "$(nearest_linked_parent "$destination_path")")); not touching it"
+    set_folder_link_problem "$tool" "$destination_path"
+    log error "${FOLDER_LINK_PROBLEM:-$tool: $shown_destination is inside the repo (through $(shorten_home_path "$(nearest_linked_parent "$destination_path")")); not touching it}"
     return 1
   fi
 

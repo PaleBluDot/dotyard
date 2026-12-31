@@ -121,7 +121,7 @@ setup() {
   ln -s "$DOTFILES_REPO/config/fd" "$FAKE_HOME/.config/git"
   run --separate-stderr dotyard link --force git
   assert_exit_code 1
-  assert_contains "$stderr" "inside the repo"
+  assert_contains "$stderr" "git: ~/.config/git is still a link to config/fd in your repo. Remove that link and link again with: rm ~/.config/git && dotyard link git"
   assert_repo_unchanged
 }
 
