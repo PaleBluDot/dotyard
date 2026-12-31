@@ -27,8 +27,11 @@ has secrets to fill in and `password_manager` isn't set yet. Change it with
 
 ## Use a secret in a config file
 
-```ini
-token = {{ secret://Private/GitHub/token }}
+In `config/ssh/config` in your dotfiles repo, for example:
+
+```text
+Host my-server
+  HostName {{ secret://Private/My server/address }}
 ```
 
 The three parts are the vault, the item and the field.
@@ -36,7 +39,7 @@ The three parts are the vault, the item and the field.
 - `secret://` goes to the password manager you chose. Without one, that file is skipped
   with a message, and what is there stays.
 - `op://` always means 1Password, whatever you chose:
-  `{{ op://Private/GitHub/token }}`.
+  `{{ op://Private/My server/address }}`.
 - Put every reference inside `{{ }}`. For `op://` that isn't needed, but it can then have
   only letters, numbers, `.`, `_` and `-` in it, and no spaces.
 - The value goes in exactly as it is, also with quotes, a `$` or a line break in it. Your
@@ -53,6 +56,28 @@ The three parts are the vault, the item and the field.
   the file, so also when a program changed what is in it. If you don't use secrets in that
   file any more, take its lines out of `~/.local/state/dotyard/used-secrets`.
 
+### Link the file by itself
+
+dotyard only fills in a file that is linked by itself. The `ssh` manifest does that with
+`config = ~/.ssh/config`. A tool without a `[[link]]` section gets one link to its whole
+folder, and then the program reads the file from your repo, with the reference still in it.
+`dotyard link` warns about that, and `dotyard doctor` shows it as a problem. They only look
+at references inside `{{ }}`: a script can have `op://` without them, for `op read`.
+
+For such a tool, name the files in `~/.config/dotyard/dotyard.conf`:
+
+```ini
+[[my-tool.link]]
+config = ~/.config/my-tool/config
+colors = ~/.config/my-tool/colors
+```
+
+Then run `dotyard link my-tool`. These lines replace the link to the whole folder, so write
+one for each file or folder in it that you need. A folder with a secret in it needs a line
+for each of its files too. When a folder in it, or a folder of another tool, was linked
+before, `dotyard link` stops and shows the command that removes that link. A backup of your older folder, such as `~/.config/my-tool.bak`,
+stays where it is: `dotyard unlink` names it, but doesn't put it back.
+
 ## You see which secrets your repo asks for
 
 Your dotfiles repo decides which secrets go in which file. So before dotyard gets one for a
@@ -60,7 +85,7 @@ file for the first time, it shows them all and asks once:
 
 ```text
   Your dotfiles repo asks for these secrets, for these files:
-    secret://Private/GitHub/token -> ~/.config/gh/hosts.yml
+    secret://Private/My server/address -> ~/.ssh/config
 Get these secrets and put them in these files? [y/N]
 ```
 

@@ -213,8 +213,12 @@ env = ~/Library/Application Support/go/env
 - Run `dotyard unlink <tool>` before you change or remove a link in `dotyard.conf`, and
   `dotyard link <tool>` after it. dotyard only knows the links as they are now, so it
   would leave the old link and its backup behind.
-- A file with `secret://` or `op://` references is filled in from your password manager.
-  See [passwords.md](passwords.md).
+- A file with `secret://` or `op://` references is filled in from your password manager,
+  but only when it is linked by itself, such as `config = ~/.ssh/config`. In a folder that
+  is linked as a whole, which is the default, nothing is filled in: for references inside
+  `{{ }}`, `link` warns and `doctor` shows it as a problem. See [passwords.md](passwords.md#link-the-file-by-itself).
+- When your repo has `config/<tool>` but none of the paths in `[[link]]`, nothing is linked.
+  `link` and `doctor` then warn, and name the paths that they looked for.
 
 ### clone
 
@@ -293,6 +297,9 @@ brew = my-tap/tools/my-own-tool
 ```
 
 Every section can be left out.
+
+After you change `backup_suffix`, dotyard doesn't put older backups back. `unlink` and
+`wipe` only name the ones that end in `.bak`, and leave them where they are.
 
 | Section | Lines |
 |---|---|

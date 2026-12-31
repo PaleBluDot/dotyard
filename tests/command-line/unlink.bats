@@ -365,3 +365,27 @@ EOF
   assert_same_text "starship" "$(tools_in_config required)"
   assert_same_text "git" "$(tools_in_config tools)"
 }
+
+# With another suffix, a .bak can be the user's own.
+@test "after a change of backup_suffix, unlink only names the .bak" {
+  echo "my own" >"$FAKE_HOME/.gitconfig.bak"
+  dotyard link git
+  dotyard config set backup_suffix .old
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_contains "$stderr" "If you want it back: mv $FAKE_HOME/.gitconfig.bak $FAKE_HOME/.gitconfig"
+  assert_nothing_at "$FAKE_HOME/.gitconfig"
+  assert_file_text "$FAKE_HOME/.gitconfig.bak" "my own"
+}
+
+@test "with a backup of both suffixes, unlink puts back the one of today and names the .bak" {
+  echo "older" >"$FAKE_HOME/.gitconfig.bak"
+  echo "newer" >"$FAKE_HOME/.gitconfig.old"
+  dotyard link git
+  dotyard config set backup_suffix .old
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_file_text "$FAKE_HOME/.gitconfig" "newer"
+  assert_file_text "$FAKE_HOME/.gitconfig.bak" "older"
+  assert_contains "$stderr" "there is also a ~/.gitconfig.bak; keep the one you want"
+}

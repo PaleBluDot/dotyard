@@ -403,6 +403,7 @@ finish_added_tool() {
   fi
   # Read everything again, now that the tool is in the repo.
   reload_manifest
+  FILES_ARE_SEARCHED=false
   SOMETHING_CHANGED=false
   if ! link_tool_configs "$tool" || ! run_tool_hook "$tool"; then
     return 0

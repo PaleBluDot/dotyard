@@ -325,3 +325,45 @@ EOF
   assert_contains "$stderr" "never deleted"
   assert_file_text "$FAKE_HOME/.config/my-file" "my own"
 }
+
+@test "a config at none of the paths in the manifest: link, doctor and status say so" {
+  # bash's manifest knows bashrc, without a dot.
+  create_tool_in_repo bash .bashrc
+  run --separate-stderr dotyard link bash
+  assert_exit_code 0
+  assert_contains "$stderr" "[WARN] bash: nothing is linked. Your repo has config/bash, but dotyard looked for: config/bash/bashrc, config/shell/profile."
+  assert_nothing_at "$FAKE_HOME/.bashrc"
+  local arguments
+  # Without the other problems of a new machine.
+  dotyard link git
+  run --separate-stderr dotyard doctor fix --force
+  assert_exit_code 0
+  assert_contains "$output" "no errors left, but a config isn't linked; see the warning above"
+  for arguments in "doctor" "doctor bash"; do
+    # shellcheck disable=SC2086  # one argument for each word
+    run --separate-stderr dotyard $arguments
+    assert_exit_code 0
+    assert_contains "$stderr" "[WARN] bash: nothing is linked."
+    assert_contains "$output" "no errors, but a config isn't linked; see the warning above"
+    assert_not_contains "$output" "all checks passed"
+    assert_not_contains "$output" "no problems in"
+  done
+  run --separate-stderr dotyard status
+  assert_same_text "false" "$(awk '$1 == "bash" { print $NF }' <<<"$output")"
+
+  # One of the paths is enough.
+  mv "$DOTFILES_REPO/config/bash/.bashrc" "$DOTFILES_REPO/config/bash/bashrc"
+  run --separate-stderr dotyard link bash
+  assert_not_contains "$stderr" "nothing is linked"
+  assert_linked_to_repo "$FAKE_HOME/.bashrc" bash/bashrc
+  run --separate-stderr dotyard status
+  assert_same_text "true" "$(awk '$1 == "bash" { print $NF }' <<<"$output")"
+}
+
+@test "a tool without a config, or with an empty [[link]], gives no warning" {
+  create_tool_in_repo my-own-tool settings
+  create_dotyard_conf '[[tools]]' bash my-own-tool '[[my-own-tool.link]]'
+  run --separate-stderr dotyard link bash my-own-tool
+  assert_exit_code 0
+  assert_not_contains "$stderr" "nothing is linked"
+}

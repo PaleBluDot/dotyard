@@ -51,6 +51,10 @@ DOCTOR_FIXES_PROBLEMS=false
 # How many problems the checks have found.
 FAILED_CHECKS=0
 
+# true when doctor warned that a tool has a config that isn't linked. That isn't a failed
+# check, but doctor doesn't say that all is well then.
+CONFIG_IS_NOT_LINKED=false
+
 # The problems that only the user can solve, one per line.
 PROBLEMS_FOR_USER=""
 
@@ -98,6 +102,7 @@ report_repairable_problem() {
 run_doctor_checks() {
   local check_function
   FAILED_CHECKS=0
+  CONFIG_IS_NOT_LINKED=false
   PROBLEMS_FOR_USER=""
   REPAIR_DESCRIPTIONS=()
   REPAIR_FUNCTIONS=()
@@ -127,7 +132,10 @@ print_problem_count() {
 # run with exit code 1 when there is a problem.
 finish_doctor() {
   local tool_name="${DOCTOR_TOOL:+ $DOCTOR_TOOL}" message repairable_count=${#REPAIR_FUNCTIONS[@]}
-  if [[ $FAILED_CHECKS -eq 0 ]]; then
+  if [[ $FAILED_CHECKS -eq 0 && $CONFIG_IS_NOT_LINKED == true ]]; then
+    log info "doctor$tool_name: no errors, but a config isn't linked; see the warning above"
+    return 0
+  elif [[ $FAILED_CHECKS -eq 0 ]]; then
     log unchanged "doctor$tool_name: all checks passed"
     return 0
   fi

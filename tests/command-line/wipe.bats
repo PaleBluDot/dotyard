@@ -177,6 +177,22 @@ run_wipe() {
   assert_file_text "$FAKE_HOME/.gitconfig.bak" "my own"
 }
 
+@test "after a change of backup_suffix, wipe names every .bak and leaves it" {
+  skip_without_terminal_support
+  mkdir -p "$FAKE_HOME/.config/fd.bak"
+  echo "my own" >"$FAKE_HOME/.gitconfig.bak"
+  echo "my own" >"$FAKE_HOME/.config/fd.bak/ignore"
+  dotyard link git fd
+  dotyard config set backup_suffix .old
+  rm "$FAKE_HOME/.config/fd"
+  run_wipe
+  assert_exit_code 0
+  assert_nothing_at "$FAKE_HOME/.gitconfig"
+  assert_file_text "$FAKE_HOME/.gitconfig.bak" "my own"
+  assert_contains "$output" "from before dotyard, and they stay: ~/.config/fd.bak, ~/.gitconfig.bak"
+  assert_file_text "$FAKE_HOME/.config/fd.bak/ignore" "my own"
+}
+
 @test "wipe ends when the record of packages can't be written" {
   skip_without_terminal_support
   dotyard link fd starship
