@@ -2,13 +2,17 @@
 
 # Prints the shells that can be chosen here, one per line: the ones in the dotfiles repo,
 # which dotyard can install, the ones that are installed already, and always the login shell
-# of now, so that Enter keeps it. Nothing on Windows, which has no login shell.
+# of now, so that Enter keeps it. Also when that is one that dotyard can't set, such as sh.
+# Nothing on Windows, which has no login shell.
 list_shells_to_pick() {
   local shell_name login_shell
   if [[ $PLATFORM == windows ]]; then
     return 0
   fi
   login_shell="$(print_login_shell)"
+  if [[ -n $login_shell ]] && ! list_has_word "$CONF_SHELLS" "$login_shell"; then
+    echo "$login_shell"
+  fi
   for shell_name in $CONF_SHELLS; do
     if [[ $shell_name == "$login_shell" ]]; then
       echo "$shell_name"
@@ -20,7 +24,7 @@ list_shells_to_pick() {
 }
 
 # Prints the shell that the list starts on: the login shell, or the first one in the
-# list when it isn't there.
+# list when the login shell isn't known.
 #   $1: the login shell
 #   $2 and on: the shells in the list
 print_first_shell_to_offer() {
@@ -60,7 +64,7 @@ pick_login_shell_by_number() {
 
 # Step 3: the login shell. Another one than now goes in PICKED_SHELL, and becomes a
 # required tool. Keeping the one of now changes nothing, so PICKED_SHELL is empty then,
-# unless dotyard.conf has another one.
+# unless dotyard.conf has another one and can have this one.
 # Exit code: 1 when the user cancelled.
 pick_login_shell() {
   local shell_name login_shell shell_in_config first_shell index
@@ -79,7 +83,8 @@ pick_login_shell() {
     "Login shell${login_shell:+ (now: $login_shell)}" "$first_shell" "${shells[@]}" || return 1
   if [[ $PICKED_SHELL == "$login_shell" ]]; then
     shell_in_config="$(print_setting shell)"
-    if [[ -z $shell_in_config || $shell_in_config == "$login_shell" ]]; then
+    if [[ -z $shell_in_config || $shell_in_config == "$login_shell" ]] ||
+      ! list_has_word "$CONF_SHELLS" "$login_shell"; then
       PICKED_SHELL=""
     fi
     return 0

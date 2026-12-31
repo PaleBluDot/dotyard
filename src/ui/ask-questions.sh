@@ -22,9 +22,11 @@ has_terminal() {
 }
 
 # Stops the run when there is no terminal to ask on.
+#   $1: what needs it, for the message
+#   $2: the command that does the same with the name of a tool
 require_terminal() {
   if ! has_terminal; then
-    log error "the setup screen needs a terminal; name tools instead, e.g. dotyard link nvim"
+    log error "$1 needs a terminal; name tools instead, e.g. dotyard $2 nvim"
     exit 1
   fi
 }

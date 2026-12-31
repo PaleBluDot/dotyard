@@ -598,6 +598,7 @@ Scoop: there you add the line for bash yourself.
   zsh    add this line to ~/.zshrc, after the line with compinit:
            source <(dotyard gen-completions zsh)
   fish   run this once, and again after an update of dotyard:
+           mkdir -p ~/.config/fish/completions
            dotyard gen-completions fish > ~/.config/fish/completions/dotyard.fish
 
 Changes nothing and writes no log.

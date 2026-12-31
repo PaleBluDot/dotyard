@@ -167,8 +167,10 @@ make_init_folder() {
       return 0
     fi
   fi
-  if [[ -e $INIT_FOLDER || -L $INIT_FOLDER ]]; then
+  if folder_is_dotfiles_repo "$INIT_FOLDER"; then
     log error "$shown_folder is already there; nothing changed. Use it with: dotyard init --path $shown_folder, or name a new folder with --path"
+  elif [[ -e $INIT_FOLDER || -L $INIT_FOLDER ]]; then
+    log error "$shown_folder is already there; nothing changed. Name a new folder with --path"
   else
     log error "couldn't make the folder $shown_folder (see above)"
   fi
@@ -181,6 +183,18 @@ make_init_folder() {
 stop_at_incomplete_repo() {
   log error "the repo in $(shorten_home_path "$INIT_FOLDER") is incomplete (see above). Remove that folder before you try again"
   exit 1
+}
+
+# Stops the run with exit code 1 when an earlier clone into INIT_FOLDER was stopped while
+# git wrote the files, such as with Ctrl-C. git writes the index last, after all files. A
+# new repo without a commit has no index either, but its HEAD leads to nothing. In a git
+# worktree, .git is a file, and the index is somewhere else.
+stop_at_half_cloned_repo() {
+  if [[ -d $INIT_FOLDER/.git && ! -e $INIT_FOLDER/.git/index ]] &&
+    safe_git -C "$INIT_FOLDER" rev-parse --quiet --verify HEAD >/dev/null 2>&1; then
+    log error "the repo in $(shorten_home_path "$INIT_FOLDER") is incomplete: cloning it was stopped halfway. Check that nothing of yours is in that folder, remove it, and run dotyard init again"
+    exit 1
+  fi
 }
 
 # Stops the run with exit code 1 when config in INIT_FOLDER is a link.
@@ -322,6 +336,7 @@ cmd_init() {
   set_init_folder
   stop_when_another_repo_is_used
   shown_folder="$(shorten_home_path "$INIT_FOLDER")"
+  stop_at_half_cloned_repo
 
   if [[ -n $address ]]; then
     check_repo_address "$address"

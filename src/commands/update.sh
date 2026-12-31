@@ -98,6 +98,11 @@ pull_dotfiles_repo() {
     return 1
   fi
   if ! remote_branch="$(safe_git -C "$DOTYARD_REPO" rev-parse --abbrev-ref '@{u}' 2>/dev/null)"; then
+    # As after dotyard init without an address.
+    if [[ -z $(safe_git -C "$DOTYARD_REPO" remote) ]]; then
+      log error "your dotfiles repo is only on this computer, so there is nothing to pull. To put it online, make an empty repo there, then run: git -C \"$DOTYARD_REPO\" remote add origin <address>, and git -C \"$DOTYARD_REPO\" push -u origin HEAD"
+      return 1
+    fi
     log error "the current branch has no upstream to pull from, or that branch is gone; set one with: git -C \"$DOTYARD_REPO\" branch --set-upstream-to origin/<branch>"
     return 1
   fi

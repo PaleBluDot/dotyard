@@ -30,7 +30,7 @@ cmd_setup() {
     return 0
   fi
   require_manifest
-  require_terminal
+  require_terminal "the setup screen" link
   show_setup_screen
   print_next_steps
   if [[ $SETUP_FAILED == true ]]; then

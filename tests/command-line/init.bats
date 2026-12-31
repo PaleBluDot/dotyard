@@ -163,6 +163,8 @@ assert_remembered_repo() {
     run --separate-stderr dotyard init $arguments
     assert_exit_code 1
     assert_contains "$stderr" "nothing changed"
+    # That command would refuse the folder too.
+    assert_not_contains "$stderr" "Use it with"
     assert_same_text "$home_before" "$(describe_home_and_repo)"
   done
 }
@@ -211,6 +213,51 @@ EOF
   run --separate-stderr dotyard init "$DOTFILES_REPO"
   assert_exit_code 130
   assert_file_text "$FAKE_HOME/dotfiles/file" "half"
+}
+
+@test "init never goes on with a clone that was stopped while git wrote the files" {
+  local arguments
+  # Without a checkout there are all commits but no index, and here also a part of the files.
+  make_pretend_git_clone "'$(command -v git)' clone --quiet --no-checkout \"\${@: -2:1}\" \"\${@: -1}\"
+  mkdir -p \"\${@: -1}/config/git\"; kill -s INT \"\$dotyard_process\"; exit 128"
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 130
+  rm "$FAKE_MACHINE/commands/git"
+  for arguments in "$DOTFILES_REPO" "" "--path $FAKE_HOME/dotfiles"; do
+    # shellcheck disable=SC2086  # one argument for each word
+    run --separate-stderr dotyard init $arguments
+    assert_exit_code 1
+    assert_contains "$stderr" "the repo in ~/dotfiles is incomplete: cloning it was stopped halfway"
+    assert_not_contains "$output" "run: dotyard setup"
+    assert_nothing_at "$DOTYARD_CONFIG_FILE"
+  done
+  # dotyard never deletes it. After that, init works again.
+  rm -r "$FAKE_HOME/dotfiles"
+  run --separate-stderr dotyard init "$DOTFILES_REPO"
+  assert_exit_code 0
+}
+
+@test "init uses a new repo without a commit" {
+  git init --quiet --template= "$FAKE_HOME/dotfiles"
+  mkdir "$FAKE_HOME/dotfiles/config"
+  run --separate-stderr dotyard init
+  assert_exit_code 0
+  assert_remembered_repo "~/dotfiles"
+}
+
+@test "nobody else can write in what dotyard makes, and a stricter umask stays" {
+  rm -r "$FAKE_HOME"
+  mkdir "$FAKE_HOME"
+  (umask 000 && dotyard init "$DOTFILES_REPO" && dotyard link starship)
+  assert_same_text "" "$(find "$FAKE_HOME" -mindepth 1 ! -type l \( -perm -020 -o -perm -002 \))"
+  # Others can still read it, as with the umask that most systems have.
+  assert_contains "$(find "$FAKE_HOME/dotfiles/config/git/ignore" -perm -044)" "ignore"
+
+  rm -rf "$FAKE_HOME"
+  mkdir "$FAKE_HOME"
+  (umask 077 && dotyard init "$DOTFILES_REPO")
+  # Not .git: git clones a folder on the same disk with hard links to its files.
+  assert_same_text "" "$(find "$FAKE_HOME/dotfiles/config" -perm -040)$(find "$FAKE_HOME/dotfiles/config" -perm -004)"
 }
 
 @test "the output of a command is shown without a login or token, and its failure counts" {

@@ -14,7 +14,7 @@ unlink_picked_tools() {
       removable_tools+=("$tool")
     fi
   done < <(list_config_tools)
-  require_terminal
+  require_terminal "the list of tools" unlink
   # Only one line per tool. The details go to the log.
   QUIET=true
 

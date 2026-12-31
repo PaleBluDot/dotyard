@@ -33,13 +33,14 @@ add_own_repos_to_plan() {
 # Prints the lines about the repos in the summary.
 print_own_repo_plan() {
   print_setup_plan_paths "clone your repos" "$PLAN_REPOS_TO_CLONE"
-  print_setup_plan_paths "in the way, so not cloned" "$PLAN_REPOS_IN_THE_WAY"
-  print_incomplete_own_repos
+  print_own_repos_left_alone
 }
 
-# Prints the clones that aren't complete. Setup can't repair them: there can be work of the
-# user in it. So they are also shown when there is nothing else to do.
-print_incomplete_own_repos() {
+# Prints the folders where something else is, and the clones that aren't complete. Setup
+# can't repair them: there can be work of the user in it. So they are also shown when there
+# is nothing else to do.
+print_own_repos_left_alone() {
+  print_setup_plan_paths "in the way, so not cloned" "$PLAN_REPOS_IN_THE_WAY"
   print_setup_plan_paths "not complete, see dotyard doctor" "$PLAN_REPOS_INCOMPLETE"
 }
 
@@ -66,9 +67,9 @@ apply_own_repos() {
       print_always "  Test: clone $address"
     else
       # After a network problem, the repos after that one weren't tried, and they aren't in
-      # FAILED_OWN_REPOS. So look at what is there.
+      # FAILED_OWN_REPOS. So look at what is there. A clone that failed can be incomplete.
       set_own_repo_state "$address" "$FULL_PATH"
-      if [[ $OWN_REPO_STATE == absent ]]; then
+      if [[ $OWN_REPO_STATE != cloned ]]; then
         continue
       fi
       print_always "  repo $address: cloned into $(shorten_home_path "$FULL_PATH")"

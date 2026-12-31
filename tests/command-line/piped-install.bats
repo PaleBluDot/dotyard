@@ -60,7 +60,7 @@ install_with_old_installer() {
   rm "$FAKE_MACHINE/releases/latest"
   run --separate-stderr pipe_dotyard_into_bash
   assert_exit_code 1
-  assert_contains "$stderr" "no release yet"
+  assert_contains "$stderr" "couldn't find a dotyard release: there is none yet, or your network wants you to log in"
   assert_nothing_at "$INSTALL_FOLDER"
 }
 

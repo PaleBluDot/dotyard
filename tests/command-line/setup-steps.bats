@@ -355,6 +355,11 @@ assert_no_password_question() {
     assert_contains "$output" "  - 1password: install op, its command line program"
     assert_contains "$output" ", and add your account to it"$'\r\n'"  - git: fill in ~/.config/git/ignore with: dotyard link git"
     assert_not_contains "$output" "failed"
+    assert_contains "$output" "git: installed, but not all its files are filled in yet"
+    assert_contains "$output" "  waiting for a secret: git"
+    assert_not_contains "$output" "installed and linked"
+    assert_not_contains "$output" "set up:"
+    assert_not_contains "$output" "already right"
     assert_linked_to_repo "$FAKE_HOME/.gitconfig" "git/gitconfig"
     assert_file_text "$FAKE_HOME/.config/git/ignore" "my own"
     assert_same_text "git" "$(tools_in_config tools)"
@@ -412,10 +417,30 @@ assert_no_password_question() {
   assert_file_text "$FAKE_HOME/code/notes/README" "my notes"
   assert_same_text "file" "$(ls -A "$FAKE_HOME/mine")"
 
-  # The folder in the way is no work.
+  # The folder in the way is no work, but it is named.
   run_setup_with_gum y "keep"
   assert_exit_code 0
-  assert_contains "$output" "Everything is already the way you want it"
+  assert_contains "$output" "  in the way, so not cloned:"$'\r\n'"    ~/mine (something else than me/other)"
+  assert_contains "$output" "The rest is already the way you want it; nothing changed."
+  assert_not_contains "$output" "Everything is already"
+  assert_not_contains "$output" "Go on?"
+}
+
+@test "setup repos: a clone that fails halfway isn't called cloned" {
+  create_repo_to_clone
+  # git can download this repo, but writing its files fails.
+  echo "* filter=broken" >"$FAKE_MACHINE/github/me/notes/.gitattributes"
+  git -C "$FAKE_MACHINE/github/me/notes" add .gitattributes
+  commit_in_repo "$FAKE_MACHINE/github/me/notes" "test: use a filter"
+  printf '[filter "broken"]\n  smudge = false\n  required = true\n' >>"$DOTFILES_REPO/config/git/gitconfig"
+  dotyard link git
+  printf '%s\n' "[[settings]]" "password_manager = none" "[[tools]]" "git" "[[repos]]" \
+    "$NOTES_ADDRESS = ~/notes" >"$DOTYARD_CONFIG_FILE"
+  run_setup_with_gum y "keep"
+  assert_exit_code 1
+  assert_contains "$output" "failed: repo $NOTES_ADDRESS"
+  assert_not_contains "$output" "cloned into"
+  assert_not_contains "$output" "set up:"
 }
 
 @test "setup repos: a clone that isn't complete is named, also when there is nothing to do" {

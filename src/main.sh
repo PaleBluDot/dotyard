@@ -200,6 +200,9 @@ warn_about_tools_taken_off() {
 #   $@: the command line
 main() {
   restart_without_sudo "$@"
+  # Nobody else may write in what this run makes, such as the dotfiles repo: its configs
+  # run as the user. A stricter umask of the user stays as it is.
+  umask go-w
   # Before the first git call: dotyard --version has one too.
   turn_off_git_tracing
   add_command_folder_to_path

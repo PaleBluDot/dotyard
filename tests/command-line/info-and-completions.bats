@@ -138,8 +138,10 @@ skip_without_shell() {
   assert_same_text "get set print path" "$(complete_words dotyard config "")"
   assert_same_text "shell" "$(complete_words dotyard config set sh)"
   assert_same_text "" "$(complete_words dotyard config print sh)"
-  mkdir "$FAKE_HOME/.config/my tool"
-  assert_same_text "my tool" "$(HOME="$FAKE_HOME" complete_words dotyard add "my")"
+  # Bash puts a name on the line as it is, so only names that a tool can have are offered.
+  mkdir "$FAKE_HOME/.config/my-tool.2" "$FAKE_HOME/.config/my tool" "$FAKE_HOME/.config/my;touch x" \
+    "$FAKE_HOME/.config/my\$(touch x)" "$FAKE_HOME/.config/my-"
+  assert_same_text "my-tool.2" "$(HOME="$FAKE_HOME" complete_words dotyard add "my")"
   assert_same_text "" "$(complete_words dotyard init --path "$DOTFILES_REPO/c")"
   # With nothing to offer, dirnames makes Bash look for folders.
   assert_same_text "" "$(complete_words dotyard backup "$DOTFILES_REPO/c")"
@@ -148,16 +150,18 @@ skip_without_shell() {
 
 @test "fish completes commands, flags and tools" {
   skip_without_shell fish
+  mkdir "$FAKE_HOME/.config/my-tool" "$FAKE_HOME/.config/my;touch x"
   # shellcheck disable=SC2016  # fish fills these in
   run run_in_other_shell fish '
     source $COMPLETIONS_FILE
-    for command_line in "dotyard unl" "dotyard link " "dotyard link --req" "dotyard gen-completions z" "dotyard config g" "dotyard config get sh"
+    for command_line in "dotyard add my" "dotyard unl" "dotyard link " "dotyard link --req" "dotyard gen-completions z" "dotyard config g" "dotyard config get sh"
       complete --do-complete $command_line
     end'
   assert_exit_code 0
   # fish sorts what it offers, and puts a tab before the explanation.
   local tab=$'\t'
-  assert_same_text "unlink${tab}remove tools and their links
+  assert_same_text "my-tool
+unlink${tab}remove tools and their links
 fd
 git
 starship
