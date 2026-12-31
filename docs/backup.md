@@ -9,6 +9,10 @@ dotyard restore /mnt/drive/laptop    # on the new one, before dotyard link
 dotyard link
 ```
 
+Before the restore, get your dotfiles repo with `git clone <address> <folder>`, in the
+folder where it was. Don't use `dotyard init` for that: it writes a new `dotyard.conf`, and
+restore then skips the older one in the backup, with your list of tools.
+
 Add `-d` to either one to see what it would do. That changes nothing and never
 asks for sudo.
 

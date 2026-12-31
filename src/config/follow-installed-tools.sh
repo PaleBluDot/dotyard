@@ -115,7 +115,8 @@ remember_switched_off_tool() {
 }
 
 # Adds the installed tools without a hook to dotyard.conf, apart from the ones that
-# the user switched off, and takes off the tools that were removed. Does nothing when
+# the user switched off, and takes off the tools that were removed. Not the ones that link
+# was told to install: a required tool would come back as one that isn't. Does nothing when
 # the config files weren't read. While the setup screen waits for a yes, this counts
 # for the run but isn't written.
 #   $1: the installed tools, one per line. Without it, this looks for them.
@@ -140,6 +141,9 @@ match_config_to_installed_tools() {
     installed_now="$(list_installed_tools)"
   fi
   removed_tools="$(list_tools_removed_outside_dotyard "$installed_now")"
+  if [[ $COMMAND_NAME == link ]]; then
+    removed_tools="$(print_lines_not_in_list "$removed_tools" "$(printf '%s\n' "${COMMAND_ARGUMENTS[@]}")")"
+  fi
   INSTALLED_TOOL_NAMES="$installed_now"
   REMOVED_TOOL_NAMES="$removed_tools"
   # $(...) takes off the last newline, and the lists need it.

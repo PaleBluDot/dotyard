@@ -15,8 +15,8 @@ system_files_would_change() {
     fi
     state="$(print_system_file_state "$(config_source_path "$source")" "$destination")"
     if [[ $action == unlink ]]; then
-      # There is something to remove.
-      if [[ $state != missing ]]; then
+      # There is something to remove, or a backup to put back.
+      if [[ $state != missing || -e $SYSTEM_BACKUP_DIR$destination ]]; then
         return 0
       fi
     elif [[ $state != copied ]]; then

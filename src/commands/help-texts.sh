@@ -167,10 +167,10 @@ show_help_for_unlink() {
   cat <<'EOF'
 dotyard unlink [tool...] [-d] [-v] [--force]
 
-Remove tools: the package, then its clones (only real clones of the repo that
-[[clone]] names), then the config links (backups are put back), then the tool
-comes off dotyard.conf. With a tool named, it doesn't ask before removing the
-package. Hook steps aren't undone.
+Remove tools: the clones (only real clones of the repo that [[clone]] names, and
+not one with something of yours in it), then the config links (backups are put
+back), then the package, then the tool comes off dotyard.conf. With a tool
+named, it doesn't ask before removing the package. Hook steps aren't undone.
 
 Only removes a package that dotyard installed, with the package manager that
 installed it. One that was there before, or that dotyard installed before it
@@ -182,9 +182,12 @@ remembered them, stays.
 
 Removes the package only (pacman -R, apt remove, ...), never its
 dependencies. A package that another package needs stays, and unlink says which
-one. If removing fails, the tool stays linked and in dotyard.conf.
-A tool with nothing to install here is just unlinked. For an archived tool,
-only the links that are left go.
+one. If a link or system file can't be removed, the package stays too. The tool
+then stays in dotyard.conf, also when removing the package fails.
+A backup (.bak) goes back when dotyard removes its own link. When that link is
+gone already, the .bak can be your own: it stays, and unlink names it.
+A tool with nothing to install here is just unlinked. An archived tool can be
+unlinked too: its package and the links that are left go.
 
 A required tool ([[required]] in dotyard.conf) isn't removed; --force removes
 it and takes it off [[required]].
@@ -328,9 +331,11 @@ dotyard wipe [-d] [-v]
 
 Undo everything dotyard set up on this machine, to test it again from
 scratch:
-  - every tool used here: remove its clones, its links and system copies
-    (backups are put back), and the package that dotyard installed for it
-    (not for the required ones)
+  - every package that dotyard installed for a tool, also when that tool is
+    archived or gone from your repo (not for the required ones)
+  - every tool used here, and what is left of archived ones: remove its
+    clones, its links and system copies (backups are put back; a .bak whose
+    link is gone already stays, and wipe names it)
   - the fonts that dotyard installed
   - then dotyard's own link (~/.local/bin/dotyard)
 
@@ -338,8 +343,9 @@ Kept: required packages, dotyard.conf (so "dotyard link" sets up the
 same tools again), and everything the repo tracks: no tracked file is
 changed or removed (a gitignored clone inside it is removed with its
 tool). The repos in [[repos]] are never deleted. The log stays too. Hook
-steps aren't undone. A package others depend on (e.g. Omarchy's) stays:
-wipe says so and carries on.
+steps aren't undone. A package others depend on (e.g. Omarchy's) stays, and
+so does a clone with something of yours in it. wipe carries on, and at the end
+it names what stays and why (exit code 1).
 
 Shows the list first, then asks you to type the hostname. Asks for sudo
 when a tool has system files.
@@ -522,7 +528,9 @@ show_help_for_restore() {
 dotyard restore <folder> [-d]
 
 Put the files of a backup back where they were. Run it on a new system after
-cloning your dotfiles repo, and before dotyard link.
+cloning your dotfiles repo, and before dotyard link. Clone it with git clone,
+not with dotyard init: init writes a new dotyard.conf, and restore then skips
+the older one in the backup, with your list of tools.
 
   1. Checks the checksums. A damaged or changed backup is refused.
   2. Shows the files that aren't yours or are outside your home folder, and

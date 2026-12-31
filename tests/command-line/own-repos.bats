@@ -145,7 +145,7 @@ write_config_with_repos() {
   printf '%s\n' "[[tools]]" "git" "[[git.clone]]" \
     "file://$FAKE_MACHINE/github/me/website = ~/plugins" >"$DOTYARD_CONFIG_FILE"
   run --separate-stderr dotyard unlink git
-  assert_exit_code 1
+  assert_exit_code 0
   assert_contains "$stderr" "~/plugins stays, because there is another git repo in it: mine"
   assert_file_text "$FAKE_HOME/plugins/mine/new-file" "my work"
 }

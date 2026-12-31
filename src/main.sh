@@ -161,6 +161,9 @@ prepare_command() {
     *) load_installed_packages ;;
   esac
   case "$command_name" in
+    link | unlink | wipe) forget_all_packages_that_are_gone ;;
+  esac
+  case "$command_name" in
     # status only reads: it shows dotyard.conf as it is.
     status | update | doctor | add | remove | archive) ;;
     link | unlink)

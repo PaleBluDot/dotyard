@@ -5,6 +5,9 @@
 # they are still there, and then they don't count as something of the user.
 REMOVED_CLONES=""
 
+# The clones that remove_tool_clones left alone, one per line, with the reason.
+CLONES_THAT_STAY=""
+
 # Why a clone has to stay, empty when it can go. Set by set_reason_to_keep_clone.
 REASON_TO_KEEP_CLONE=""
 
@@ -117,8 +120,8 @@ clone_was_removed() {
 #   $1: the tool
 #   $2: the URL of the repo
 #   $3: the destination, a path in the home folder
-# Adds the clone to REMOVED_CLONES.
-# Exit code: 1 when it was left alone or couldn't be removed, after saying so.
+# Adds the clone to REMOVED_CLONES, or to CLONES_THAT_STAY when it was left alone.
+# Exit code: 1 when something is wrong with it or it couldn't be removed, after saying so.
 remove_clone() {
   local tool="$1" repo="$2" clone_path="$HOME/$3" shown_clone actual_repo
   if [[ ! -d $clone_path/.git ]]; then
@@ -129,11 +132,13 @@ remove_clone() {
   # A URL means the same with and without .git at the end.
   if [[ ${actual_repo%.git} != "${repo%.git}" ]]; then
     log warn "$tool: $shown_clone is a clone of ${actual_repo:-something else}, not $repo; left it alone"
-    return 1
+    CLONES_THAT_STAY+="$shown_clone, because it is a clone of something else"$'\n'
+    return 0
   fi
   if is_inside_dotfiles_repo "$clone_path" && ! git_ignores_path "$(resolve_symlinks "$clone_path")"; then
     log warn "$tool: $shown_clone is inside the repo and not gitignored; left it alone"
-    return 1
+    CLONES_THAT_STAY+="$shown_clone, because it is inside your dotfiles repo and not gitignored"$'\n'
+    return 0
   fi
   if is_home_or_config_folder "$clone_path"; then
     log error "$tool: $shown_clone is your home folder or ~/.config itself; never deleted"
@@ -142,12 +147,14 @@ remove_clone() {
   check_folder_is_without_dotfiles_repo "$tool" "$clone_path" || return 1
   if folder_has_own_repo "$clone_path"; then
     log warn "$tool: a repo from [[repos]] is in $shown_clone, so it stays"
-    return 1
+    CLONES_THAT_STAY+="$shown_clone, because a repo from [[repos]] is in it"$'\n'
+    return 0
   fi
   set_reason_to_keep_clone "$clone_path"
   if [[ -n $REASON_TO_KEEP_CLONE ]]; then
     log warn "$tool: $shown_clone stays, because $REASON_TO_KEEP_CLONE; delete that folder yourself when you don't need it"
-    return 1
+    CLONES_THAT_STAY+="$shown_clone, because $REASON_TO_KEEP_CLONE"$'\n'
+    return 0
   fi
   if ! run_cmd rm -rf "$clone_path"; then
     log error "$tool: couldn't remove all of $shown_clone"
@@ -162,11 +169,14 @@ remove_clone() {
 # Removes all clones of a tool. Do this before its links are removed: an old
 # link to a whole folder can be the way to a clone.
 #   $1: the tool
-# Exit code: 1 when something was left alone.
+# Sets: CLONES_THAT_STAY. A clone that stays, such as one with something of the user in it,
+# isn't a failure.
+# Exit code: 1 when a clone couldn't be removed.
 remove_tool_clones() {
   local tool="$1" clone_line position repo destination all_removed=true
   local -a clone_lines=()
   REMOVED_CLONES=""
+  CLONES_THAT_STAY=""
   while IFS= read -r clone_line; do
     clone_lines+=("$clone_line")
   done < <(list_tool_clones "$tool")

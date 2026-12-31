@@ -220,7 +220,8 @@ commit_new_version() {
   run dotyard_with_answer "$(uname -n | cut -d. -f1)" wipe
   assert_exit_code 1
   assert_contains "$output" "your file from before dotyard is at $SYSTEM_BACKUP"
-  assert_contains "$output" "done, with problems: git (links)"
+  assert_contains "$output" "this stays:"
+  assert_contains "$output" "git: not all of its links and system files could be removed"
   assert_file_text "$SYSTEM_FILE" "edited"
 }
 
@@ -305,4 +306,87 @@ make_backup_check_fail_once() {
   assert_exit_code 0
   assert_file_text "$SYSTEM_BACKUP.edited-1" "edited"
   assert_nothing_at "$program_ran"
+}
+
+# Archives git with only git, as a pull of such a commit does.
+archive_git_without_dotyard() {
+  mkdir "$DOTFILES_REPO/archive"
+  git -C "$DOTFILES_REPO" mv config/git archive/git
+  commit_in_repo "$DOTFILES_REPO" "refactor: archive git"
+}
+
+@test "unlink puts the old file back for an archived tool" {
+  dotyard link --force git
+  archive_git_without_dotyard
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_same_text "" "$stderr"
+  assert_file_text "$SYSTEM_FILE" "from before"
+}
+
+@test "unlink names an edited system file of an archived tool, also in a closed folder" {
+  dotyard link --force git
+  echo "edited" | sudo tee "$SYSTEM_FILE" >/dev/null
+  sudo chmod 700 "$(dirname "$SYSTEM_FILE")"
+  archive_git_without_dotyard
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 1
+  assert_contains "$stderr" "your file from before dotyard is at $SYSTEM_BACKUP"
+  assert_not_contains "$stderr" "sed:"
+  assert_not_contains "$stderr" "dotyard link"
+  assert_same_text "edited" "$(sudo cat "$SYSTEM_FILE")"
+  assert_same_text "git" "$(tools_in_config tools)"
+
+  # The advice works.
+  assert_contains "$stderr" "Move $SYSTEM_FILE to another place yourself, then run dotyard unlink git"
+  sudo mv "$SYSTEM_FILE" "$FAKE_MACHINE/edited-file"
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_same_text "from before" "$(sudo cat "$SYSTEM_FILE")"
+  assert_same_text "" "$(tools_in_config tools)"
+}
+
+@test "the advice for a system file whose config was deleted from the repo works too" {
+  dotyard link --force git
+  echo "edited" | sudo tee "$SYSTEM_FILE" >/dev/null
+  rm -r "$DOTFILES_REPO/config/git"
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 1
+  assert_contains "$stderr" "Move $SYSTEM_FILE to another place yourself, then run dotyard unlink git"
+  assert_not_contains "$stderr" "dotyard link"
+  sudo mv "$SYSTEM_FILE" "$FAKE_MACHINE/edited-file"
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_file_text "$SYSTEM_FILE" "from before"
+}
+
+@test "unlink and wipe put the old file back when dotyard's copy is gone" {
+  dotyard link --force git
+  sudo rm "$SYSTEM_FILE"
+  run --separate-stderr dotyard unlink --dry-run git
+  assert_exit_code 0
+  assert_nothing_at "$SYSTEM_FILE"
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 0
+  assert_file_text "$SYSTEM_FILE" "from before"
+  assert_same_text "daemon" "$(stat -c %U "$SYSTEM_FILE")"
+  assert_nothing_at "$SYSTEM_BACKUP"
+
+  dotyard link --force git
+  sudo rm "$SYSTEM_FILE"
+  run dotyard_with_answer "$(uname -n | cut -d. -f1)" wipe
+  assert_exit_code 0
+  assert_file_text "$SYSTEM_FILE" "from before"
+}
+
+@test "unlink keeps the backup when root can't confirm that its place is free" {
+  dotyard link --force git
+  sudo rm "$SYSTEM_FILE"
+  create_fake_sudo "case \"\$*\" in \"test ! -e $SYSTEM_FILE\") exit 1 ;; esac"
+  run --separate-stderr dotyard unlink git
+  assert_exit_code 1
+  assert_contains "$stderr" "couldn't check that nothing is at $SYSTEM_FILE"
+  assert_nothing_at "$SYSTEM_FILE"
+  assert_file_text "$SYSTEM_BACKUP" "from before"
+  assert_same_text "git" "$(tools_in_config tools)"
 }

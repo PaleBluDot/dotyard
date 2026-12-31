@@ -174,7 +174,8 @@ print_system_file_state() {
     echo "missing"
   # Compared by checksum, because small systems don't have cmp.
   elif installed_checksum="$(print_system_file_checksum "$destination_path" "$look_as_root")" &&
-    [[ $(print_filled_system_file "$source_path" | calculate_sha256) == "$installed_checksum" ]]; then
+    # The source can be gone from the repo, for an archived tool. Then nothing is the same.
+    [[ $(print_filled_system_file "$source_path" 2>/dev/null | calculate_sha256) == "$installed_checksum" ]]; then
     echo "copied"
   else
     echo "differs"
