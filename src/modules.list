@@ -107,6 +107,7 @@ ui/pick-setup-tools.sh
 ui/pick-login-shell.sh
 ui/setup-fonts.sh
 ui/setup-password-manager.sh
+ui/setup-git-identity.sh
 ui/setup-own-repos.sh
 ui/setup-plan.sh
 ui/apply-setup.sh

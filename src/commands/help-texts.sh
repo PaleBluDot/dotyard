@@ -212,13 +212,15 @@ you choose your tools. dotyard remembers where the repo is.
   dotyard init owner/repo       clone it from GitHub, unless it is there already
   dotyard init <git address>    the same, from any git server
   dotyard init --path <folder>  use a repo that is already in that folder
-  dotyard init                  make a new, empty repo: a config/ folder and
-                                a first commit. It has nothing to set up yet
+  dotyard init                  ask which repo to clone and where to put it. With only
+                                Enter it makes a new one: a config/ folder and a first
+                                commit. Setup then offers every tool dotyard knows
 
 Leaving setup keeps the repo; dotyard setup goes on later. Without a terminal, and
 with -d, init doesn't start setup.
 
-The repo goes in ~/dotfiles, or in the folder after --path. A folder with something
+Without an address, init asks where to put the repo. With one it goes in ~/dotfiles, or
+in the folder after --path. A folder with something
 in it is never changed, and nothing is pushed or made on GitHub.
 Use --path only for a repo that you made or cloned yourself: the git settings
 in a folder from somebody else can run programs.

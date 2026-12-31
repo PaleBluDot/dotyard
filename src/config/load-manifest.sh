@@ -192,12 +192,33 @@ load_tools_from_repo() {
   done
 }
 
+# Adds every tool that dotyard has a manifest for, so that the setup screen has something to
+# choose from on a new computer. Only for a repo that dotyard init made: it has
+# config/.gitkeep. Somebody who brings a repo of their own chooses from the tools in there.
+# A tool that is picked goes in dotyard.conf, and from then on it is a tool of the user.
+load_tools_to_offer() {
+  local manifest_path tool
+  if [[ $COMMAND_NAME != setup || -z $DOTYARD_TOOLS || ! -f $DOTYARD_TOOLS/.gitkeep ]]; then
+    return 0
+  fi
+  for manifest_path in "$SHIPPED_MANIFESTS_FOLDER"/*.conf; do
+    tool="${manifest_path##*/}"
+    tool="${tool%.conf}"
+    # A name with a dot is a config file of its own, such as chromium-flags.conf. Without
+    # that file there is nothing to pick it for.
+    if [[ $tool != *.* ]]; then
+      add_tool_of_user "$tool"
+    fi
+  done
+}
+
 # Finds every tool, and what the user's own files say about them. This is all that
 # dotyard list tools needs. It is quick, because it leaves out the shipped
 # manifests: Tab runs it to complete a name.
 load_tool_names() {
   load_tools_from_dotyard_conf
   load_tools_from_repo
+  load_tools_to_offer
   load_hook_names
   if [[ -n $MANIFEST_TOOL_NAMES ]]; then
     # A tool can be in more than one place. LC_ALL=C: the same order everywhere.

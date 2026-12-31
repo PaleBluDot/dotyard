@@ -32,6 +32,7 @@ cmd_setup() {
   require_manifest
   require_terminal "the setup screen" link
   show_setup_screen
+  make_waiting_first_commit
   print_next_steps
   if [[ $SETUP_FAILED == true ]]; then
     exit 1

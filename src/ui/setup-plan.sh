@@ -238,7 +238,7 @@ show_setup_plan() {
   # After the line above, which empties PLAN_NEEDS_ROOT. The fonts can add to it.
   add_fonts_to_plan
   add_own_repos_to_plan
-  if [[ -z $PLAN_TO_INSTALL$PLAN_TO_LINK$PLAN_TO_RUN_HOOK$PLAN_TO_REMOVE$PLAN_TO_UNLINK$PLAN_TO_REQUIRE$PLAN_TO_ADD$PLAN_TO_TAKE_OFF$NEW_SECRETS$FILES_WAITING_FOR_MANAGER$FILES_WAITING_FOR_PROGRAM$old_config$PICKED_SHELL$PICKED_PASSWORD_MANAGER$PLAN_FONTS_TO_INSTALL$PLAN_FONTS_TO_REMOVE$PLAN_FONTS_TO_SAVE$PLAN_FONTS_TO_TAKE_OFF$PLAN_REPOS_TO_CLONE ]]; then
+  if [[ -z $PLAN_TO_INSTALL$PLAN_TO_LINK$PLAN_TO_RUN_HOOK$PLAN_TO_REMOVE$PLAN_TO_UNLINK$PLAN_TO_REQUIRE$PLAN_TO_ADD$PLAN_TO_TAKE_OFF$NEW_SECRETS$FILES_WAITING_FOR_MANAGER$FILES_WAITING_FOR_PROGRAM$old_config$PICKED_SHELL$PICKED_PASSWORD_MANAGER$PICKED_GIT_NAME$PICKED_GIT_EMAIL$PLAN_FONTS_TO_INSTALL$PLAN_FONTS_TO_REMOVE$PLAN_FONTS_TO_SAVE$PLAN_FONTS_TO_TAKE_OFF$PLAN_REPOS_TO_CLONE ]]; then
     print_always ""
     if [[ -n $PLAN_REPOS_IN_THE_WAY$PLAN_REPOS_INCOMPLETE ]]; then
       print_own_repos_left_alone
@@ -263,6 +263,8 @@ show_setup_plan() {
   print_login_shell_plan
   print_font_plan
   print_password_manager_plan
+  print_git_identity_plan
+  print_git_signing_plan
   print_own_repo_plan
   print_setup_plan_paths "move to $BACKUP_SUFFIX and replace" "$PLAN_TO_BACK_UP"
   print_setup_plan_paths "replace" "$PLAN_TO_REPLACE"
