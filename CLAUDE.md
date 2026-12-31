@@ -112,14 +112,30 @@ docs say what works today.
   publish packages, tags or releases.
 - Don't put personal details, hostnames or IP addresses in files or pull requests.
 
+## How work is handed out
+
+- **The project's coordinator plans the work, and is the only place that hands out tasks.**
+  When you find other work, report it to the coordinator. Don't start it yourself.
+- Each task gets its own thread, its own worktree in `.claude/worktrees/` and its own branch
+  from `dev`. It makes one small pull request into `dev`, and ends when that is in `dev`.
+- **No two threads change the same files.**
+- A thread first reads this file on `dev`, the road map (`dotyard-roadmap.md` in the owner's
+  docs vault) and the Dotyard board in Todoist. The owner's decisions are recorded there, not
+  only in chat.
+- The owner decides what users see. The lead asks them before any choice that they would
+  notice. A subagent reports such a choice to the lead.
+- Threads make the changes themselves, in the local files on the owner's computer. Work only
+  goes to the owner's own dotyard session when a thread can't reach those files.
+- That session finishes v0.1.0 first. Until then, no thread starts on other code.
+
 ## How a change gets into dev
 
 1. **`builder`** builds a small piece, fast, and tests it. It doesn't commit yet.
 2. **`code-reviewer`** reads every change before it is committed, however small, also a
-   fix. The lead, which is the main conversation, starts it. When it finds something, the
-   builder or refactorer fixes that, and it reads the fix too. Only then is it committed
-   and pushed, and the pull request opened if there is none. Only bringing `dev` in without
-   conflicts needs no look.
+   fix. The lead, which is the main conversation of the thread, starts it. When it finds
+   something, the builder or refactorer fixes that, and it reads the fix too. Only then is it
+   committed and pushed, and the pull request opened if there is none. Only bringing `dev` in
+   without conflicts needs no look.
 3. **`reviewer`** only hands the pull request to the specialists it needs: `security-reviewer`,
    `code-reviewer` and `usability-reviewer`. It passes their answers on to the lead, with the
    paths of their reports. None of them changes anything.
@@ -167,9 +183,9 @@ updates to the owner, so that they can see who does what.
 **Never stop everything to wait for one job.** A running task, a review or a pull request
 only holds back work that changes the same files. Everything else goes on.
 
-- Each time a task starts or ends, look for free work, and start it until the
-  places are full, or nothing is left that can start safely. A review of one pull request
-  is no reason to leave the other places empty. Only the fifth place stays empty when
+- Each time a subagent starts or ends, look for free work in your own task, and start it
+  until the places are full, or nothing is left that can start safely. A review of one pull
+  request is no reason to leave the other places empty. Only the fifth place stays empty when
   there is nothing to review.
 - Work smart, so that there are no merge conflicts: **no two running tasks change the same
   file.** Compare a new task with every running task and open pull request first, and give
