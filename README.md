@@ -10,30 +10,25 @@ configs into place, from a dotfiles repo you own.
 
 ## Install
 
-Linux and macOS, once there is a release:
+Linux and macOS:
 
 ```bash
-curl -fsSL https://github.com/PaleBluDot/dotyard/releases/latest/download/dotyard | bash
+curl -fsSL https://raw.githubusercontent.com/PaleBluDot/dotyard/main/install | bash
 ```
 
-This downloads the latest release, checks its checksum, puts it in
-`~/.local/share/dotyard` and links the command `~/.local/bin/dotyard`. It needs
-`curl` and `tar`. `~/.local/bin` has to be on your `PATH`; the installer tells you
-how if it isn't.
+Then start with `dotyard init`.
 
-dotyard itself needs git. On Linux, `dotyard doctor fix` installs it. On a Mac,
-install [Homebrew](https://brew.sh) first: it brings git along, and dotyard installs
-your tools with it. For only git, run `xcode-select --install`.
+The command downloads this repo to `~/.local/share/dotyard`, with the manifests in it,
+and links the command `~/.local/bin/dotyard`. It installs git first if it's missing. If
+`~/.local/bin` isn't on your `PATH`, it tells you how to add it. Anything else that is
+already in those two places stays, and the installer says so.
 
-An older install is only deleted when it is a release you didn't change. A git
-clone, or a release with your own changes, is kept next to the new one as
-`dotyard.old`, and the installer says so.
+On a Mac, install [Homebrew](https://brew.sh) first: dotyard installs your tools with it.
 
-**While this repo is private**, that link gives a 404. Log in with the
-[GitHub CLI](https://cli.github.com) (`gh auth login`), then run:
+To test the branch `dev`:
 
 ```bash
-gh release download --repo PaleBluDot/dotyard --pattern dotyard --output - | bash
+curl -fsSL https://raw.githubusercontent.com/PaleBluDot/dotyard/dev/install | DOTYARD_BRANCH=dev bash
 ```
 
 To update dotyard later:
@@ -61,7 +56,6 @@ and starts its installer. Use dotyard in Git Bash afterwards. It doesn't use WSL
   dotyard make symlinks.
 - You don't need admin rights. If your account has them, Windows may ask for
   permission while Git installs.
-- While this repo is private, the command gives a 404.
 - `dotyard self-update` is untested on Windows. If it fails, run the installer
   again: that updates dotyard too.
 

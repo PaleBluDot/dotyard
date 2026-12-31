@@ -392,23 +392,23 @@ show_help_for_self_update() {
   cat <<'EOF'
 dotyard self-update [--check] [--version X.Y.Z] [-d] [-v]
 
-Update dotyard itself to its latest release on GitHub. The download is
-checked against its SHA-256 checksum, and the old version stays when
-anything goes wrong. If you changed something in dotyard's own folder, the
-old folder is kept next to it, and self-update says where.
+Update dotyard itself to its newest version on GitHub. If you changed
+something in dotyard's own folder that is in the way, it stops and changes
+nothing.
 
-Only for a dotyard installed with the curl line from the README. From a
-package or a clone it changes nothing, and says which command to use.
+Only for a dotyard installed with the command from the README. From a
+package or your own clone it changes nothing, and says which command to use.
 "dotyard update" is for your dotfiles repo.
 
   --check          only say whether there is a newer version
-  --version X.Y.Z  install that version, also when it is older
+  --version X.Y.Z  install that release, also when it is older. Not for a
+                   dotyard from the README's command, which has no releases
   -d               show what would happen, change nothing
   -v               show every step
 
 Examples:
+  dotyard self-update
   dotyard self-update --check
-  dotyard self-update --version 1.2.3
 EOF
 }
 

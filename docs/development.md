@@ -20,6 +20,7 @@ combining them.
 | `src/main.sh` | Reads the command line and runs the command |
 | `src/modules.list` | Every file in `src/`, in the order they are loaded |
 | `dotyard` | The launcher: runs dotyard from a clone, without building |
+| `install` | Installs dotyard on Linux and macOS: downloads the repo and links the command. The README has the command for it |
 | `bootstrap.ps1` | Installs dotyard on Windows. Released as it is, not built |
 | `scripts/build` | Combines `src/` into `dist/dotyard`. Not part of a release |
 | `scripts/build-man-and-completions` | Writes the man page and completions for a release |
